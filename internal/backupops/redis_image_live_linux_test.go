@@ -243,6 +243,9 @@ func TestLiveRedisGetsAPatchAfterAKill(t *testing.T) {
 	live := newComposedRedis(t, redis82)
 	whole := live.fillForAPatch()
 	live.do("ACL SAVE")
+	if err := pullImage(ctx, image); err != nil { // so the first try makes the same calls as the others
+		t.Fatal(err)
+	}
 	killable(t)
 	job := []string{"patch", live.container, live.cfg.RedisAdminURLFile, filepath.Dir(redisComposeFile)}
 	calls, ended := killAt(t, 0, "never", job...)

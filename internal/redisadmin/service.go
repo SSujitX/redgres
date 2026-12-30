@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +34,11 @@ type Client interface {
 	Info(ctx context.Context) (string, error)
 	DBSize(ctx context.Context) (int64, error)
 	ACLList(ctx context.Context) ([]string, error)
+	// ACLUsernames and ACLUserLines ask for a part of ACL LIST: the names of all users, and the
+	// lines of these. Whoever does not exist has no line. ACL LIST itself writes out every
+	// user, and with thousands of them Redis answers nobody else meanwhile.
+	ACLUsernames(ctx context.Context) ([]string, error)
+	ACLUserLines(ctx context.Context, usernames ...string) ([]string, error)
 	ACLSetUser(ctx context.Context, username string, rules ...string) error
 	ACLDelUser(ctx context.Context, username string) (int64, error)
 	ACLSave(ctx context.Context) error
@@ -57,7 +61,13 @@ const (
 	ACLPersistenceUnknown = "unknown"
 )
 
-const aclSaveTimeout = 2 * time.Second
+// EverybodyTimeout is for what needs the rules of all users, as ACL LIST and ACL SAVE do. After
+// a start Redis writes them out once and keeps them: 2 to 3 seconds for 5,000 users with the
+// preset app, and milliseconds from then on.
+const EverybodyTimeout = 10 * time.Second
+
+// lookTimeout is for the look at one user after a change, whether or not somebody still waits.
+const lookTimeout = 2 * time.Second
 
 type Service struct {
 	client    Client
@@ -95,6 +105,16 @@ func NewServiceAdmin(client Client, adminUser string) *Service {
 	return &Service{client: client, adminUser: adminUser}
 }
 
+// ownNames are what the documents call the parts of Redgres that work with Redis. A new user
+// of that name would look like one of them.
+var ownNames = []string{"redis-admin", "redis-insight"}
+
+// Protected says whether this user belongs to the server or to Redgres itself. That is known
+// before Redis is asked.
+func (s *Service) Protected(username string) bool {
+	return s != nil && IsProtectedUsername(username, s.adminUser) || IsProtectedUsername(username, "")
+}
+
 func (s *Service) Ping(ctx context.Context) error {
 	if s == nil || s.client == nil {
 		return ErrNotConfigured
@@ -112,61 +132,12 @@ func (s *Service) ping(ctx context.Context) error {
 	return nil
 }
 
-type SearchHit struct {
-	Name string
-}
-
-type SearchResult struct {
-	Hits      []SearchHit
-	Truncated bool
-}
-
-func (s *Service) Search(ctx context.Context, q string, limit int) (SearchResult, error) {
-	listed, err := s.ListUsers(ctx)
-	if err != nil {
-		return SearchResult{}, err
-	}
-	needle := strings.ToLower(q)
-	out := SearchResult{Hits: make([]SearchHit, 0)}
-	matched := 0
-	for _, item := range listed.Users {
-		if item.Protected {
-			continue
-		}
-		if needle == "" || !strings.Contains(strings.ToLower(item.Username), needle) {
-			continue
-		}
-		matched++
-		if limit > 0 && len(out.Hits) >= limit {
-			continue
-		}
-		out.Hits = append(out.Hits, SearchHit{Name: item.Username})
-	}
-	if listed.Truncated || (limit > 0 && matched > limit) {
-		out.Truncated = true
-	}
-	return out, nil
-}
-
-func (s *Service) ListUsers(ctx context.Context) (UserList, error) {
-	users, err := s.loadUsers(ctx)
-	if err != nil {
-		return UserList{Users: []User{}}, err
-	}
-	out := UserList{Users: users}
-	if out.Users == nil {
-		out.Users = []User{}
-	}
-	if len(out.Users) > maxACLUsers {
-		out.Users = out.Users[:maxACLUsers]
-		out.Truncated = true
-	}
-	return out, nil
-}
-
 func (s *Service) CreateUser(ctx context.Context, username, keyPattern, preset, queueKind string, commands []string) (CreateResult, error) {
 	if err := ValidateUsername(username); err != nil {
 		return CreateResult{}, err
+	}
+	if s.Protected(username) || slices.Contains(ownNames, username) {
+		return CreateResult{}, ErrProtectedUser
 	}
 	pattern, err := NormalizePrefix(keyPattern)
 	if err != nil {
@@ -176,22 +147,13 @@ func (s *Service) CreateUser(ctx context.Context, username, keyPattern, preset, 
 	if err != nil {
 		return CreateResult{}, err
 	}
-	adminUser := ""
-	if s != nil {
-		adminUser = s.adminUser
-	}
-	if IsProtectedUsername(username, adminUser) {
-		return CreateResult{}, ErrProtectedUser
-	}
 	if s == nil || s.client == nil {
 		return CreateResult{}, ErrNotConfigured
 	}
-	lines, err := s.client.ACLList(ctx)
-	if err != nil {
-		return CreateResult{}, classifyRedisError(err)
-	}
-	if aclUsernameExists(lines, username) {
+	if _, err := s.GetUser(ctx, username); err == nil {
 		return CreateResult{}, ErrConflict
+	} else if !errors.Is(err, ErrNotFound) {
+		return CreateResult{}, err
 	}
 	password, err := GeneratePassword()
 	if err != nil {
@@ -199,7 +161,7 @@ func (s *Service) CreateUser(ctx context.Context, username, keyPattern, preset, 
 	}
 	rules := buildCreateACLRules(password, pattern, cmds)
 	if err := s.client.ACLSetUser(ctx, username, rules...); err != nil {
-		return CreateResult{}, classifyRedisError(err)
+		return CreateResult{}, notChanged(err)
 	}
 	return CreateResult{
 		User: User{
@@ -224,7 +186,7 @@ func (s *Service) CreateUser(ctx context.Context, username, keyPattern, preset, 
 // bound because the mutation already happened: a caller that is out of time or
 // gone must not turn a live change into one that vanishes on restart.
 func (s *Service) persistACL(ctx context.Context) bool {
-	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), aclSaveTimeout)
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), EverybodyTimeout)
 	defer cancel()
 	return s.client.ACLSave(saveCtx) == nil
 }
@@ -274,29 +236,6 @@ func buildCreateACLRules(password, keyPattern string, commands []string) []strin
 	return rules
 }
 
-func aclUsernameExists(lines []string, username string) bool {
-	for _, line := range lines {
-		fields := strings.Fields(line)
-		if len(fields) >= 2 && fields[0] == "user" && fields[1] == username {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *Service) GetUser(ctx context.Context, username string) (User, error) {
-	users, err := s.loadUsers(ctx)
-	if err != nil {
-		return User{}, err
-	}
-	for _, u := range users {
-		if u.Username == username {
-			return u, nil
-		}
-	}
-	return User{}, ErrNotFound
-}
-
 // ByHandError names rules that somebody added to a user outside of Redgres and that nobody
 // has agreed to lose.
 type ByHandError struct{ Rules []string }
@@ -307,16 +246,12 @@ func (e *ByHandError) Error() string { return "rules added by hand would be lost
 // that somebody added by hand and that may go; with any other one it changes nothing and
 // returns a ByHandError.
 func (s *Service) UpdatePermissions(ctx context.Context, username, keyPattern, preset, queueKind string, commands, agreed []string) (UpdateResult, error) {
+	if s.Protected(username) {
+		return UpdateResult{}, ErrProtectedUser
+	}
 	cmds, err := resolveUpdateGrants(preset, queueKind, commands)
 	if err != nil {
 		return UpdateResult{}, err
-	}
-	adminUser := ""
-	if s != nil {
-		adminUser = s.adminUser
-	}
-	if IsProtectedUsername(username, adminUser) {
-		return UpdateResult{}, ErrProtectedUser
 	}
 	user, err := s.GetUser(ctx, username)
 	if err != nil {
@@ -331,7 +266,7 @@ func (s *Service) UpdatePermissions(ctx context.Context, username, keyPattern, p
 	}
 	rules := buildUpdateACLRules(pattern, cmds)
 	if err := s.client.ACLSetUser(ctx, username, rules...); err != nil {
-		return UpdateResult{}, classifyRedisError(err)
+		return UpdateResult{}, notChanged(err)
 	}
 	return s.afterUpdate(ctx, username)
 }
@@ -348,11 +283,7 @@ func buildUpdateACLRules(keyPattern string, commands []string) []string {
 }
 
 func (s *Service) SetEnabled(ctx context.Context, username string, enabled bool) (UpdateResult, error) {
-	adminUser := ""
-	if s != nil {
-		adminUser = s.adminUser
-	}
-	if IsProtectedUsername(username, adminUser) {
+	if s.Protected(username) {
 		return UpdateResult{}, ErrProtectedUser
 	}
 	if _, err := s.GetUser(ctx, username); err != nil {
@@ -363,7 +294,7 @@ func (s *Service) SetEnabled(ctx context.Context, username string, enabled bool)
 		flag = "on"
 	}
 	if err := s.client.ACLSetUser(ctx, username, flag); err != nil {
-		return UpdateResult{}, classifyRedisError(err)
+		return UpdateResult{}, notChanged(err)
 	}
 	var ended *int64
 	if !enabled {
@@ -387,9 +318,12 @@ func (s *Service) endConnections(ctx context.Context, username string) *int64 {
 
 func (s *Service) afterUpdate(ctx context.Context, username string) (UpdateResult, error) {
 	persisted := s.persistACL(ctx)
-	user, err := s.GetUser(ctx, username)
+	// Redis has made the change. A page that was closed meanwhile does not make it a failure.
+	lookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lookTimeout)
+	defer cancel()
+	user, err := s.GetUser(lookCtx, username)
 	if err != nil {
-		return UpdateResult{}, err
+		return UpdateResult{}, ErrOutcomeUnknown
 	}
 	return UpdateResult{User: user, Persisted: persisted}, nil
 }
@@ -397,11 +331,7 @@ func (s *Service) afterUpdate(ctx context.Context, username string) (UpdateResul
 // RotateUser gives a user a new password. Programs that are connected already go on with
 // the old one, unless endConnections is true.
 func (s *Service) RotateUser(ctx context.Context, username string, endConnections bool) (RotateResult, error) {
-	adminUser := ""
-	if s != nil {
-		adminUser = s.adminUser
-	}
-	if IsProtectedUsername(username, adminUser) {
+	if s.Protected(username) {
 		return RotateResult{}, ErrProtectedUser
 	}
 	user, err := s.GetUser(ctx, username)
@@ -412,7 +342,15 @@ func (s *Service) RotateUser(ctx context.Context, username string, endConnection
 	if err != nil {
 		return RotateResult{}, ErrUnavailable
 	}
-	if err := s.client.ACLSetUser(ctx, username, "resetpass", ">"+password); err != nil {
+	err = s.client.ACLSetUser(ctx, username, "resetpass", ">"+password)
+	if errors.Is(err, ErrOutcomeUnknown) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), lookTimeout)
+		defer cancel()
+		if set, lookErr := s.HasPassword(ctx, username, password); lookErr != nil || !set {
+			return RotateResult{}, ErrOutcomeUnknown // Redis may still do it
+		}
+	} else if err != nil {
 		return RotateResult{}, classifyRedisError(err)
 	}
 	// Rotation changes nothing in User. Reading it back could fail after the old
@@ -432,7 +370,7 @@ func (s *Service) HasPassword(ctx context.Context, username, password string) (b
 	if s == nil || s.client == nil {
 		return false, ErrNotConfigured
 	}
-	lines, err := s.client.ACLList(ctx)
+	lines, err := s.client.ACLUserLines(ctx, username)
 	if err != nil {
 		return false, classifyRedisError(err)
 	}
@@ -454,11 +392,7 @@ func (s *Service) HasPassword(ctx context.Context, username, password string) (b
 }
 
 func (s *Service) DeleteUser(ctx context.Context, username string) (persisted bool, err error) {
-	adminUser := ""
-	if s != nil {
-		adminUser = s.adminUser
-	}
-	if IsProtectedUsername(username, adminUser) {
+	if s.Protected(username) {
 		return false, ErrProtectedUser
 	}
 	if _, err := s.GetUser(ctx, username); err != nil {
@@ -466,35 +400,12 @@ func (s *Service) DeleteUser(ctx context.Context, username string) (persisted bo
 	}
 	n, err := s.client.ACLDelUser(ctx, username)
 	if err != nil {
-		return false, classifyRedisError(err)
+		return false, notChanged(err)
 	}
 	if n == 0 {
 		return false, ErrNotFound
 	}
 	return s.persistACL(ctx), nil
-}
-
-func (s *Service) loadUsers(ctx context.Context) ([]User, error) {
-	if s == nil || s.client == nil {
-		return nil, ErrNotConfigured
-	}
-	lines, err := s.client.ACLList(ctx)
-	if err != nil {
-		return nil, classifyRedisError(err)
-	}
-	users := make([]User, 0, len(lines))
-	for _, line := range lines {
-		u, ok := parseACLLine(line)
-		if !ok {
-			continue
-		}
-		u.Protected = IsProtectedUsername(u.Username, s.adminUser)
-		users = append(users, u)
-	}
-	sort.Slice(users, func(i, j int) bool {
-		return users[i].Username < users[j].Username
-	})
-	return users, nil
 }
 
 func (s *Service) Status(ctx context.Context) (Metrics, error) {
@@ -521,6 +432,15 @@ func (s *Service) Status(ctx context.Context) (Metrics, error) {
 	metrics.DBSize = n
 	metrics.LatencyMS = latencyMS
 	return metrics, nil
+}
+
+// notChanged is classifyRedisError for a change. Without an answer nobody knows whether
+// Redis made it.
+func notChanged(err error) error {
+	if errors.Is(err, ErrOutcomeUnknown) {
+		return ErrOutcomeUnknown
+	}
+	return classifyRedisError(err)
 }
 
 // classifyRedisError tells what Redis answered from no answer at all.

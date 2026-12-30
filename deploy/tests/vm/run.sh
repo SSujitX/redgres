@@ -16,6 +16,8 @@ releases="$(cd "$2" && pwd)"
 cycle="${3:-whole}"
 here="$(cd "$(dirname "$0")" && pwd)"
 work="${RUNNER_TEMP:?runs on a GitHub runner only}/vm"
+# The machine. A file of a cycle can ask for a larger one.
+memory=6144 disk=25G
 mapfile -t versions < <(sed -n 's/.*redgres_\(.*\)_linux_amd64\.tar\.gz$/\1/p' "${releases}/SHA256SUMS" | sort -V)
 
 # The network of the other computers. The runner is 192.0.2.1 there and hands the ports of
@@ -65,7 +67,7 @@ download() {
   curl -fsSL --proto '=https' --retry 5 --retry-all-errors -o sums "${url}/${sums}" &&
     curl -fsSL --proto '=https' --retry 5 --retry-all-errors -o "${image}" "${url}/${image}" &&
     awk -v name="${image}" '$2 == name || $2 == "*" name' sums | "${tool}" --check --strict - &&
-    qemu-img create -q -f qcow2 -b "${image}" -F qcow2 disk.qcow2 25G
+    qemu-img create -q -f qcow2 -b "${image}" -F qcow2 disk.qcow2 "${disk}"
 }
 
 network() {
@@ -89,7 +91,7 @@ boot() {
   printf '%s\n' '#cloud-config' 'disable_root: false' 'ssh_pwauth: false' 'ssh_authorized_keys:' "  - $(cat key.pub)" >user-data
   printf '%s\n' "instance-id: ${system}" "local-hostname: ${system//./-}" >meta-data
   cloud-localds seed.img user-data meta-data || return 1
-  qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m 6144 -display none -daemonize -serial file:serial.log \
+  qemu-system-x86_64 -machine q35,accel=kvm -cpu host -smp 4 -m "${memory}" -display none -daemonize -serial file:serial.log -monitor unix:monitor,server=on,wait=off \
     -drive file=disk.qcow2,if=virtio,cache=unsafe -drive file=seed.img,if=virtio,format=raw \
     -netdev "user,id=net,ipv6=off,${forward}" -device virtio-net-pci,netdev=net -device virtio-rng-pci
 }
@@ -191,6 +193,7 @@ rehearse_whole() {
   step 'backup' ./vm/console.py backup || true
   step 'a backup without Redis' ./vm/console.py without || true
   step 'Redis is back, and the owner is told' ./vm/console.py calm || true
+  step 'another program takes the port of Redis, and of PostgreSQL' ./vm/thief.py || true
   step 'restore a database and Redis' ./vm/console.py restores || true
   step 'the data after the restores' ./vm/console.py data || true
   step 'restore the database with extensions' ./vm/console.py extended restore || true
@@ -210,6 +213,7 @@ rehearse_whole() {
   step 'twenty websites at once' ./vm/load.sh || true
   step 'PostgreSQL ends by itself' ./vm/inside.sh comes-back || true
   step 'the data after the update' ./vm/console.py data || true
+  step 'an ordinary account and the ports of the console' ./vm/ports.py || true
   step 'a database that was made by hand' ./vm/console.py by-hand || true
   step 'the page Activity after the update' ./vm/console.py activity on || true
   step 'rollback' ./vm/inside.sh rollback "${versions[0]}" || true

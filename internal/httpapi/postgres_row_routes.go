@@ -128,11 +128,8 @@ func (s *Server) handlePostgresRow(w http.ResponseWriter, r *http.Request) {
 // failure is recorded without the columns, because PostgreSQL did not confirm
 // them. It answers the request and returns false unless the change is saved.
 func (s *Server) changeTable(w http.ResponseWriter, r *http.Request, action, database string, meta map[string]any, timeout time.Duration, change func(ctx context.Context) (map[string]any, error)) bool {
-	record := func(outcome string) error {
-		return s.audit.Record(actorFrom(r), action, database, outcome, requestID(r), requestClientIP(r), meta)
-	}
+	callIsAbout(r, database, meta)
 	if s.postgres == nil {
-		_ = record("failure")
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return false
 	}
@@ -140,14 +137,14 @@ func (s *Server) changeTable(w http.ResponseWriter, r *http.Request, action, dat
 	defer cancel()
 	result, err := change(ctx)
 	if err != nil {
-		_ = record("failure")
+		callFailed(r, err)
 		s.writePostgresError(w, r, err)
 		return false
 	}
 	for key, value := range result {
 		meta[key] = value
 	}
-	if err := record("success"); err != nil {
+	if err := s.recordCall(r, action, database, "success", meta); err != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, postgresChangeUnauditedMessage)
 		return false
 	}

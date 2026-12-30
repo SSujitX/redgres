@@ -2,6 +2,69 @@
 
 The installer is one operator entry point backed by small testable modules. “One shell command” does not mean one unstructured shell file or one file containing every secret.
 
+## The one command
+
+`install.sh` at the root of the repository fetches a release and runs the installer inside it ([ADR-022](decisions/ADR-022-one-command-install.md)):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash
+```
+
+On a Debian without `sudo`, open a root shell with `su -` and leave `sudo` out. If `curl` is missing, too, `apt-get update && apt-get install -y curl` brings it. What it asks is under [The screen of an installation](#the-screen-of-an-installation).
+
+### Without questions
+
+`--yes` takes the recommended answers. Each of them can be changed:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --yes --postgres 18 --redis 8.2
+```
+
+| Option | |
+|---|---|
+| `--version 1.4.0` | This release instead of the newest, from 1.3.0 on, with the PostgreSQL and Redis that it knows |
+| `--postgres 18` | PostgreSQL 19, 18 or 17 |
+| `--redis 8.2` | Redis 8.12 or 8.2 |
+| `--pgbouncer no` | Without PgBouncer |
+| `--terminal yes` | Turn on the terminal of the console |
+| `--system-update no` | Leave the waiting updates of the system |
+| `--verbose` | Show all output instead of the one screen |
+
+### The application alone
+
+For a server that has a PostgreSQL 17, 18 or 19, which accepts TLS, and a Redis 8.2, 8.8 or 8.12. It installs no databases:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --app-only
+```
+
+- **Redgres does not run right after this.** It does not know the databases yet, so the installer ends with an error code and prints what to do: create a PostgreSQL user for it, put the two passwords into files, name both connections in `/etc/redgres/redgres.env`, create the owner, and start it with `sudo systemctl enable --now redgres`.
+- **It sets up no password vault and no backups.** The console shows the databases, but it cannot create or copy one, nor show or change its password. The password of a Redis user is shown once, when it is created or rotated.
+- **It installs no `cloudflared` and no certificate helper.** **Domain & Network** can then create the DNS records, the tunnel and the Access apps at Cloudflare, but the names do not reach this server and it cannot issue certificates. The way in is [through SSH](DOMAIN_AND_NETWORK.md#the-way-in-through-ssh).
+
+After an uninstall of the console alone, the same command brings it back on top of its databases, with all it had.
+
+### Unreleased code
+
+`install.sh` installs releases only, never code from the branch. To try what is on `master` and not released yet, on a server for tests:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install-dev.sh | sudo bash
+```
+
+It builds the newest commit on the server, which takes some minutes and 2 GB of memory, and then asks and installs like the other command. On a server that has Redgres it moves the application to that commit and keeps the databases. `upgrade.sh` leads back to the newest release.
+
+### From a clone
+
+To read everything first, or to see the plan without changing anything. Work as root: the installer refuses a copy that another user could change.
+
+```bash
+umask 022; git clone https://github.com/SSujitX/redgres.git /root/redgres
+/root/redgres/deploy/install.sh --non-interactive --dry-run --mode fresh-postgres --postgres-version 19 --redis-mode fresh --redis-version 8.12 --pgbouncer-mode fresh
+```
+
+Without any option, `/root/redgres/deploy/install.sh` asks and installs like the one command.
+
 ## Command interface
 
 Implemented live commands (they change the host):
@@ -107,7 +170,7 @@ A release without `setup-link` gets its account the way it was before: `create-o
 1. **Preflight** — root, supported OS/architecture, requested service versions, package/image availability, clock, DNS, RAM/disk/inodes, network, commands, port conflicts.
 2. **Inventory** — record package/service versions, cluster identities, listeners, data directories, configs, DNS/TLS observations, and checksums without secrets. Only with `--non-interactive --dry-run`: scan the caller PATH captured as data for `postgres`, `redis-server`, and `pgbouncer`, require absolute search entries and an absolute executable regular-file first match, reject a symlink or group/world-writable binary, and execute only that validated absolute path when the component’s mode is existing. When the installer runs as root, the binary and every containing directory must be root-owned and not group/world writable, so a PATH-shadowed binary under an untrusted directory is never executed. Non-root inventory permits root/EUID ownership with the same no-symlink/no-write ancestor policy. The binary is re-validated immediately before `/usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C BINARY --version`. Invocation is `--version` only (no `-D`/`PGDATA`, no Redis conf, no PgBouncer ini; not `psql -V`, not `redis-cli`); skip fresh/disabled without invoking the binary; empty/relative search entry, missing/untrusted first match, non-zero, empty, unparseable, unsupported, or expected-version mismatch fails closed (exit 1). SQL `SHOW`, Redis `INFO`, PgBouncer `SHOW VERSION`, cluster identity, listeners, data directories, bounded probe execution, and backup evidence are deferred. Inventory does not run without `--dry-run`. `--config` is never sourced.
 3. **Safety gate** — in existing mode, require a fresh verified backup manifest before PostgreSQL/Redis configuration changes.
-4. **Packages** — install approved repositories and exact release-pinned packages/images idempotently; record container digests. Without `--dry-run`, `fresh-postgres` + `fresh` Redis resolves each package's apt `Candidate` and installs `pkg=version` (`python3`, `postgresql-17|18|19`, the Docker packages of the system, optional `pgbouncer`; not the `postgresql` metapackage). On Debian 12 the engine and Compose come from `download.docker.com`: the repository is added only when no configured source offers `docker-compose-plugin`, and its key (`/etc/apt/keyrings/docker.asc`) is saved only when its one fingerprint is `9DC858229FC7DD38854AE2D88D81803C0EBFCD88`. The PGDG key is the file of `postgresql-common`; the version in Ubuntu 22.04 has it only inside its script, so it is copied from there to `/etc/apt/keyrings/apt.postgresql.org.asc`. That `postgresql-common` is the one of the system. As soon as the lists of the PostgreSQL project are there, and before the first package of the server, theirs takes its place, so that nothing of Redgres waits as an update after the installation. Only `postgresql-client-common` comes with it, which needs the same version. When the owner holds back one of the two, both stay as they are. The `postgresql-common` of Debian 13 needs `postgresql-common-dev`, that of the project does not. So `postgresql-common-dev`, `libipc-run-perl` and `libio-pty-perl` are removed again when this installer brought them and nothing needs them any more; a newer `postgresql-common-dev` would bring `make` with about 57 MB. No cluster is made for that: `create_main_cluster = false` is written before. When no list has a `postgresql-common` of the project (`.pgdg` in its version, also from a mirror), the install stops, and no PostgreSQL of the system comes instead. An update of Redgres, with or without `--repair`, installs none of this: the page **Updates and clean-up** offers it to the owner. Python 3 is candidate-resolved and installed before service mutation because the expert-tool data-directory helper uses descriptor-pinned Python `openat` operations. Other packages that are there already are left in place; only `--system-update yes` or the answer to the question updates them. A host that already has a Docker engine without `docker.io` (`docker-ce`, `containerd.io`, `moby-engine`, `podman-docker`, or a binary without a package) is checked before the first change, because installing another engine would remove it and stop its containers: when `docker.service` exists and both `docker info` and `docker compose version` succeed, that engine is used and no Docker package is installed; a `docker.io` that was there first stays as well and gets at most the Compose package; otherwise the install stops and changes nothing. Redis images remain digest-pinned. The output of `apt-get`, needrestart, `pg_createcluster` and Compose goes to the log of the installation. Every failed command stops the install; an apt/dpkg lock held by another process (unattended-upgrades after first boot) is waited for up to 10 minutes, and conffile prompts keep the installed file. A PGDG `NO_PUBKEY` warning on success is noted as using the cached index (exit status unchanged). Main package pins fail closed. Public app upgrade preserves an absent domain runtime and expert-tool stack. If any Redgres TLS/tunnel helper, hook, or unit exists, local runtime replacement is mandatory and transactionally rolled back on failure; only package refresh may remain optional. A failure shows the last lines without secrets (drop `requirepass` / `password` / `AUTH` / `masterauth`; redact URL userinfo and `token=` so apt HTTPS errors remain). The log and `REDGRES_INSTALL_VERBOSE=1` pass the same filter. This is host-suite pin-at-resolve, not a COMPATIBILITY.md §6 freeze of one patch across systems. Other systems and codenames fail closed. Existing-mode live install still exits 2.
+4. **Packages** — install approved repositories, the newest packages that they offer, each by its exact version, and the images by their digest, idempotently; record both. PgBouncer below the lowest tested version ([COMPATIBILITY.md](COMPATIBILITY.md#2-target-matrix)) is refused, before the first package of PostgreSQL. Without `--dry-run`, `fresh-postgres` + `fresh` Redis resolves each package's apt `Candidate` and installs `pkg=version` (`python3`, `postgresql-17|18|19`, the Docker packages of the system, optional `pgbouncer`; not the `postgresql` metapackage). On Debian 12 the engine and Compose come from `download.docker.com`: the repository is added only when no configured source offers `docker-compose-plugin`, and its key (`/etc/apt/keyrings/docker.asc`) is saved only when its one fingerprint is `9DC858229FC7DD38854AE2D88D81803C0EBFCD88`. The PGDG key is the file of `postgresql-common`; the version in Ubuntu 22.04 has it only inside its script, so it is copied from there to `/etc/apt/keyrings/apt.postgresql.org.asc`. That `postgresql-common` is the one of the system. As soon as the lists of the PostgreSQL project are there, and before the first package of the server, theirs takes its place, so that nothing of Redgres waits as an update after the installation. Only `postgresql-client-common` comes with it, which needs the same version. When the owner holds back one of the two, both stay as they are. The `postgresql-common` of Debian 13 needs `postgresql-common-dev`, that of the project does not. So `postgresql-common-dev`, `libipc-run-perl` and `libio-pty-perl` are removed again when this installer brought them and nothing needs them any more; a newer `postgresql-common-dev` would bring `make` with about 57 MB. No cluster is made for that: `create_main_cluster = false` is written before. When no list has a `postgresql-common` of the project (`.pgdg` in its version, also from a mirror), the install stops, and no PostgreSQL of the system comes instead. An update of Redgres, with or without `--repair`, installs none of this: the page **Updates and clean-up** offers it to the owner. Python 3 is candidate-resolved and installed before service mutation because the expert-tool data-directory helper uses descriptor-pinned Python `openat` operations. Other packages that are there already are left in place; only `--system-update yes` or the answer to the question updates them. A host that already has a Docker engine without `docker.io` (`docker-ce`, `containerd.io`, `moby-engine`, `podman-docker`, or a binary without a package) is checked before the first change, because installing another engine would remove it and stop its containers: when `docker.service` exists and both `docker info` and `docker compose version` succeed, that engine is used and no Docker package is installed; a `docker.io` that was there first stays as well and gets at most the Compose package; otherwise the install stops and changes nothing. Redis images remain digest-pinned. The output of `apt-get`, needrestart, `pg_createcluster` and Compose goes to the log of the installation. Every failed command stops the install; an apt/dpkg lock held by another process (unattended-upgrades after first boot) is waited for up to 10 minutes, and conffile prompts keep the installed file. A PGDG `NO_PUBKEY` warning on success is noted as using the cached index (exit status unchanged). Main package pins fail closed. Public app upgrade preserves an absent domain runtime and expert-tool stack. If any Redgres TLS/tunnel helper, hook, or unit exists, local runtime replacement is mandatory and transactionally rolled back on failure; only package refresh may remain optional. A failure shows the last lines without secrets (drop `requirepass` / `password` / `AUTH` / `masterauth`; redact URL userinfo and `token=` so apt HTTPS errors remain). The log and `REDGRES_INSTALL_VERBOSE=1` pass the same filter. This is host-suite pin-at-resolve, not a COMPATIBILITY.md §6 freeze of one patch across systems. Other systems and codenames fail closed. Existing-mode live install still exits 2.
    **On AlmaLinux** ([ADR-021](decisions/ADR-021-systems-redgres-runs-on.md)) `deploy/lib/platform_rhel.sh` does the same with `dnf`:
    - The base packages (`python3`, `openssl`, `tar` and what else a program needs) come first, then the repositories. The key of the PostgreSQL project is saved only when its fingerprint is `D4BF08AE67A0B4C7A1DBCCD240BCA2B408B40D20`, the key of Docker only for `060A61C51B558A7F742B77AAC52FEB6B621E9F35`. Packages are checked against these keys (`gpgcheck=1`), for PostgreSQL the package list too.
    - `postgresql17|18|19-server` with `-contrib`, which has the extensions that Debian and Ubuntu bring with the server, `pgbouncer`, `docker-ce` with `containerd.io` and `docker-compose-plugin`, `cloudflared` from `pkg.cloudflare.com/cloudflared/rpm`, and `epel-release` for certbot. The versions are recorded after the install. `dnf` runs without weak dependencies and removes nothing that it does not need any more.
@@ -165,7 +228,7 @@ The script uses strict shell mode, explicit paths, traps, and temporary director
 - Refuse when a cluster/data directory already contains data unless a separate destructive workflow is approved outside the installer.
 - Generate/administer credentials through protected files/stdin, not process arguments.
 - Complete TLS/SCRAM/ACL baseline before public firewall rules open.
-- Install only release-pinned operator-selected extension capabilities; the default optional set is empty and nothing is enabled in `template1` automatically.
+- Install only extension capabilities that the operator selected; the default optional set is empty and nothing is enabled in `template1` automatically.
 
 ## PostgreSQL extension and PgBouncer protections
 
@@ -207,6 +270,29 @@ An existing cluster is reused only when the journal says this installer started 
 
 ## Uninstall
 
+Over SSH, not in the terminal of the console:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash
+```
+
+It shows what is on the server and asks:
+
+- **Cancel.** Nothing is changed.
+- **Only the console, keep the databases.** PostgreSQL, Redis, the settings, the saved passwords, the backups and the Cloudflare Tunnel stay. [`install.sh --app-only`](#the-application-alone) puts the console back on top.
+- **Everything.** The owner types the name of the server to confirm. There is no way back, so download a backup first, or copy `/var/lib/redgres/backups` to another place.
+
+After "Everything" the server is what it was before the installation. Docker, PostgreSQL, PgBouncer and the packages that came with them go only if Redgres brought them and nothing else needs them. Databases, containers and packages of others stay, and the end says what stays and why. A clone of this repository at `/root/redgres` or `~/redgres` is deleted, too.
+
+| Behind `sudo bash -s --` | |
+|---|---|
+| `--list` | Show the whole list and change nothing |
+| `-y` | Everything, without a question |
+| `-y --app-only` | Only the console, without a question |
+| `--purge-all-databases` | Also delete **every** PostgreSQL cluster on the server, those that Redgres did not create included |
+
+What it has to keep to:
+
 `uninstall.sh` (full purge, not `--app-only`) must finish without an interactive apt/needrestart prompt and without leaving the operator in a deleted working directory.
 
 - Show first, then ask, on the terminal itself (`ui.sh`, embedded by `scripts/sync-install-summary-embed.sh`): databases with size, Redis with its number of keys, backups with number, age and size and whether a copy exists elsewhere, containers, domain, programs, and what stays. The choice is Cancel (chosen first), only the console, or everything; for everything, and for `--purge-state`, the hostname has to be typed. `-y` skips the question. Without a terminal and without `-y` nothing is changed and the exit status is 1. `--list` prints the list with every package and changes nothing. A terminal that cannot redraw (`TERM=dumb`) gets the same question with numbers.
@@ -226,6 +312,7 @@ An existing cluster is reused only when the journal says this installer started 
 - After a package purge, delete leftover `/etc/postgresql`, `/etc/postgresql-common`, `/var/log/postgresql`, and `/var/lib/postgresql` (kept if it still holds other files) so dpkg does not warn that those directories are not empty.
 - Stop before the first change in a shell that the web terminal opened, because stopping the helper would end the uninstaller half way. The message says to use SSH.
 - Turn the swap file off and remove it with its unit, when the databases and the programs are gone. When what is in it does not fit into the free memory, `swapoff` is not tried: the unit goes, the file stays until the next restart, and the end names the command that deletes it. That is no failure. `--app-only` keeps both.
+- Close the ports that root holds for the console, right after the console stopped, and remove their units, `redgres-ports.service` and its file in `redgres.service.d`, also with `--app-only`. A file of the owner in that folder stays.
 - Stop and remove the job that limits the server logs. Its uninstall deletes no log: the journal and `/var/log` stay, except the logs of packages that a full uninstall purges.
 - Stop and remove the job for updates and restarts and its files, also with `--app-only`. The uninstaller waits while that job installs packages.
 - Stop and remove the units of backups and restores, their requests, and the backups that came from a file. With `--app-only` PostgreSQL stays, so a restore that is not done is ended first, and the job takes back what it had begun; when something is left, the end says what to look for. A full uninstall, and `--purge-state`, also delete `/var/lib/redgres-backup`.
@@ -249,6 +336,8 @@ An existing cluster is reused only when the journal says this installer started 
 ## Rollback limits
 
 The installer automatically rolls back a failed application symlink/unit deployment. It may restore a configuration file it changed after validation. It does not automatically undo package upgrades, SQL migrations, PostgreSQL roles/databases, Redis ACL mutations, credential rotations, DNS propagation, or production data.
+
+A version up to 1.6.2 opens the ports of the console itself. Before it starts, a rollback or an update that failed takes away the units with which root holds them, and `redgres-ports.service` does the same when the installer of such a version is used to go back ([ADR-038](decisions/ADR-038-root-holds-the-ports-of-the-console.md)). An update takes the ports for root as soon as the old console has stopped. When another program was faster at the port of the console or at the setup address, the update ends, names that program with its process and account, and puts the version before back. The check whether the console answers does not ask while root holds the port and `redgres.service` does not run, because such a question only waits. It does not ask a program of another account either, and `ss` says whose the port is.
 
 The web process can write to `redgres.env`, so its content never decides whether an update or rollback runs. Settings that keep the service down give way to the last ones that worked, and are kept as `redgres.env.refused` ([OPERATIONS.md](OPERATIONS.md#releaseupdate-procedure)).
 

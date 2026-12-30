@@ -58,6 +58,7 @@ func TestExtensionsAsksOnlyTheProjectDatabases(t *testing.T) {
 		t.Fatalf("databases = %+v", got.Databases)
 	}
 	// The administrator never signs in to a database of the server for this.
+	slices.Sort(catalog.ExtensionsInCalls)
 	if !slices.Equal(catalog.ExtensionsInCalls, []string{"analytics", "storefront"}) {
 		t.Fatalf("asked %q", catalog.ExtensionsInCalls)
 	}
@@ -92,7 +93,7 @@ func TestExtensionsStopsWhenItsTimeIsOver(t *testing.T) {
 	}
 }
 
-func TestExtensionsAsksAHundredDatabasesAtMost(t *testing.T) {
+func TestExtensionsAsksFiveHundredDatabasesAtMost(t *testing.T) {
 	catalog := &MemoryCatalog{VersionNum: 190001}
 	for i := range ExtensionDatabases + 3 {
 		catalog.Rows = append(catalog.Rows, CatalogRow{Name: fmt.Sprintf("shop_%03d", ExtensionDatabases+2-i), Owner: "app", AllowConn: true})
@@ -101,7 +102,7 @@ func TestExtensionsAsksAHundredDatabasesAtMost(t *testing.T) {
 	if err != nil || !got.Cut || len(got.Databases) != ExtensionDatabases || len(catalog.ExtensionsInCalls) != ExtensionDatabases {
 		t.Fatalf("%d databases, cut %v, %d asked, %v", len(got.Databases), got.Cut, len(catalog.ExtensionsInCalls), err)
 	}
-	if first, last := got.Databases[0].Name, got.Databases[ExtensionDatabases-1].Name; first != "shop_000" || last != "shop_099" {
+	if first, last := got.Databases[0].Name, got.Databases[ExtensionDatabases-1].Name; first != "shop_000" || last != "shop_499" {
 		t.Fatalf("%s to %s", first, last)
 	}
 }

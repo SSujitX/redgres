@@ -4,7 +4,7 @@ Where the installer puts what, and who may reach it. What passed on a real host 
 
 ## 1. Supported production profile
 
-- Ubuntu Server 24.04 LTS (production profile). The installer also accepts Ubuntu 22.04 and 26.04, Debian 12 and 13 and AlmaLinux 9 and 10; which of them passed the rehearsal is in [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems); none of these is production-supported until §6 there.
+- Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10, on amd64. What each of them passed is in [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems).
 - systemd for Redgres, a selected supported PostgreSQL release (17, 18 or 19), PgBouncer, cloudflared, timers, and log lifecycle.
 - Docker Engine + Compose plugin for a selected supported Redis release (8.12 or 8.2; 8.8 on servers that have it) and optional Redis Insight.
 - PostgreSQL and PgBouncer host-native to preserve existing cluster integration and simplify direct backup/recovery.
@@ -72,6 +72,8 @@ What the installer sets:
 | `/run/redgres-terminal.sock`, `/run/redgres-logs.sock` | `root:redgres 0660` | Made by systemd; the only way from Redgres to its two root helpers |
 | `/var/lib/redgres/postgres-access.request` | `redgres:redgres 0600` | Who may reach PostgreSQL, as the console asks for it; the root job checks it again |
 | `/var/lib/redgres-access` | `root:root 0755` | `postgres.result`: what is in force, readable for the console, no secret. `postgres.undo` exists only while a change is made and holds the state that a run after a power cut goes to: the one from before, or closed |
+| `/etc/systemd/system/redgres-console.socket`, `redgres-pgadmin.socket`, `redgres-redisinsight.socket`, `redgres-setup.socket` | `root:root 0644` | The ports of the console, held by root ([ADR-038](decisions/ADR-038-root-holds-the-ports-of-the-console.md)). `/usr/libexec/redgres/ports.sh` writes them for the addresses in `redgres.env` before every start of the console, so a change by hand is gone at the next one |
+| `/etc/systemd/system/redgres.service.d/redgres.conf` | `root:root 0644` | Lets the console take these ports. Files of the owner in the same folder stay |
 | `/var/lib/redgres.swap` | `root:root 0600` | Swap file of 1 GB, only on servers with less than 4 GB of memory that had no swap ([ADR-036](decisions/ADR-036-a-swap-file-for-small-servers.md)). `/etc/systemd/system/var-lib-redgres.swap.swap` turns it on |
 | `/run/redgres-access/lock` | `root:root 0600` | Held by whoever changes the settings of PostgreSQL and PgBouncer: the access job and both certificate scripts |
 
@@ -101,6 +103,7 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 |---|---|---|
 | Redgres | systemd | `127.0.0.1:8790`; `0.0.0.0:8989` until the domain works ([the setup address](DOMAIN_AND_NETWORK.md#the-setup-address)) |
 | Doors to the expert tools | inside Redgres | `127.0.0.1:5050` (pgAdmin), `127.0.0.1:5540` (Redis Insight) |
+| Ports of the console (`redgres-ports`) | systemd, as root, before every start of Redgres | the sockets of the two rows above. Root holds them, also while Redgres does not run, and Redgres answers on them ([OPERATIONS.md](OPERATIONS.md#the-ports-of-the-console)) |
 | Terminal and Logs helpers | systemd, started on demand as root | Unix sockets in `/run`, no network port |
 | Limit for the server logs (`redgres-logs-tidy`) | systemd timer and path unit, as root | none |
 | Updates, clean-up, restarts and extensions of PostgreSQL from the console (`redgres-care`) | systemd path unit, timer and start of the server, as root | none; asks the package servers and `github.com` with `api.github.com` |
@@ -109,7 +112,7 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 | Restores (`redgres-restore`) | systemd path unit, and at every start of the server, as root | none |
 | Copies of the backups (`redgres-copies`) | systemd socket, as root, started by a backup or by the console | none; sends to the one place that the owner chose |
 | Certificates (`redgres-tls-issue`) | systemd path unit, and a timer that belongs to it and looks every hour, as root | none; asks Let's Encrypt and Cloudflare |
-| Removing the firewall rule of port 8989 (`redgres-bootstrap-ufw-remove`) | systemd path unit, as root | none |
+| Closing port 8989 and removing its firewall rule (`redgres-bootstrap-ufw-remove`) | systemd path unit, as root | none |
 | PostgreSQL 17, 18 or 19 | systemd | `127.0.0.1:5432` |
 | PgBouncer | systemd | `127.0.0.1:6432` |
 | Redis 8.2, 8.8 or 8.12, without TLS | Docker | `127.0.0.1:6380`; for containers of this server `redgres-redis:6379` on the internal Docker network `redgres` |
@@ -130,13 +133,17 @@ The owner opens PostgreSQL and PgBouncer in the console, for the addresses that 
 
 From other computers only TLS with SCRAM is accepted, only for the listed addresses, and never for a superuser, a role that can create roles or replicate, `redgres_admin`, `postgres`, the databases `postgres`, `template1` and `database_console_vault`, replication, or the console of PgBouncer. The server reaches both through its own addresses as well. Containers on the server have addresses of their own and count as other computers: let in their network, for example `172.17.0.0/16`.
 
+With PgBouncer, `pg_hba.conf` begins with `local postgres redgres_admin scram-sha-256`, open or closed: there PgBouncer asks for the passwords of its clients ([ADR-003](decisions/ADR-003-network-boundaries.md#2026-12-30-who-has-the-port), point 8). Without that line nobody signs in on port 6432.
+
 The job changes only what the installer wrote. When one of these settings was changed by hand, or `ALTER SYSTEM` sets `listen_addresses`, it touches nothing and says that it does not manage this server. Lines of the owner in `pg_hba.conf` stay as they are. They can let others in as soon as PostgreSQL listens outside; the job writes a warning to its journal when there are such lines.
 
 Ports are discovered and checked before installation. The installer fails on unexplained conflicts.
 
 ## 4. Release model
 
-A release is `redgres_<version>_linux_amd64.tar.gz` and `SHA256SUMS` next to it. It holds the program, `VERSION` and the installer of that version. Releases are not signed.
+A release is `redgres_<version>_linux_amd64.tar.gz`, the list of its parts and `SHA256SUMS`, which has a line for both. The archive holds the program, `VERSION` and the installer of that version, and the licence of Redgres and those of its parts (`installer/LICENSE`, `installer/THIRD_PARTY_NOTICES.txt`). Releases are not signed.
+
+The list, `redgres_<version>_sbom.cdx.json`, is CycloneDX 1.6 and is what scanners read: every Go module in the program and Go itself, every package in the page, and what is copied into the repository, each with its version and licence, and with the checksum that `go.sum` or `web/bun.lock` has for it. `cmd/parts` makes it from the built program and `web/bun.lock`, and the same program gives the same list. It stops the build when a part has no licence, one it does not know, or one that is not in the list in `cmd/parts/licences.go`. Nothing on a server needs the list, so the installer and `upgrade.sh` do not download it.
 
 An update checks the sum, unpacks into a new folder, switches `current` in one step, restarts and asks for the health. The program applies the migrations of SQLite when it starts. When the new version does not become healthy, the update goes back by itself. The running release and the two before it are kept; a successful update removes older ones.
 

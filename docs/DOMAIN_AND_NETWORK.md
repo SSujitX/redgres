@@ -21,6 +21,7 @@ Never publish Redis itself as `redis.example.com`: that name is for Redis Insigh
 ### Browser applications
 
 - Bind origins to `127.0.0.1` only, except [the setup address](#the-setup-address) of the console.
+- Root holds the ports to which the tunnel leads, so that no other account of the server can answer there while the console restarts ([ADR-038](decisions/ADR-038-root-holds-the-ports-of-the-console.md)).
 - Publish through one remotely managed Cloudflare Tunnel with multiple hostname-to-service routes.
 - Require Cloudflare Access policies for every administration hostname.
 - Keep application authentication even behind Access; Cloudflare is an outer control, not the only login.
@@ -40,19 +41,26 @@ Never publish Redis itself as `redis.example.com`: that name is for Redis Insigh
 
 **The time limit.** There is none while only chosen addresses can open it: every entry in `REDGRES_BOOTSTRAP_ALLOW_FROM` is a single address or a small network, IPv4 `/24` or longer, IPv6 `/64` or longer. Then it stays open, also after a restart. When the list is empty or one entry is larger, it closes 30 minutes after the service started. `REDGRES_BOOTSTRAP_TTL` sets another limit, and that one always counts.
 
-Closing writes `bootstrap.closed` next to the control state, so no restart opens the port again, and a root helper removes every firewall rule for it.
+Closing writes `bootstrap.closed` next to the control state, so no restart opens the port again, and a root helper removes every firewall rule for it and closes the socket that root holds there.
 
 **It is not encrypted.** Whoever can listen on the way reads every password that is typed or shown there. The console says so on that address. Set up the domain first, and change the owner password when it works.
 
-**It does not open any more?** Then it has closed, or the internet address of the owner has changed. The way through SSH always works, with `http://127.0.0.1:8790` in the browser:
+**It does not open any more?** Then it has closed, or the internet address of the owner has changed. [The way through SSH](#the-way-in-through-ssh) always works. When `/var/lib/redgres/bootstrap.closed` exists, it has closed, and no setting opens it again. If not, let the new address in: put it into `REDGRES_BOOTSTRAP_ALLOW_FROM` in `/etc/redgres/redgres.env`, run `systemctl restart redgres`, and allow it in the firewall if one is on. A server of 1.3.0 or older closed its port 30 minutes after the start.
+
+**To close it without a domain**, put `REDGRES_BOOTSTRAP_TTL=1m` into the same file and restart. One minute later it is closed for good, and SSH is the way in.
+
+### The way in through SSH
+
+It needs no domain and no open port, and it is encrypted. On your own computer, with the address of the server in place of `SERVER`:
 
 ```bash
 ssh -L 8790:127.0.0.1:8790 root@SERVER
 ```
 
-When `/var/lib/redgres/bootstrap.closed` exists, it has closed, and no setting opens it again. If not, let the new address in: put it into `REDGRES_BOOTSTRAP_ALLOW_FROM` in `/etc/redgres/redgres.env`, run `systemctl restart redgres`, and allow it in the firewall if one is on. A server of 1.3.0 or older closed its port 30 minutes after the start.
+Keep that session open and go to `http://127.0.0.1:8790` in Chrome, Edge or Firefox. Safari does not keep you signed in there.
 
-**To close it without a domain**, put `REDGRES_BOOTSTRAP_TTL=1m` into the same file and restart. One minute later it is closed for good, and SSH is the way in.
+- **No account yet?** Put `/setup#` and the rest of the link behind that address. When the link is older than 30 minutes or was used, `sudo /opt/redgres/current/redgres setup-link` makes another one on the server.
+- **`cannot listen to port: 8790` or `bind [127.0.0.1]:8790`:** your own computer uses that port already. Write `-L 18790:127.0.0.1:8790` and open `http://127.0.0.1:18790`.
 
 ### PostgreSQL
 

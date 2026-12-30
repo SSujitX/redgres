@@ -170,7 +170,6 @@ function isPostgresDatabaseDrop(url: string, name?: string, init?: RequestInit):
 
 const rotatedDirectUrl = "postgresql://project_a_role:canary-pg-rotate-password-32chars!!@db.example.com:5432/project_a?sslmode=require";
 const rotatedPooledUrl = "postgresql://project_a_role:canary-pg-rotate-password-32chars!!@db.example.com:6432/project_a?sslmode=require";
-const vaultOutOfSyncCopy = "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
 
 function postgresRotateEligibleDatabase(extra: Record<string, unknown> = {}) {
   return {
@@ -3267,29 +3266,6 @@ describe("App session and login", () => {
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-rotate-503");
-  });
-
-  it("shows vault-out-of-sync copy on rotate 503 when the vault could not be saved", async () => {
-    stubFetch(
-      postgresRotateInspectorFetch("pg-rotate-vault".padEnd(64, "0"), {
-        rotate: () =>
-          jsonResponse(503, {
-            error: { code: "dependency_unavailable", message: vaultOutOfSyncCopy },
-            credential: { password: "should-not-render-rotate-vault" },
-          }),
-      }),
-    );
-    render(<App />);
-    await goToDatabases();
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
-    fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(vaultOutOfSyncCopy);
-    expect(screen.getByRole("dialog", { name: "Rotate password?" })).toBeInTheDocument();
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(document.body.textContent).not.toContain("should-not-render-rotate-vault");
   });
 
   it("disables Rotate while rotate is in flight", async () => {
@@ -8450,6 +8426,7 @@ describe("App session and login", () => {
     ["wrong_version", "Another version of Redis runs than Redgres expects, so the ACL users cannot be listed."],
     ["too_many_connections", "All connections of Redis are in use, so the ACL users cannot be listed."],
     ["busy", "Redis is busy with the script of one application, so the ACL users cannot be listed."],
+    ["other_program", "Another program of this server has the port of Redis, so the ACL users cannot be listed. Overview says which account it runs as."],
     ["permission_denied", "Redis does not let Redgres read its users, so the ACL users cannot be listed."],
   ] as const)("shows unavailable %s without an empty ACL user list", async (reason, copy) => {
     stubFetch((url) => {
@@ -8493,13 +8470,13 @@ describe("App session and login", () => {
     expect(screen.getByRole("button", { name: "Create ACL user" })).toBeInTheDocument();
   });
 
-  it("shows a truncated ACL user list warning", async () => {
+  it("offers the rest of a long ACL user list", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-trunc".padEnd(64, "0") });
       }
       if (isRedisUsersListUrl(url)) {
-        return redisAclListOk([redisAclListItem()], { truncated: true });
+        return redisAclListOk([redisAclListItem()], { truncated: true, total: 900, next_cursor: "project_a" });
       }
       return unknownApi(url);
     });
@@ -8507,7 +8484,8 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
     expect(await screen.findByRole("button", { name: /project_a/ })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Only the first 500 ACL users are listed.");
+    expect(screen.getByText("1 of 900 users shown")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument();
   });
 
   it("opens an ACL user in place of the list and goes back to the row it came from", async () => {

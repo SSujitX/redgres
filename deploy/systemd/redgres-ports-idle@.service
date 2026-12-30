@@ -1,0 +1,14 @@
+[Unit]
+Description=Nothing, in the place of the Redgres console while that does not run (%i)
+Documentation=https://github.com/SSujitX/redgres
+# systemd starts it at the first request that nobody takes, and from then on it counts as
+# running. So the request waits for the console, and systemd neither starts anything again and
+# again nor gives up the port.
+StartLimitIntervalSec=0
+# The socket cannot start while this one runs, so it goes with it.
+PartOf=redgres-%i.socket
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true

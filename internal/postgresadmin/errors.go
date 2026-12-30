@@ -11,10 +11,11 @@ var (
 	ErrProtected           = errors.New("protected resource")
 	ErrConflict            = errors.New("conflict")
 	ErrOperationInProgress = errors.New("operation in progress")
-	ErrVaultUnsynced       = errors.New("vault unsynced after rotate")
 )
 
-const vaultUnsyncedMessage = "The PostgreSQL password was changed but the vault could not be saved. Rotate again."
+const rotateFailedMessage = "PostgreSQL did not save a new password, so nothing was changed. Try again."
+
+const rotateUnknownMessage = "PostgreSQL did not answer in time, so the password may have been changed. Reveal it to see the one that works."
 
 const duplicateInProgressMessage = "A database duplicate is already in progress."
 
@@ -267,20 +268,6 @@ func (e FieldError) Error() string {
 		return e.Message
 	}
 	return "validation error"
-}
-
-// VaultUnsynced is a 503 after ALTER succeeded but vault upsert failed.
-type VaultUnsynced struct {
-	Database string
-	Owner    string
-}
-
-func (VaultUnsynced) Error() string {
-	return vaultUnsyncedMessage
-}
-
-func (VaultUnsynced) Unwrap() error {
-	return ErrVaultUnsynced
 }
 
 const (

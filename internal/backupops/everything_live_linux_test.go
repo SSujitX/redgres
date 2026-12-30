@@ -787,7 +787,7 @@ func TestLiveNewServerRefusesBeforeItChangesAnything(t *testing.T) {
 	n.refuses("too little memory", backupwork.FailedMemory, "")
 	n.live.setting("maxmemory 300kb", "maxmemory 512mb")
 	n.changeInventory(func(in *backupwork.Inventory) { in.PostgreSQL = 990001 })
-	n.refuses("a newer PostgreSQL", backupwork.FailedMajor, "")
+	n.refuses("a newer PostgreSQL", backupwork.FailedMajor, "99.1")
 	n.unlock()
 	noError(t, os.Truncate(filepath.Join(backupwork.FilesDir, redisDumpName), 10))
 	n.refuses("a cut file", backupwork.FailedDamaged, "")
@@ -1052,16 +1052,17 @@ func TestLiveNewServerSurvivesAHostileFile(t *testing.T) {
 
 // TestLiveNewServerCutOffAnywhere kills the job after each of its steps. Then the next
 // start brings everything back, or, when root ends it meanwhile, makes the server as
-// empty as it was. REDGRES_TEST_CUTS such as 40-60 does a part of them.
+// empty as it was. REDGRES_TEST_CUTS does a part of them: 40-60, or 1-1000/15 for every 15th.
 func TestLiveNewServerCutOffAnywhere(t *testing.T) {
 	n := liveNewServer(t, "small", imageOfNew())
-	first, last := 1, 1<<30
-	if cuts, some := os.LookupEnv("REDGRES_TEST_CUTS"); some {
-		_, err := fmt.Sscanf(cuts, "%d-%d", &first, &last)
-		noError(t, err)
+	first, last, every := 1, 1<<30, 1
+	if cuts := os.Getenv("REDGRES_TEST_CUTS"); cuts != "" {
+		if read, err := fmt.Sscanf(cuts, "%d-%d/%d", &first, &last, &every); read < 2 {
+			t.Fatal(err)
+		}
 	}
 	count := map[string]int{}
-	for cut := first; cut <= last; cut++ {
+	for cut := first; cut <= last; cut += every {
 		complete := false
 		for _, stop := range []bool{false, true} {
 			n.begin()

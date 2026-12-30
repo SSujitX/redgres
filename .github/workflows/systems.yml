@@ -1,6 +1,7 @@
 # The rehearsal of docs/TESTING.md on real virtual machines: each of the seven systems with
 # its own kernel, its firewall on, SELinux enforcing on AlmaLinux, and a real restart.
-# By hand, before every release. About 25 minutes.
+# What happens to the data has machines of its own, and a backup file is opened on Windows and macOS.
+# By hand, before every release. About 35 minutes.
 name: Install on virtual machines
 
 on:
@@ -12,6 +13,9 @@ permissions:
 concurrency:
   group: systems-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  FILE_PASSWORD: a password for this file
 
 jobs:
   # The next release from this commit, and the same with a higher number for the update.
@@ -44,6 +48,13 @@ jobs:
           name: releases
           path: releases
           retention-days: 3
+      - name: a locked backup file for the other computers
+        run: go run ./deploy/tests/openfile everything.age <<<"$FILE_PASSWORD"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backup-file
+          path: everything.age
+          retention-days: 3
 
   vm:
     name: ${{ matrix.system }} (${{ matrix.cycle }})
@@ -55,6 +66,14 @@ jobs:
       matrix:
         system: [almalinux-9, almalinux-10, ubuntu-22.04, ubuntu-24.04, ubuntu-26.04, debian-12, debian-13]
         cycle: [whole]
+        include:
+          # Gigabytes and power cuts: the system most servers have, and the one with XFS, SELinux
+          # and the newest kernel.
+          - { system: ubuntu-24.04, cycle: data }
+          - { system: almalinux-10, cycle: data }
+          # Deletions and the commands of the documentation: the oldest tools with apt and with dnf.
+          - { system: ubuntu-22.04, cycle: deletions }
+          - { system: almalinux-9, cycle: deletions }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,3 +91,24 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
       - name: rehearse ${{ matrix.system }}, ${{ matrix.cycle }}
         run: deploy/tests/vm/run.sh ${{ matrix.system }} releases ${{ matrix.cycle }}
+
+  # A backup file is opened without Redgres where its owner sits, as the documentation shows it.
+  open:
+    name: a backup file on ${{ matrix.os }}
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: backup-file
+      - name: open it as the documentation shows
+        shell: bash
+        run: $([[ "$RUNNER_OS" == Windows ]] && echo python || echo python3) deploy/tests/openfile/open.py everything.age <<<"$FILE_PASSWORD"

@@ -13,8 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # "go test" keeps to itself which tests it skipped, so scripts/go-tests.py runs it: it lists them,
+  # and a skip that is not in scripts/skipped-tests.txt with its reason fails the job.
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -31,14 +34,27 @@ jobs:
             exit 1
           fi
       - run: go vet ./...
-      - run: go test ./...
+      - run: python3 scripts/go-tests.py user ./...
       - name: messages through a real mail server
         env:
           REDGRES_REAL_MAIL: /srv/redgres-mail
         run: |
           sudo bash deploy/tests/mail_server.sh "$REDGRES_REAL_MAIL"
-          go test -count=1 -v -run TestRealPostfix ./internal/notify
+          python3 scripts/go-tests.py server -count=1 -v -run TestRealPostfix ./internal/notify
       - run: go build ./cmd/redgres
+
+  # The same tests once more: what a helper does as root is tested as root only.
+  root:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: python3 scripts/go-tests.py root -exec "bash $PWD/scripts/test-as-root.sh" ./...
 
   race:
     # The tests of the routes take as long as all the others together.
@@ -48,6 +64,7 @@ jobs:
       matrix:
         part: [routes, others]
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -56,12 +73,28 @@ jobs:
           check-latest: false
           cache: true
       - if: matrix.part == 'routes'
-        run: go test -race ./internal/httpapi
+        run: python3 scripts/go-tests.py user -race -timeout 20m ./internal/httpapi
       - if: matrix.part == 'others'
-        run: go list ./... | grep -vx '.*/internal/httpapi' | xargs go test -race
+        run: go list ./... | grep -vx '.*/internal/httpapi' | xargs python3 scripts/go-tests.py user -race
+
+  # There is no release for arm64. This shows that the program works there, and nothing about the
+  # installer (docs/COMPATIBILITY.md, "Processors").
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: python3 scripts/go-tests.py user ./...
+      - run: python3 scripts/go-tests.py root -exec "bash $PWD/scripts/test-as-root.sh" ./cmd/... ./internal/hostterm ./internal/hostlogs ./internal/logtidy
 
   cross-compile:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -115,6 +148,8 @@ jobs:
       - run: bun ci && bun run build
         working-directory: web
       - run: go build -o redgres ./cmd/redgres
+      # A release brings this list and the texts (NFR-007). Here is early enough to decide.
+      - run: go run ./cmd/parts -program redgres
       - name: healthz smoke
         run: |
           export REDGRES_ENVIRONMENT=development
@@ -132,6 +167,7 @@ jobs:
 
   secret-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,6 +178,7 @@ jobs:
 
   vulnerability:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -182,6 +219,7 @@ jobs:
   # Disposable CI only. Not production, not COMPATIBILITY.md §6.
   integration:
     name: integration (${{ matrix.pg_major }}-${{ matrix.redis_series }})
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -239,27 +277,32 @@ jobs:
           go-version-file: go.mod
           check-latest: false
           cache: true
-      # The page Activity shows the slowest queries only where PostgreSQL loaded the library that counts them.
-      - name: PostgreSQL counts its queries
+      # As on a server: the settings of the installer, and certificates that the tests can check.
+      - name: certificates, PgBouncer and a Redis that encrypts
+        shell: bash # with pipefail
         env:
           POSTGRES: ${{ job.services.postgres.id }}
+          REDIS_IMAGE: ${{ matrix.redis_image }}
         run: |
-          docker exec "$POSTGRES" psql -U postgres -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'" -c "ALTER SYSTEM SET pg_stat_statements.track_utility = off"
-          docker restart "$POSTGRES"
-          timeout 60 bash -c 'until docker exec "$POSTGRES" pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done'
-      - name: live Open/Ping against service containers
+          sudo bash scripts/live-services.sh pair "$POSTGRES" "$REDIS_IMAGE" "$RUNNER_TEMP/live"
+          cat "$RUNNER_TEMP/live/env" >>"$GITHUB_ENV"
+          sudo bash scripts/live-services.sh versions "$POSTGRES" "$REDIS_IMAGE" | tee -a "$GITHUB_STEP_SUMMARY"
+      # What Redgres writes into the vault has to be readable for the older console, too.
+      - name: the Fernet of Python
+        timeout-minutes: 5
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet --retries 5 --only-binary :all: --require-hashes -r integration/testdata/old-vault/requirements.txt
+          echo "REDGRES_TEST_PYTHON=$RUNNER_TEMP/python/bin/python" >>"$GITHUB_ENV"
+      - name: live tests
         env:
-          REDGRES_TEST_POSTGRES_COUNTS: "1"
-          REDGRES_TEST_POSTGRES_HOST: 127.0.0.1
-          REDGRES_TEST_POSTGRES_PORT: "5432"
           REDGRES_TEST_POSTGRES_EXPECTED_MAJOR: ${{ matrix.pg_major }}
           REDGRES_TEST_REDIS_EXPECTED_SERIES: ${{ matrix.redis_series }}
-        run: |
-          printf 'redgres-ci\n' > "$RUNNER_TEMP/pg.pass"
-          printf 'redis://127.0.0.1:6379\n' > "$RUNNER_TEMP/redis.url"
-          export REDGRES_TEST_POSTGRES_PASSWORD_FILE="$RUNNER_TEMP/pg.pass"
-          export REDGRES_TEST_REDIS_URL_FILE="$RUNNER_TEMP/redis.url"
-          go test -count=1 ./integration
+        run: python3 scripts/go-tests.py pair -count=1 ./integration
+
+  # Extensions with their real packages, a backup and the way back: servers.yml has the parts.
+  servers:
+    uses: ./.github/workflows/servers.yml
 
   playwright:
     name: playwright (${{ matrix.part }}/3)
@@ -276,7 +319,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: bash ../scripts/get-bun.sh
       - run: bun ci
-      - run: bun run playwright install --with-deps --only-shell chromium
+      # As below: now and then the download hangs.
+      - run: |
+          for try in 1 2 3; do
+            timeout 180 bun run playwright install --with-deps --only-shell chromium && exit
+            sudo pkill -x apt-get || true
+          done
+          exit 1
       - run: bun run test:e2e --shard=${{ matrix.part }}/3
 
   # What browsers do differently: the tests with the tag @browsers (docs/TESTING.md, "Other browsers").

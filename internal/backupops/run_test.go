@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -27,8 +28,11 @@ type fakeSource struct {
 	others     []string // databases beside "app"
 	closed     []string // of these there is no dump
 	broken     []string // these do not restore
+	// onWrite runs while the dump of one of the others is written.
+	onWrite    func(ctx context.Context, name string) error
 	onCapture  func()
 	onTest     func()
+	onHang     func()
 	onDescribe func(*backupwork.Inventory)
 	hang       bool // the restore test runs until it is stopped
 }
@@ -39,7 +43,7 @@ func (f *fakeSource) prepare(context.Context) (space, error) { return f.need, f.
 
 func (f *fakeSource) capture(ctx context.Context, set *backupSet, _ string) error {
 	set.manifest.Cluster.SystemIdentifier = "7300000000000000001"
-	write := func(file *os.File) error {
+	write := func(_ context.Context, file *os.File) error {
 		_, err := file.WriteString("dump")
 		return err
 	}
@@ -50,7 +54,16 @@ func (f *fakeSource) capture(ctx context.Context, set *backupSet, _ string) erro
 	}
 	set.shared = append(set.shared, dump.Path)
 	for i, name := range f.others {
-		dump, err := set.add(ctx, backup.ArtifactKindPostgresDatabase, name, fmt.Sprintf("postgres-%04d.dump", i+2), write)
+		dump, err := set.add(ctx, backup.ArtifactKindPostgresDatabase, name, fmt.Sprintf("postgres-%04d.dump", i+2), func(ctx context.Context, file *os.File) error {
+			if err := write(ctx, file); err != nil || f.onWrite == nil {
+				return err
+			}
+			return f.onWrite(ctx, name)
+		})
+		if errors.Is(err, syscall.ENOSPC) {
+			set.fail(name, backup.ReasonDumpFailed, err)
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -71,6 +84,9 @@ func (f *fakeSource) restoreTest(ctx context.Context, set *backupSet, _ string, 
 	}
 	if f.hang {
 		err := guarded(ctx, 0, func(ctx context.Context) error {
+			if f.onHang != nil {
+				f.onHang()
+			}
 			<-ctx.Done()
 			return ctx.Err()
 		})
@@ -145,7 +161,11 @@ func wantFailure(t *testing.T, r *runner, err error, code string) {
 	if run == nil || run.Outcome != backup.OutcomeFailed || run.FailureCode == nil || *run.FailureCode != code || run.FinishedAt == nil {
 		t.Fatalf("status = %+v, want failure %s (run error: %v)", run, code, err)
 	}
-	if left, _ := os.ReadDir(r.scratchRoot); len(left) != 0 {
+	left, _ := os.ReadDir(r.scratchRoot)
+	if r.scratchRoot == scratchRoot { // of a whole server, where others have folders too
+		left = slices.DeleteFunc(left, func(entry os.DirEntry) bool { return !strings.HasPrefix(entry.Name(), "redgres-") })
+	}
+	if len(left) != 0 {
 		t.Fatalf("scratch left behind: %v", left)
 	}
 	for _, dir := range []string{r.catalogDir, filepath.Join(r.catalogDir, setsName)} {
@@ -332,10 +352,10 @@ func TestRestoreTestStopsBeforeTheDiskIsFull(t *testing.T) {
 	src := &fakeSource{}
 	r := testRunner(t, src)
 	before := mustRun(t, r)
-	src.hang = true
-	calls := atomic.Int32{}
+	var full atomic.Bool
+	src.hang, src.onHang = true, func() { full.Store(true) }
 	r.free = func(string) (int64, uint64, error) {
-		if calls.Add(1) > 3 { // twice before the run, and once before the test
+		if full.Load() {
 			return spareBytes - 1, 1, nil
 		}
 		return 1 << 40, 1, nil
@@ -349,6 +369,42 @@ func TestRestoreTestStopsBeforeTheDiskIsFull(t *testing.T) {
 	}
 	if got := status.LastBackup.Untested; len(got) != 1 || got[0] != (backup.Gap{Part: backup.PartDatabases, Reason: backup.UntestedNoRoom}) {
 		t.Errorf("not tested = %+v", got)
+	}
+}
+
+// Something else fills the disk while a large database is written. PostgreSQL would stop with
+// the last byte, so the file ends before that, and its room is there again for the rest.
+func TestABackupStopsBeforeTheDiskIsFull(t *testing.T) {
+	var full atomic.Bool
+	src := &fakeSource{others: []string{"large", "small"}, onWrite: func(ctx context.Context, name string) error {
+		if name != "large" {
+			return nil
+		}
+		full.Store(true)
+		defer full.Store(false)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * spaceCheckInterval):
+			return errors.New("the disk is full, and nobody stopped the dump")
+		}
+	}}
+	r := testRunner(t, src)
+	r.sources = append(r.sources, fakeRedis())
+	r.free = func(string) (int64, uint64, error) {
+		if full.Load() {
+			return spareBytes - 1, 1, nil
+		}
+		return 1 << 40, 1, nil
+	}
+	wantFailure(t, r, r.run(t.Context()), backup.FailureDiskFull)
+	last := loadStatus(t, r).LastBackup
+	if failed := last.FailedDatabases; len(failed) != 1 || failed[0].Name != "large" || failed[0].Reason != backup.ReasonDumpFailed || last.DatabaseCount != 2 || len(last.Without) != 0 {
+		t.Errorf("status = %+v", last)
+	}
+	set := filepath.Join(r.catalogDir, setsName, loadCurrent(t, r).BackupSetID)
+	if _, err := os.Lstat(filepath.Join(set, "postgres-0002.dump")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("half a dump is in the backup: %v", err)
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/config"
+	"github.com/SSujitX/redgres/internal/redisadmin"
 	"github.com/SSujitX/redgres/internal/release"
 )
 
@@ -26,8 +27,8 @@ import (
 // older than what this release brings, and with the images of this release. They need
 // root, /usr/bin/docker and an engine that nobody else needs (docs/TESTING.md).
 const (
-	redis82 = "redis:8.2.9"
-	redis88 = "redis:8.8.2"
+	redis82 = "redis:8.2.9@sha256:66b7f4c2f3c6ef1b298bbd7b13c806bc6f71e61f1136a4f58710daf2cb053b21"
+	redis88 = "redis:8.8.2@sha256:5d8b44c11651c3b5ab51357ecf38104737026837e7b6ce05dc7de326e3358e8a"
 
 	livePassword = "p\"w \\ü 'x"
 )
@@ -331,7 +332,10 @@ func TestLiveRedisUsersOfABackup(t *testing.T) {
 	source := newLiveRedis(t, redis82)
 	source.fillAll()
 	want := source.digest()
-	source.do("ACL SETUSER shop on >secret ~shop:* resetchannels -@all +GET +SET +XGROUP", "ACL SETUSER root on >secret ~* &* +@all", "ACL SETUSER default >old")
+	// One with the rules that Redgres gives to an application, as Redis tells them.
+	app := strings.Replace(aclLine(t, "app", redisadmin.NamedPresets()[0]), hashB, fmt.Sprintf("#%x", sha256.Sum256([]byte("secret"))), 1)
+	source.do("ACL SETUSER shop on >secret ~shop:* resetchannels -@all +GET +SET +XGROUP", "ACL SETUSER root on >secret ~* &* +@all", "ACL SETUSER default >old",
+		"ACL SETUSER "+strings.TrimPrefix(app, "user "))
 	users := source.do("ACL LIST")
 	live := newLiveRedis(t, redis812)
 	live.do("ACL SETUSER gone on >secret ~gone:* +get")
@@ -342,8 +346,14 @@ func TestLiveRedisUsersOfABackup(t *testing.T) {
 	if got := live.leftOut; !slices.Equal(got, []backupwork.Left{{Kind: "REDIS USER", Name: "root"}}) {
 		t.Errorf("left out: %v", got)
 	}
-	if got := live.do("ACL USERS"); got != "default\nshop" {
+	if got := live.do("ACL USERS"); got != "app\ndefault\nshop" {
 		t.Errorf("users: %q", got)
+	}
+	if got := live.do("ACL LIST"); !strings.Contains(users, app+"\n") || !strings.Contains(got, app+"\n") {
+		t.Errorf("the user of an application was\n%s\nand is\n%s", users, got)
+	}
+	if got := live.do("AUTH app secret", "PUBLISH app:news hello", "SET app:x 1"); got != "OK\n0\nOK" {
+		t.Errorf("app: %q", got)
 	}
 	if got := live.do("AUTH shop secret", "GET shop:x", "GET text"); !strings.HasPrefix(got, "OK\n\nNOPERM") {
 		t.Errorf("shop: %q", got)

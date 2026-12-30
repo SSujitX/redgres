@@ -6,4 +6,4 @@ Say which version of Redgres you use (`/opt/redgres/current/redgres version`), w
 
 Fixes go into the newest release only. [CHANGELOG.md](CHANGELOG.md) lists them under **Security**.
 
-Redgres is young, and few production servers have run it so far. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) says which versions of PostgreSQL, Redis and Linux it is tested with, and [docs/SECURITY.md](docs/SECURITY.md) how it is protected and against whom.
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) says which versions of PostgreSQL, Redis and Linux it is tested with, and [docs/SECURITY.md](docs/SECURITY.md) how it is protected and against whom.

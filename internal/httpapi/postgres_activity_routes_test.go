@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -64,7 +63,7 @@ func TestActivityAnswers(t *testing.T) {
 	f, _ := activityFixture(t, nil)
 	cookie, csrf := login(t, f.h)
 	for path, want := range map[string][]string{
-		"?live=1":  {`"id":"` + websiteID + `"`, `"who":"project"`, `"may_end":true`, `"query":"SELECT 1 WHERE pass = '…'"`, `"used":9`, `"max":100`, `"kept":3`, `"sees_all":true`},
+		"?live=1":  {`"id":"` + websiteID + `"`, `"who":"project"`, `"may_end":true`, `"query":"SELECT 1 WHERE pass = '…'"`, `"used":9`, `"max":100`, `"kept":3`, `"sees_all":true`, `"locks":{"percent":0}`, `"locks":0`},
 		"":         {`{"database":"shop","used":9,"running":1,"open":0,"project":true}`},
 		"/queries": {`"state":"on"`, `"calls":2`, `"mean_ms":5`, `"query":"ALTER ROLE x PASSWORD '…'"`},
 		"/tables":  {`"name":"orders"`, `"size_bytes":4000`, `"unknown":[]`},
@@ -245,12 +244,14 @@ func TestActivityWithoutPostgres(t *testing.T) {
 		f.expect(f.send(authed(http.MethodGet, activityPath+path, cookie, csrf, "")), http.StatusServiceUnavailable, CodeDependencyUnavailable)
 	}
 	f.expect(f.stop("cancel", websiteID), http.StatusServiceUnavailable, CodeDependencyUnavailable)
-	full, _ := activityFixture(t, func(c *postgresadmin.MemoryCatalog) {
-		c.ActivityErr = postgresadmin.NoConnectionLeft{Message: "All are in use."}
-	})
-	cookie, csrf = login(t, full.h)
-	var body errorBody
-	if err := json.Unmarshal(full.send(authed(http.MethodGet, activityPath, cookie, csrf, "")).Body.Bytes(), &body); err != nil || body.Error.Message != "All are in use." || body.Error.Fields["reason"] != "too_many_connections" {
-		t.Fatalf("%+v %v", body, err)
+	for reason, why := range map[string]error{
+		"too_many_connections": postgresadmin.NoConnectionLeft{Message: "All are in use."},
+		"locks_full":           postgresadmin.NoRoomForLocks{},
+	} {
+		full, _ := activityFixture(t, func(c *postgresadmin.MemoryCatalog) { c.ActivityErr = why })
+		cookie, csrf = login(t, full.h)
+		if got := full.expect(full.send(authed(http.MethodGet, activityPath, cookie, csrf, "")), http.StatusServiceUnavailable, CodeDependencyUnavailable); got.Message != why.Error() || got.Fields["reason"] != reason {
+			t.Errorf("%s: %+v", reason, got)
+		}
 	}
 }

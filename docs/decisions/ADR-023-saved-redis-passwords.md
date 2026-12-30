@@ -18,7 +18,7 @@ The owner, who would see the password, reads and changes every key in the consol
 2. **Redis is changed first, the vault after.** Saving takes 5 seconds at most and goes on when the browser went away. When it fails, the new user or the new password stays, and the answer says `one_time: true`: the password is shown this once, as before. The same holds without a vault, as in an installation of the application alone. So Redis users never need PostgreSQL.
 3. **The page of a user shows the URL with stars for the password.** `GET /api/v1/redis/users/{username}/connection` also says whether a password is saved and from where the URL works. It decrypts nothing.
 4. **Showing the password is an action of its own**, `POST /api/v1/redis/users/{username}/connection/reveal`, with the capability `redis.credentials`, CSRF and `no-store`. The audit event `redis.user.reveal` is written first; when it cannot be written, there is no password. **Copy** on the page asks the same route, so it is recorded as well.
-5. **Only a password that works is shown.** Somebody can change it with `redis-cli`, and an old backup can bring back an older one. Redgres compares the SHA-256 of the saved password with the hashes in `ACL LIST`. When none fits, the answer says that Redgres has no password for this user that works.
+5. **Only a password that works is shown.** Somebody can change it with `redis-cli`, and an old backup can bring back an older one. Redgres compares the SHA-256 of the saved password with the hashes that Redis has. When none fits, the answer says that Redgres has no password for this user that works.
 6. **Deleting a user deletes its saved password.** When the vault is away at that moment, the row stays behind and is never shown: Redis does not know the user, or a new one of that name has another password.
 7. **Users from before 1.4 have no saved password**, and nobody can get it back from the SHA-256. Their page says so. **Rotate** makes a new one and saves it; the old one stops working.
 8. **What stays as it was.** Redis answers on the server only, so a program on another computer needs an SSH tunnel ([ADR-019](ADR-019-database-access-from-other-computers.md), point 8). Protected users have neither a URL nor a password here. The control state holds no password of a project ([ADR-005](ADR-005-sqlite-control-plane.md)).
@@ -39,3 +39,13 @@ The owner, who would see the password, reads and changes every key in the consol
 - **SQLite.** It would work without PostgreSQL. But the control state never holds a credential of a project (ADR-005), and a second store of passwords would need its own rules for key, backup and restore.
 - **The same table with a column for the kind.** The primary key of `project_credentials` is the name of the role, so it would have to change, in a table whose format ADR-004 keeps for the older console.
 - **Signing in to Redis with the saved password to see whether it works.** Redis refuses that for a user who is turned off, although the password is right, and writes the refused attempt into its `ACL LOG`.
+
+## Addition of 2026-12-30: a change that is cut off
+
+Points 2 and 5 stay as they are, and are tested now by killing the console at every message of a rotation and at random moments. Two servers cannot change in one transaction, as the password of a role and its saved copy do since the same day ([ADR-004](ADR-004-fernet-vault-compatibility.md)). So a console that dies after Redis took the new password and before the vault had it leaves a user whose password nobody knows. Reveal never shows the old one: it answers that Redgres has no password for this user that works, and **Rotate** makes a new one. The application has to get a new URL after a rotation in any case.
+
+An answer of Redis can get lost as well, after Redis took the new password. Redgres then looks for the hash of the new password in the rules of that user and goes on when it is there. When it is not, or Redis does not answer that either, the page says that the password may have been changed.
+
+**Not chosen: a pending record** with the new password, written first. It would save this one extra rotation, and needs a place that earlier versions do not know, a rule for who clears it, and PostgreSQL for a change in Redis, which point 2 does without.
+
+**Not chosen: the vault first.** Then a Redis that refuses or does not answer leaves the vault with a password that never worked, and the one that still works is gone.

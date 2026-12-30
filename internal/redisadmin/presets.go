@@ -2,7 +2,7 @@ package redisadmin
 
 import (
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -20,7 +20,6 @@ const (
 	RuleExact   = "exact"
 	RuleLimited = "limited"
 
-	maxACLUsers    = 500
 	maxACLCommands = 256
 )
 
@@ -189,24 +188,20 @@ type inspectPreset struct {
 	queueKind string
 }
 
-func inferPreset(commands []string) inspectPreset {
-	set := uniqueSorted(commands)
-	switch {
-	case equalSet(set, inspectApp):
-		return inspectPreset{preset: PresetApp}
-	case equalSet(set, inspectCacheReadWrite):
-		return inspectPreset{preset: PresetCacheReadWrite}
-	case equalSet(set, inspectReadOnly):
-		return inspectPreset{preset: PresetReadOnly}
-	case equalSet(set, inspectQueueLists):
-		return inspectPreset{preset: PresetQueueWorker, queueKind: QueueLists}
-	case equalSet(set, inspectQueueStreams):
-		return inspectPreset{preset: PresetQueueWorker, queueKind: QueueStreams}
-	case equalSet(set, inspectQueueSortedSets):
-		return inspectPreset{preset: PresetQueueWorker, queueKind: QueueSortedSets}
-	default:
-		return inspectPreset{preset: PresetCustom}
+// presetByCommands knows a preset by its commands in one piece.
+var presetByCommands = func() map[string]inspectPreset {
+	of := map[string]inspectPreset{}
+	for _, named := range NamedPresets() {
+		of[strings.Join(uniqueSorted(named.Commands), " ")] = inspectPreset{preset: named.Preset, queueKind: named.QueueKind}
 	}
+	return of
+}()
+
+func inferPreset(commands []string) inspectPreset {
+	if known, ok := presetByCommands[strings.Join(uniqueSorted(commands), " ")]; ok {
+		return known
+	}
+	return inspectPreset{preset: PresetCustom}
 }
 
 func concat(parts ...[]string) []string {
@@ -222,21 +217,14 @@ func concat(parts ...[]string) []string {
 }
 
 func uniqueSorted(in []string) []string {
-	seen := map[string]struct{}{}
 	out := make([]string, 0, len(in))
 	for _, v := range in {
-		v = strings.ToLower(strings.TrimSpace(v))
-		if v == "" {
-			continue
+		if v = strings.ToLower(strings.TrimSpace(v)); v != "" {
+			out = append(out, v)
 		}
-		if _, ok := seen[v]; ok {
-			continue
-		}
-		seen[v] = struct{}{}
-		out = append(out, v)
 	}
-	sort.Strings(out)
-	return out
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func equalSet(a, b []string) bool {

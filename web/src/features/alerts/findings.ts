@@ -52,9 +52,14 @@ const postgresKeepsOut = "PostgreSQL does not let Redgres in. Applications with 
 const pgBouncerKeepsOut = "PgBouncer does not let Redgres in. Applications with a pooled connection may get an error too.";
 const redisKeepsOut = "Redis does not let Redgres in, so the console cannot manage it. Applications have their own users and may still work.";
 
+/** Another program has the port of a service, which then cannot start. */
+const taken = (service: string, account: string, then: string) =>
+  `Another program of this server has the port of ${service}. It runs as the account ${displayText(account)}. Until it is gone, ${then}.`;
+
 /** It runs, and lets nobody in or not the console. */
 const postgresRefuses: Record<string, string> = {
   too_many_connections: "All connections of PostgreSQL are in use, so websites get an error.",
+  locks_full: "PostgreSQL has no room for locks left, so websites get errors.",
   starting: "PostgreSQL is starting or stopping. Until that is over, no website can reach its database.",
   auth_failed: postgresKeepsOut,
   permission_denied: postgresKeepsOut,
@@ -113,16 +118,25 @@ const copies: Record<string, string> = {
  */
 const sentences: Record<string, string | ((params: Params, now: number) => string)> = {
   records_down: "Redgres cannot read its own records, so nobody can sign in to the console.",
-  postgres_down: ({ reason = "" }) => postgresRefuses[reason] ?? "PostgreSQL does not answer, so no website can reach its database.",
-  pgbouncer_down: ({ reason = "" }) =>
-    pgBouncerRefuses[reason] ?? "PgBouncer does not answer, so applications with a pooled connection cannot reach their databases.",
-  redis_down: ({ reason = "" }) => redisRefuses[reason] ?? "Redis does not answer, so caches, sessions and queues do not work.",
+  postgres_down: ({ reason = "", account = "" }) =>
+    reason === "other_program"
+      ? taken("PostgreSQL", account, "no website can reach its database")
+      : (postgresRefuses[reason] ?? "PostgreSQL does not answer, so no website can reach its database."),
+  pgbouncer_down: ({ reason = "", account = "" }) =>
+    reason === "other_program"
+      ? taken("PgBouncer", account, "applications with a pooled connection cannot reach their databases")
+      : (pgBouncerRefuses[reason] ?? "PgBouncer does not answer, so applications with a pooled connection cannot reach their databases."),
+  redis_down: ({ reason = "", account = "" }) =>
+    reason === "other_program"
+      ? taken("Redis", account, "caches, sessions and queues do not work")
+      : (redisRefuses[reason] ?? "Redis does not answer, so caches, sessions and queues do not work."),
   disk_databases: disk,
   disk_backups: disk,
   disk_system: disk,
   redis_save: "Redis could not save its data to the disk. Until that works, it can refuse to store anything new.",
   redis_full: ({ percent = 0 }) => `Redis is ${percent}% full. When it is full, it refuses to store more.`,
   connections: ({ used = 0, most = 0 }) => `${used} of ${most} connections of PostgreSQL are in use. When all are taken, websites get an error.`,
+  locks: ({ percent = 0 }) => `The room for locks in PostgreSQL is ${percent}% used. All databases share it. When it is used up, every website gets errors.`,
   memory: "The memory has been almost full for ten minutes. When it is used up, Linux ends a program, and often that is PostgreSQL.",
   backup,
   copy: ({ reason = "" }) => copies[reason] ?? "The newest backups have no copy outside of this server.",
@@ -150,6 +164,11 @@ export function sentenceOf({ id, params }: Pick<Finding, "id" | "params">, now: 
   return typeof sentence === "string" ? sentence : sentence(params, now);
 }
 
+/** Who holds the most locks. Only the console says it: a message names no database (ADR-031). */
+export function holderOf({ id, params: { database = "", user = "" } }: Pick<Finding, "id" | "params">): string {
+  return id === "locks" && database !== "" && user !== "" ? `The user ${displayText(user)} holds the most, in ${displayText(database)}.` : "";
+}
+
 /** The page that helps, with its name in the menu. */
 export type Place = { label: string; to: { page: SectionId } | PagePart };
 
@@ -164,11 +183,13 @@ const activity: Place = { label: "Activity", to: { page: "postgres-activity" } }
 /** For a service that runs and refuses. A restart helps with none of these. */
 const refusalPlaces: Record<string, Place> = {
   too_many_connections: activity,
+  locks_full: activity,
   starting: logs,
   auth_failed: logs,
   permission_denied: logs,
   wrong_version: logs,
   busy: { label: "Documentation", to: { page: "docs" } },
+  other_program: { label: "Documentation", to: { page: "docs" } },
 };
 const service = ({ reason = "" }: Params) => refusalPlaces[reason] ?? restart;
 
@@ -184,6 +205,7 @@ const places: Record<string, Place | ((params: Params) => Place)> = {
   redis_save: logs,
   redis_full: { label: "Keys", to: { page: "redis-keys" } },
   connections: activity,
+  locks: activity,
   memory: { label: "Live stats", to: { page: "stats" } },
   backup: backups,
   backup_outside: backups,

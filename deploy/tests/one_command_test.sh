@@ -176,7 +176,7 @@ readlink /proc/self/fd/0 >"${R}/started/input"
 find "${0%/*/*}" -perm /022 >"${R}/started/writable"
 stat -c %a "${0%/extract/*}" "${0%/public.*}" | tr '\n' ' ' >"${R}/started/folders"
 tarball="${!#}"
-(cd "${tarball%/*}" && sha256sum -c --quiet SHA256SUMS) && : >"${R}/started/checked"
+(cd "${tarball%/*}" && sha256sum -c --quiet --ignore-missing SHA256SUMS) && : >"${R}/started/checked"
 stty -a </dev/tty 2>/dev/null | grep -o -- '-\?echo ' >"${R}/started/echo"
 if [[ -e "${R}/installer-asks" ]]; then
   read -rsn1 _ </dev/tty
@@ -202,7 +202,8 @@ make_release() { # VERSION
   # What an odd umask of the builder would leave.
   chmod 777 "${stage}/redgres" "${stage}/installer/lib" "${stage}/installer/install.sh"
   tar -C "${stage}" -czf "${to}/${file}" redgres VERSION installer
-  (cd "${to}" && sha256sum "${file}" >SHA256SUMS)
+  # The list of the parts has its line too (NFR-007), and nobody downloads it.
+  (cd "${to}" && sha256sum "${file}" >SHA256SUMS && printf '%064d  redgres_%s_sbom.cdx.json\n' 0 "$1" >>SHA256SUMS)
 }
 for version in 1.3.0 1.4.0 1.4.1 1.5.0; do make_release "${version}"; done
 mkdir -p "${work}/web/api.github.com/repos/SSujitX/redgres"

@@ -115,7 +115,7 @@ func TestRealAptInstallsAnExtension(t *testing.T) {
 //
 //	docker run --rm -e REDGRES_REAL_APT=1 …  carejob.test -test.run RealPgdg
 func TestRealPgdgExtension(t *testing.T) {
-	if _, err := os.Stat("/.dockerenv"); err != nil || os.Getenv("REDGRES_REAL_APT") != "1" {
+	if !throwaway("REDGRES_REAL_APT") {
 		t.Skip("changes the packages of the system")
 	}
 	if policy, _ := exec.CommandContext(t.Context(), aptCache, "policy").CombinedOutput(); !strings.Contains(string(policy), "apt.postgresql.org") {

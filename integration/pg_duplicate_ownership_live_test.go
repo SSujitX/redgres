@@ -112,7 +112,7 @@ func TestLiveDuplicateRealisticDatabase(t *testing.T) {
 
 			store := liveOperationStore(t)
 			op := enqueueLiveDuplicate(t, store, source, clone, cloneOwner)
-			if err := postgresadmin.RunQueuedDuplicates(ctx, store, pg.svc, discardAuditor{}); err != nil {
+			if err := postgresadmin.RunQueuedDuplicates(ctx, store, pg.svc); err != nil {
 				t.Fatalf("RunQueuedDuplicates: %v", err)
 			}
 			got, err := store.Get(ctx, op.ID)

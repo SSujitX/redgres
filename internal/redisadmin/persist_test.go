@@ -107,18 +107,18 @@ func TestACLSaveSurvivesCancelledCaller(t *testing.T) {
 	}
 }
 
-// listOnce fails every ACL LIST after the first.
+// listOnce fails every look at a user after the first.
 type listOnce struct {
 	*MemoryClient
 	calls *int
 }
 
-func (l listOnce) ACLList(ctx context.Context) ([]string, error) {
+func (l listOnce) ACLUserLines(ctx context.Context, usernames ...string) ([]string, error) {
 	*l.calls++
 	if *l.calls > 1 {
 		return nil, errors.New("connection lost")
 	}
-	return l.MemoryClient.ACLList(ctx)
+	return l.MemoryClient.ACLUserLines(ctx, usernames...)
 }
 
 func TestRotateReturnsPasswordWithoutReadBack(t *testing.T) {

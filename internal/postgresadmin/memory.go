@@ -4,9 +4,13 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sync"
 
 	"github.com/SSujitX/redgres/internal/secrets"
 )
+
+// Several databases are asked at the same time, and tests copy a MemoryCatalog.
+var memoryAsked sync.Mutex
 
 type MemoryTable struct {
 	Extension bool
@@ -20,8 +24,13 @@ type MemoryTable struct {
 type MemoryCatalog struct {
 	MemoryActivity
 	// LastLogin is the role project data was last read or changed as.
-	LastLogin          ProjectLogin
-	Rows               []CatalogRow
+	LastLogin ProjectLogin
+	Rows      []CatalogRow
+	// RoomOf are the sizes of the databases that the console may know. RoomsHold keeps
+	// every look at them waiting until it is closed.
+	RoomOf             map[string]DatabaseRoom
+	RoomsErr           error
+	RoomsHold          chan struct{}
 	VersionNum         int
 	Err                error
 	PingErr            error
@@ -61,6 +70,10 @@ type MemoryCatalog struct {
 	Ciphertexts            map[string]string
 	CiphertextErr          error
 	EncryptedPasswordCalls []string
+	// Password is the one that PostgreSQL has for every role; empty takes any. It is
+	// not asked when TryPasswordErr says that it cannot be.
+	Password               string
+	TryPasswordErr         error
 	PooledConfigured       bool
 	PingPooledErr          error
 	StatusValue            ServerStatus
@@ -72,7 +85,6 @@ type MemoryCatalog struct {
 	CreateDatabaseErr      error
 	GrantSetRoleErr        error
 	LockConnectErr         error
-	InsertCredentialErr    error
 	OwnedCount             int
 	OwnedCountErr          error
 	LastCreateRoleSQL      string
@@ -81,17 +93,11 @@ type MemoryCatalog struct {
 	CreateDatabaseCalls    int
 	GrantCalls             int
 	LockConnectCalls       int
-	InsertCalls            int
 	AlterRolePasswordCalls int
 	LastAlterRoleSQL       string
 	AlterRolePasswordErr   error
 	AlterStarted           chan struct{}
 	AlterHold              chan struct{}
-	UpsertCalls            int
-	LastUpsertRole         string
-	LastUpsertToken        string
-	UpsertCredentialErr    error
-	UpsertFailTimes        int
 	DeleteCredentialCalls  int
 	DeleteCredentialErr    error
 	DropDatabaseCalls      int
@@ -112,9 +118,10 @@ type MemoryCatalog struct {
 	Facts    map[string]RoleFacts
 	Limits   map[string]int
 	LimitErr error
-	// CreateRoleLost and CreateDatabaseLost apply the change and then fail, like
-	// a lost reply whose outcome could not be established.
+	// CreateRoleLost, AlterRolePasswordLost and CreateDatabaseLost apply the change
+	// and then fail, like a lost reply whose outcome could not be established.
 	CreateRoleLost                bool
+	AlterRolePasswordLost         bool
 	CreateDatabaseLost            bool
 	CreatedDatabases              []string
 	InsertedVault                 []string
@@ -189,6 +196,26 @@ func (m *MemoryCatalog) List(context.Context) ([]CatalogRow, error) {
 	return out, nil
 }
 
+func (m *MemoryCatalog) Rooms(ctx context.Context, names []string) (map[string]DatabaseRoom, error) {
+	if m.RoomsHold != nil {
+		select {
+		case <-m.RoomsHold:
+		case <-ctx.Done():
+			return nil, ErrUnavailable
+		}
+	}
+	if err := cmp.Or(m.RoomsErr, m.Err); err != nil {
+		return nil, err
+	}
+	out := map[string]DatabaseRoom{}
+	for _, name := range names {
+		if room, known := m.RoomOf[name]; known {
+			out[name] = room
+		}
+	}
+	return out, nil
+}
+
 func (m *MemoryCatalog) Projects(context.Context) ([]CatalogRow, int, error) {
 	if m.Err != nil {
 		return nil, 0, m.Err
@@ -210,7 +237,9 @@ func (m *MemoryCatalog) OfferedExtensions(_ context.Context, names []string) (ma
 }
 
 func (m *MemoryCatalog) ExtensionsIn(ctx context.Context, database string) ([]ExtensionOn, error) {
+	memoryAsked.Lock()
 	m.ExtensionsInCalls = append(m.ExtensionsInCalls, database)
+	memoryAsked.Unlock()
 	if slices.Contains(m.ExtensionsSlow, database) {
 		<-ctx.Done()
 		return nil, ErrUnavailable
@@ -714,7 +743,7 @@ func (m *MemoryCatalog) RoleUnused(_ context.Context, name, _ string) (bool, err
 	return !m.RoleInUse, nil
 }
 
-func (m *MemoryCatalog) CreateRole(_ context.Context, owner, password, marker string) error {
+func (m *MemoryCatalog) CreateRole(_ context.Context, owner, password, encrypted, marker string) error {
 	sql, err := formatCreateRole(owner, password)
 	if err != nil {
 		return err
@@ -729,6 +758,7 @@ func (m *MemoryCatalog) CreateRole(_ context.Context, owner, password, marker st
 		m.RoleMarkers = map[string]string{}
 	}
 	m.RoleMarkers[owner] = marker
+	m.saveCredential(owner, encrypted)
 	if m.CreateRoleLost {
 		return errOutcomeUnknown
 	}
@@ -769,21 +799,26 @@ func (m *MemoryCatalog) LockConnect(context.Context, string, string) error {
 	return nil
 }
 
-func (m *MemoryCatalog) InsertCredential(_ context.Context, role, encrypted string) error {
-	m.InsertCalls++
-	if m.InsertCredentialErr != nil {
-		return m.InsertCredentialErr
+func (m *MemoryCatalog) TryPassword(_ context.Context, login ProjectLogin) error {
+	if m.TryPasswordErr != nil {
+		return m.TryPasswordErr
 	}
+	if m.Password != "" && m.Password != login.Password {
+		return errPasswordRefused
+	}
+	return nil
+}
+
+func (m *MemoryCatalog) saveCredential(role, encrypted string) {
 	m.InsertedVault = append(m.InsertedVault, role)
 	m.SavedRoles = append(m.SavedRoles, role)
 	if m.Ciphertexts == nil {
 		m.Ciphertexts = map[string]string{}
 	}
 	m.Ciphertexts[role] = encrypted
-	return nil
 }
 
-func (m *MemoryCatalog) AlterRolePassword(_ context.Context, owner, password string) error {
+func (m *MemoryCatalog) ChangeRolePassword(_ context.Context, owner, password, encrypted string) error {
 	sql, err := formatAlterRolePassword(owner, password)
 	if err != nil {
 		return err
@@ -802,25 +837,10 @@ func (m *MemoryCatalog) AlterRolePassword(_ context.Context, owner, password str
 	if m.AlterRolePasswordErr != nil {
 		return m.AlterRolePasswordErr
 	}
-	return nil
-}
-
-func (m *MemoryCatalog) UpsertCredential(_ context.Context, role, encrypted string) error {
-	m.UpsertCalls++
-	m.LastUpsertRole = role
-	m.LastUpsertToken = encrypted
-	if m.UpsertCalls <= m.UpsertFailTimes {
-		return ErrUnavailable
+	m.saveCredential(owner, encrypted)
+	if m.AlterRolePasswordLost {
+		return errOutcomeUnknown
 	}
-	if m.UpsertCredentialErr != nil {
-		return m.UpsertCredentialErr
-	}
-	m.InsertedVault = append(m.InsertedVault, role)
-	m.SavedRoles = append(m.SavedRoles, role)
-	if m.Ciphertexts == nil {
-		m.Ciphertexts = map[string]string{}
-	}
-	m.Ciphertexts[role] = encrypted
 	return nil
 }
 

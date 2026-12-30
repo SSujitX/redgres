@@ -336,6 +336,7 @@ type backupSet struct {
 	placed   bool
 	shared   []string // dumps and the inventory, when the application user may read them
 	progress *progress
+	watched  func(ctx context.Context, step func(context.Context) error) error // stops a step before the disk is full
 	failed   []failedDatabase
 	without  []backup.Gap // parts beside the databases that are not in it
 	untested []backup.Gap // what the restore test left out
@@ -449,7 +450,7 @@ func (c *catalog) newSet() (*backupSet, error) {
 	}
 	return &backupSet{id: id, catalog: c, root: root, manifest: backup.Manifest{
 		SchemaVersion: backup.SchemaVersion, BackupSetID: id,
-	}}, nil
+	}, watched: func(ctx context.Context, step func(context.Context) error) error { return step(ctx) }}, nil
 }
 
 // openNew pins the folder that was just made. From then on it does not matter where its
@@ -478,7 +479,7 @@ func (s *backupSet) close() error {
 
 // add creates one artifact, lets write fill it, then syncs and checksums the
 // same open file.
-func (s *backupSet) add(ctx context.Context, kind, name, fileName string, write func(*os.File) error) (_ backup.Artifact, err error) {
+func (s *backupSet) add(ctx context.Context, kind, name, fileName string, write func(context.Context, *os.File) error) (_ backup.Artifact, err error) {
 	file, err := s.root.OpenFile(fileName, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return backup.Artifact{}, failure(backup.FailureStorage, err)
@@ -489,7 +490,7 @@ func (s *backupSet) add(ctx context.Context, kind, name, fileName string, write 
 			_ = s.root.Remove(fileName)
 		}
 	}()
-	if err := write(file); err != nil {
+	if err := s.watched(ctx, func(ctx context.Context) error { return write(ctx, file) }); err != nil {
 		return backup.Artifact{}, err
 	}
 	if err := file.Sync(); err != nil {

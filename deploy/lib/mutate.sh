@@ -186,6 +186,7 @@ redgres_configure_fresh_pgbouncer() {
     redgres_run_quiet 'pgbouncer enable' /usr/bin/systemctl enable pgbouncer || redgres_die 'pgbouncer enable failed'
     redgres_run_quiet 'pgbouncer restart' /usr/bin/systemctl restart pgbouncer || redgres_die 'pgbouncer restart failed'
     redgres_pgbouncer_health
+    redgres_pgbouncer_lookup "${ini}"
   fi
   redgres_pgbouncer_listen=1
   redgres_log 'pgbouncer ready on 127.0.0.1:6432 (password not logged)'
@@ -2086,7 +2087,7 @@ redgres_live_system_update() {
 }
 
 redgres_live_packages() {
-  local pkg tool packages upto=36
+  local pkg tool packages pgbouncer upto=36
   tool="$(redgres_package_tool) failed"
   redgres_step packages
   redgres_journal_stage packages
@@ -2103,6 +2104,11 @@ redgres_live_packages() {
   redgres_package_refresh || redgres_die "$(redgres_package_refresh_command) failed"
   redgres_part 31
   redgres_newest_postgres_common || redgres_die "${tool}"
+  if [[ "${pgbouncer_mode}" == "fresh" ]]; then # the sooner it is refused, the less is left behind
+    pgbouncer="$(redgres_package_candidate pgbouncer)" || redgres_die 'the package sources have no PgBouncer'
+    redgres_pgbouncer_is_tested "${pgbouncer}" ||
+      redgres_die "the package sources have PgBouncer ${pgbouncer}, and Redgres needs $(redgres_lowest_pgbouncer) or newer. It comes from the PostgreSQL project: look at the package sources of this server"
+  fi
   packages="$(redgres_postgres_packages "${postgres_version}")"
   for pkg in $(/usr/bin/tac <<<"${packages}"); do
     # The server comes last and takes longest.

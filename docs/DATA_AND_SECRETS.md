@@ -62,7 +62,7 @@ All credential-bearing endpoints:
 - clear frontend memory when dismissed, on logout, route change, or another target selection;
 - do not support browser autofill or persistence, except the owner password on sign-in, setup and password change, which a password manager may keep.
 
-PostgreSQL and Redis reveal are repeatable only because an encrypted vault entry exists. Redis create and rotate return the password and a URL with it, and save it in the vault. Without a vault, or when it does not answer, they return `one_time: true`: the password is shown this once, and a lost one is replaced by another rotation. Redis reveal shows a password only when its SHA-256 is among those that Redis has for the user. pgAdmin reveal is repeatable from the server password file (vault-like UI copy). The launch ticket in `launch_url` is not a password.
+PostgreSQL and Redis reveal are repeatable only because an encrypted vault entry exists, and both ask the server first whether the password still works. Redis create and rotate return the password and a URL with it, and save it in the vault. Without a vault, or when it does not answer, they return `one_time: true`: the password is shown this once, and a lost one is replaced by another rotation. Redis reveal shows a password only when its SHA-256 is among those that Redis has for the user. pgAdmin reveal is repeatable from the server password file (vault-like UI copy). The launch ticket in `launch_url` is not a password.
 
 ## Legacy Fernet compatibility
 
@@ -87,14 +87,14 @@ Compatibility gates:
 5. Role names and Unicode/password bytes round-trip exactly as UTF-8.
 6. Timing/timestamps are not incorrectly treated as credential expiry.
 
-Gates 1, 3, 5 and 6 are tests in `internal/secrets` against tokens made with Python `cryptography==49.0.0` (`internal/secrets/testdata/python49.json`; [Fernet spec](https://github.com/fernet/spec/blob/master/Spec.md)). A token has no age limit. **Gates 2 and 4 are open:** what `secrets.Encrypt` writes is read back in Go only, and no copied production record has been read yet.
+Gates 1, 3, 5 and 6 are tests in `internal/secrets` against tokens made with Python `cryptography==49.0.0` (`internal/secrets/testdata/python49.json`; [Fernet spec](https://github.com/fernet/spec/blob/master/Spec.md)). A token has no age limit. Gate 2 is `TestLiveOldVault` in `integration`: in one table Python reads what Go wrote, and Go reads what Python wrote, with the same version of `cryptography`. The same test gives Redgres a whole vault that the code of the older console made and filled with invented passwords, and compares a checksum of the table before and after everything was shown. **Gate 4 is open:** no copied record of a real server has been read yet, which only its owner can do.
 
 How Redgres uses the vault:
 
 - `postgresadmin.Open` reads `REDGRES_LEGACY_VAULT_SECRET_FILE` once, keeps the derived key in memory and wipes the source. `internal/secrets` itself reads no file, no setting and no database.
 - **Does a password exist?** `SELECT role_name … WHERE role_name = ANY($1)`, without the ciphertext. A vault that is missing, refuses or does not answer is `not_available`, not an empty answer.
-- **Reveal, reading and changing rows, truncate:** `SELECT encrypted_password … WHERE role_name = $1`. For rows and truncate the password is used only to sign in as that role ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md)); a missing or unusable entry is `409`, and nothing is read or changed.
-- **Create and duplicate** insert and never overwrite; a name that is there already ends the action. **Rotate** overwrites:
+- **Reveal, reading and changing rows, truncate:** `SELECT encrypted_password … WHERE role_name = $1`. For rows and truncate the password is used only to sign in as that role ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md)); a missing or unusable entry is `409`, and nothing is read or changed. Reveal signs in with it as well and shows only one that PostgreSQL takes ([API.md](API.md), Reveal, step 4). When PostgreSQL cannot be asked, it is shown with `unchecked: true`.
+- **Create, duplicate and rotate** write the row in the same transaction that makes the role or changes its password ([ADR-004](decisions/ADR-004-fernet-vault-compatibility.md#addition-of-2026-12-30-one-transaction-and-a-check)). The first two insert and never overwrite; a name that is there already ends the action. **Rotate** overwrites:
 
 ```sql
 INSERT INTO public.project_credentials (role_name, encrypted_password, updated_at)
@@ -116,7 +116,7 @@ Timestamp: updated_at timestamptz
 
 - The installer makes the table. In a vault from 1.3 the first saved password does.
 - **Create and rotate** of a user write the row after Redis has the password, in place of an earlier one, with 5 seconds at most. When that fails, the user or the rotation stays.
-- **Reveal** decrypts the row and compares the SHA-256 of the password with `ACL LIST` before it shows it.
+- **Reveal** decrypts the row and compares the SHA-256 of the password with the ones that Redis has for this user before it shows it.
 - **Delete** of a user deletes the row after Redis has deleted the user. One that stays behind is never shown.
 - Neither the older console nor Redgres 1.3 knows this table; both leave it alone.
 

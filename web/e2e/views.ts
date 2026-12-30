@@ -318,7 +318,7 @@ export const doors: View[] = [
 
 async function openShop(page: Page) {
   await openPage(page, "/postgres");
-  await button(page.getByRole("list", { name: "Databases" }), /^shop/).click();
+  await button(page.getByRole("list", { name: "Databases" }), /^bookshop/).click();
   await expect(button(page, "Copy Pooled URL")).toBeVisible();
   await page.locator("summary", { hasText: "Settings, extensions and data removal" }).click();
   await expect(button(page.getByRole("region", { name: "Tables" }), /^orders/)).toBeVisible();
@@ -353,11 +353,11 @@ function windowIn(
 
 const revealed = {
   credential: {
-    username: "app_shop",
+    username: "app_bookshop",
     password: databasePassword,
     urls: {
-      direct: `postgresql://app_shop:${databasePassword}@db.example.com:5432/shop?sslmode=require`,
-      pooled: `postgresql://app_shop:${databasePassword}@db.example.com:6432/shop?sslmode=require`,
+      direct: `postgresql://app_bookshop:${databasePassword}@db.example.com:5432/bookshop?sslmode=require`,
+      pooled: `postgresql://app_bookshop:${databasePassword}@db.example.com:6432/bookshop?sslmode=require`,
       reach: "network",
     },
   },
@@ -368,7 +368,7 @@ const value = {
   text: { text: "EUR", entries: null },
 };
 
-async function openKey(page: Page, name: "shop:rates:eur" | "shop:currency") {
+async function openKey(page: Page, name: "bookshop:rates:eur" | "bookshop:currency") {
   await page.route("**/api/v1/redis/keys/value**", (route) =>
     route.fulfill({
       json: {
@@ -376,14 +376,14 @@ async function openKey(page: Page, name: "shop:rates:eur" | "shop:currency") {
           id: `key-${name}`,
           name,
           printable: true,
-          type: name === "shop:currency" ? "string" : "hash",
+          type: name === "bookshop:currency" ? "string" : "hash",
           ttl_ms: 41 * 60_000,
           size_bytes: 1_434,
           length: 3,
           preview: null,
         },
         text: null,
-        ...(name === "shop:currency" ? value.text : value.hash),
+        ...(name === "bookshop:currency" ? value.text : value.hash),
         cursor: "",
       },
     }),
@@ -507,8 +507,8 @@ export const views: View[] = [
       await openPage(page, "/postgres/extensions");
     },
   },
-  { name: "a key with fields", open: (page) => openKey(page, "shop:rates:eur") },
-  { name: "a key with a text", open: (page) => openKey(page, "shop:currency") },
+  { name: "a key with fields", open: (page) => openKey(page, "bookshop:rates:eur") },
+  { name: "a key with a text", open: (page) => openKey(page, "bookshop:currency") },
   { name: "a Redis user", open: openUser },
   {
     name: "Live stats without the server",
@@ -793,17 +793,17 @@ export const views: View[] = [
   windowIn("Delete the keys of a Redis user", openUser, (page) => button(userDetails(page), "Delete keys")),
   windowIn(
     "the expiry of a key",
-    (page) => openKey(page, "shop:rates:eur"),
+    (page) => openKey(page, "bookshop:rates:eur"),
     (page) => button(page, /expiry/i),
   ),
   windowIn(
     "Delete a key",
-    (page) => openKey(page, "shop:rates:eur"),
+    (page) => openKey(page, "bookshop:rates:eur"),
     (page) => button(page, "Delete key"),
   ),
   windowIn(
     "a new field",
-    (page) => openKey(page, "shop:rates:eur"),
+    (page) => openKey(page, "bookshop:rates:eur"),
     (page) => button(page, /^Add/),
   ),
   windowIn(

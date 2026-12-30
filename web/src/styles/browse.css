@@ -32,6 +32,16 @@
   border-top: 1px solid var(--line);
 }
 
+/* Thousands of rows: the browser leaves out those that are not on the screen. Without the margin it would cut off the
+   surface of a row beside the text, so a browser that does not know it draws all of them. */
+@supports (overflow-clip-margin: 1px) {
+  .browse-list-long > li {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 51px;
+    overflow-clip-margin: var(--space-3);
+  }
+}
+
 /* The hover surface reaches past the text, so the text keeps the page edge. */
 .browse-row {
   display: grid;
@@ -57,6 +67,27 @@
   min-width: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+/* The field of a sheet, with nothing beside it that it has to join. */
+.sheet-search.browse-search {
+  margin-bottom: var(--space-5);
+}
+
+.sheet-search.browse-search > input {
+  border-right: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+}
+
+.browse-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--control);
+  margin-top: var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 
 /* Where a database came from that a restore left behind. */

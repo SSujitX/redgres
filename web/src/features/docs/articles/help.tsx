@@ -151,6 +151,16 @@ export function Troubleshooting() {
         <Cmd id="postgres-connection-limit" />
         <Cmd id="postgres-terminate" />
       </Case>
+      <Case see="An application says “out of shared memory”">
+        <p>
+          One website has taken all the room that PostgreSQL has for locks. The page <Ui>Activity</Ui> shows which one,
+          works also then, and ends its connections. See{" "}
+          <DocLink to="postgres-slow" at="The room for locks is used up">
+            The room for locks is used up
+          </DocLink>
+          .
+        </p>
+      </Case>
       <Case see="Everything that uses the database is slow">
         <p>
           The page <Ui>Activity</Ui> shows what runs, who keeps others waiting, and stops it. See{" "}
@@ -160,7 +170,7 @@ export function Troubleshooting() {
         <Cmd id="postgres-cancel" />
         <Cmd id="health-load" />
       </Case>
-      <Case see="“The saved password of … no longer works.”">
+      <Case see="“The saved password of … no longer works.” or “… is no longer the one that PostgreSQL has”">
         <p>
           Somebody changed the password of this user outside Redgres. Choose <Ui>Rotate</Ui> on the database, then put
           the new password into your application.
@@ -263,6 +273,22 @@ export function Troubleshooting() {
         <Cmd id="docker-status" />
         <Cmd id="logs-redis" />
         <Cmd id="redis-start" />
+      </Case>
+      <Case see="“Another program of this server has the port of …”">
+        <p>
+          While Redis, PostgreSQL or PgBouncer does not run, every account of the server can use its port, and then the
+          service cannot start. Redgres looks who answers there and sends that program nothing. See which one it is:
+        </p>
+        <Cmd id="ports-taken" />
+        <p>
+          End it. If it belongs to a service, stop that service, because it would come back. Then restart Redis or
+          PostgreSQL on the page <Ui>Updates and clean-up</Ui>.
+        </p>
+        <p>
+          If you do not know the program, somebody else may be using its account. Applications do not look who answers
+          them, so they may have sent it their passwords: choose <Ui>Rotate</Ui> for the Redis users and databases that
+          they use.
+        </p>
       </Case>
       <Case see="Redis answers “OOM command not allowed” or “MISCONF”">
         <p>

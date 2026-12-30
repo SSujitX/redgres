@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -13,11 +15,15 @@ import (
 
 const (
 	// ExtensionDatabases is how many project databases one look asks.
-	ExtensionDatabases = 100
+	ExtensionDatabases = 500
+	// extensionsAtOnce is how many of them are asked at the same time. Each needs a
+	// connection of its own, and PostgreSQL has about 100 for all projects together.
+	extensionsAtOnce = 4
 
 	// extensionsWait bounds a whole look, extensionsFirstWait what the connection of
-	// the administrator answers, and ExtensionWait one database.
-	extensionsWait      = 6 * time.Second
+	// the administrator answers, and ExtensionWait one database. A server with one
+	// processor asks about 50 databases in a second.
+	extensionsWait      = 12 * time.Second
 	extensionsFirstWait = 3 * time.Second
 	ExtensionWait       = 1500 * time.Millisecond
 )
@@ -136,10 +142,9 @@ func (s *Service) OfferedExtension(ctx context.Context, name string) (string, er
 }
 
 // Extensions asks PostgreSQL which of the named extensions it offers, and every
-// project database which extensions are on there and in which version. Each
-// database needs a connection of its own and the administrator has few, so they are
-// asked one after the other. Each has a short time to answer: one that is busy or
-// locked must not keep the others from being shown, and stays unknown.
+// project database which extensions are on there and in which version. Each has a
+// short time to answer: one that is busy or locked must not keep the others from
+// being shown, and stays unknown.
 func (s *Service) Extensions(ctx context.Context, names []string) (Extensions, error) {
 	if s == nil || s.catalog == nil {
 		return Extensions{}, ErrNotConfigured
@@ -166,18 +171,23 @@ func (s *Service) Extensions(ctx context.Context, names []string) (Extensions, e
 	if len(out.Databases) > ExtensionDatabases {
 		out.Databases, out.Cut = out.Databases[:ExtensionDatabases], true
 	}
-	for i := range out.Databases {
-		if ctx.Err() != nil {
-			break // the time of the look is over; the rest stays unknown
-		}
-		one, done := context.WithTimeout(ctx, s.extensionWait)
-		on, err := s.catalog.ExtensionsIn(one, out.Databases[i].Name)
-		done()
-		if err != nil {
-			continue
-		}
-		slices.SortFunc(on, func(a, b ExtensionOn) int { return strings.Compare(a.Name, b.Name) })
-		out.Databases[i].Known, out.Databases[i].On = true, append([]ExtensionOn{}, on...)
+	var next atomic.Int64
+	var all sync.WaitGroup
+	for range min(extensionsAtOnce, len(out.Databases)) {
+		all.Go(func() {
+			// When the time of the look is over, the rest stays unknown.
+			for i := int(next.Add(1)) - 1; i < len(out.Databases) && ctx.Err() == nil; i = int(next.Add(1)) - 1 {
+				one, done := context.WithTimeout(ctx, s.extensionWait)
+				on, err := s.catalog.ExtensionsIn(one, out.Databases[i].Name)
+				done()
+				if err != nil {
+					continue
+				}
+				slices.SortFunc(on, func(a, b ExtensionOn) int { return strings.Compare(a.Name, b.Name) })
+				out.Databases[i].Known, out.Databases[i].On = true, append([]ExtensionOn{}, on...)
+			}
+		})
 	}
+	all.Wait()
 	return out, nil
 }

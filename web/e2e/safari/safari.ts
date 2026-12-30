@@ -30,12 +30,12 @@ await page.route("**/api/v1/auth/login/code", (route) => {
 await page.route("**/api/v1/auth/password", (route) =>
   route.fulfill({ status: 403, json: { error: { code: "reauth_required", message: "Owner password is incorrect" } } }),
 );
-const url = `postgresql://app_shop:${databasePassword}@db.example.com:6432/shop?sslmode=require`;
-await page.route("**/api/v1/postgres/databases/shop/connection/reveal", (route) =>
+const url = `postgresql://app_bookshop:${databasePassword}@db.example.com:6432/bookshop?sslmode=require`;
+await page.route("**/api/v1/postgres/databases/bookshop/connection/reveal", (route) =>
   route.fulfill({
     json: {
       credential: {
-        username: "app_shop",
+        username: "app_bookshop",
         password: databasePassword,
         urls: { direct: url.replace("6432", "5432"), pooled: url, reach: "network" },
       },
@@ -315,8 +315,8 @@ try {
 
   await test(phone ? "a copy that Safari refuses is said, and shown" : "a value is copied", async () => {
     await open("/postgres");
-    await row("shop");
-    await sees("main h2", "shop");
+    await row("bookshop");
+    await sees("main h2", "bookshop");
     await look("database");
     await press("Copy Pooled URL");
     if (phone) {

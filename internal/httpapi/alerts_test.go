@@ -20,8 +20,10 @@ import (
 	"time"
 
 	"github.com/SSujitX/redgres/internal/auth"
+	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/hoststats"
 	"github.com/SSujitX/redgres/internal/notify"
+	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/redisadmin"
 	"github.com/SSujitX/redgres/internal/retention"
 	"github.com/SSujitX/redgres/internal/servercare"
@@ -146,7 +148,7 @@ func (a *alertsTest) audited() string {
 	}
 	var lines []string
 	for _, e := range page.Events {
-		if strings.HasPrefix(e.Action, "alerts.") {
+		if strings.HasPrefix(e.Action, "alerts.") && (e.Target != "" || e.Outcome != "failure") { // see ownWords
 			lines = append([]string{e.Action + " | " + e.Target + " | " + e.Outcome}, lines...)
 		}
 	}
@@ -558,9 +560,12 @@ func TestRedisStopsAndComesBack(t *testing.T) {
 
 func TestStatusAsksTheTools(t *testing.T) {
 	code := http.StatusOK
+	var both sync.Mutex // the two tools are asked at the same time
 	var asked []string
 	tool := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		both.Lock()
 		asked = append(asked, r.URL.Path)
+		both.Unlock()
 		if code == http.StatusFound {
 			http.Redirect(w, r, "/login", code)
 			return
@@ -618,6 +623,9 @@ func TestWhatIsWatched(t *testing.T) {
 	}
 	if _, _, err := srv.watchConnections(t.Context()); !errors.Is(err, watch.ErrNotSetUp) {
 		t.Errorf("connections: %v", err)
+	}
+	if _, err := srv.watchLocks(t.Context()); !errors.Is(err, watch.ErrNotSetUp) {
+		t.Errorf("locks: %v", err)
 	}
 	if _, err := srv.watchUpdates(t.Context()); err == nil || errors.Is(err, watch.ErrNotSetUp) {
 		t.Errorf("updates: %v", err)
@@ -776,6 +784,33 @@ func TestWatchedSignIns(t *testing.T) {
 		if !strings.Contains(found, "id:new_address") || !strings.Contains(found, "days:30") || strings.Contains(found, "203.0.113.77") != want {
 			t.Errorf("a key with audit.read %v reads %s", want, found)
 		}
+	}
+}
+
+// Every key reads the status, and only one for PostgreSQL reads whose locks these are.
+func TestWatchedLocks(t *testing.T) {
+	a := newAlertsTest(t)
+	catalog := &postgresadmin.MemoryCatalog{MemoryActivity: postgresadmin.MemoryActivity{LocksUsed: postgresadmin.LockUse{Percent: 83, Database: "shop", User: "app_shop"}}}
+	a.srv.postgres = postgresadmin.NewService(catalog, postgresadmin.NewPolicy(config.Config{PostgresDatabase: "postgres", PostgresUser: "redgres_admin"}))
+	for range 3 {
+		a.srv.lookAfter(t.Context(), time.Now())
+	}
+	key := (&keyFixture{T: t, srv: a.srv}).key
+	for token, want := range map[string]bool{"": true, key("status", "platform.read"): false, key("reader", "platform.read", "postgres.read"): true} {
+		found := fmt.Sprint(a.status(token)["findings"])
+		if !strings.Contains(found, "id:locks") || !strings.Contains(found, "percent:83") || strings.Contains(found, "shop") != want {
+			t.Errorf("a key with postgres.read %v reads %s", want, found)
+		}
+	}
+
+	// Nobody can sign in, and that is the answer.
+	catalog.LocksErr = postgresadmin.NoRoomForLocks{}
+	if use, err := a.srv.watchLocks(t.Context()); err != nil || use != (watch.LockState{Percent: 100}) {
+		t.Errorf("without room: %+v %v", use, err)
+	}
+	catalog.LocksErr = errors.New("canary")
+	if _, err := a.srv.watchLocks(t.Context()); !errors.Is(err, postgresadmin.ErrUnavailable) {
+		t.Errorf("without PostgreSQL: %v", err)
 	}
 }
 

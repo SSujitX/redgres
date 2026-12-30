@@ -20,6 +20,8 @@ export type ShownCredential = {
   reach?: UrlReach;
   /** Redgres did not save the password, so this is the only time it is shown. */
   oneTime?: boolean;
+  /** Redgres could not ask PostgreSQL whether the password still works. */
+  unchecked?: boolean;
 };
 
 type Row = {
@@ -167,6 +169,7 @@ export default function CredentialTicket({
       {rotateWarning ? (
         <p className="form-warning">Update every application using this {postgres ? "project" : "ACL"} user. The previous password stops working.</p>
       ) : null}
+      {credential.unchecked ? <p className="form-warning">Redgres could not check whether PostgreSQL still accepts this password.</p> : null}
       {notice ? (
         <p className="form-error" role="alert">
           {notice}

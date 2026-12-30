@@ -2,6 +2,9 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { displayText } from "../text/displayText";
 import Icon from "./icons";
 
+/** The strip has the names around the open one, not hundreds of buttons on both sides. */
+const namesAround = 50;
+
 /** Where names fade out at the edge of a strip, with a little room: `scroll-padding-inline` in data.css. */
 export const namesFade = 36;
 
@@ -27,6 +30,8 @@ export default function ItemStrip({
   children?: ReactNode;
 }) {
   const namesRef = useRef<HTMLDivElement | null>(null);
+  const from = Math.max(0, names.indexOf(selected) - namesAround);
+  const near = names.slice(from, from + 2 * namesAround + 1);
 
   useEffect(() => {
     const strip = namesRef.current;
@@ -63,7 +68,7 @@ export default function ItemStrip({
         onKeyDown={onKeyDown}
       >
         {names.length > 1
-          ? names.map((name) => (
+          ? near.map((name) => (
               <button
                 key={name}
                 type="button"

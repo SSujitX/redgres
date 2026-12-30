@@ -1,6 +1,7 @@
 package backupops
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -99,7 +100,9 @@ func (d *door) pass(in net.Conn) {
 		return
 	}
 	_ = in.SetReadDeadline(time.Time{})
-	out, err := net.DialTimeout("tcp", d.to, doorTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), doorTimeout)
+	defer cancel()
+	out, err := dialPostgres(ctx, "tcp", d.to)
 	if err != nil || !d.hold(out) {
 		return
 	}

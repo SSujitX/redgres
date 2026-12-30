@@ -33,7 +33,7 @@ WHERE (name = 'max_connections' AND setting = '100' AND NOT pending_restart AND 
 SQL
 }
 
-# A tenth of the disk of the data, at least 1 GB, for the temporary files of one query. ARG: MAJOR
+# A tenth of the disk of the data, at least 1 GB, for the temporary files of one process. ARG: MAJOR
 redgres_temp_file_limit() {
   local size
   size="$(/usr/bin/df -Pm -- "$(redgres_postgres_datadir "$1")" 2>/dev/null | /usr/bin/awk 'NR == 2 { print int($2 / 10240) }')" || size=''
@@ -53,7 +53,7 @@ redgres_postgres_limits_conf() {
   [[ " $2 " != *' idle_in_transaction_session_timeout '* ]] ||
     printf '# A transaction that was opened and forgotten holds its connection and its locks.\nidle_in_transaction_session_timeout = 10min\n'
   [[ " $2 " != *' temp_file_limit '* ]] ||
-    printf '# The temporary files of one query, so that it cannot fill the disk of all the others.\ntemp_file_limit = %dGB\n' "$(redgres_temp_file_limit "$1")"
+    printf '# The temporary files of one process. Each connection is one, and a large query has some more.\ntemp_file_limit = %dGB\n' "$(redgres_temp_file_limit "$1")"
 }
 
 # Writes conf.d/redgres-limits.conf, once, and leaves the reload to the caller. Fails when
@@ -168,6 +168,7 @@ redgres_pgbouncer_fit() {
         next
       }
       have[name($0)] = 1
+      if (name($0) == "listen_port") port = NR
       if (ours($0)) old = 1
     }
     END {
@@ -200,6 +201,10 @@ redgres_pgbouncer_fit() {
           # owner, too, and make them smaller.
           if (!own) add("max_db_connections", pool + 1)
         } else print line[i]
+        # All clients come back at the same moment when PgBouncer restarts. It lets one after the
+        # other in, and with its usual 128 places Linux turns the others away, who knock again after
+        # a second or more. No number of the owner, so it does not depend on the mark above.
+        if (i == port) add("listen_backlog", 1024)
       }
     }'
 }
@@ -246,6 +251,106 @@ redgres_pgbouncer_room() {
 [Service]
 LimitNOFILE=8192
 EOF
+}
+
+# --- the sign-in of PgBouncer itself ---
+
+# PgBouncer asks PostgreSQL for the passwords of its clients, as the role of the console, and gives
+# the password of that role in clear to every server that wants it so. Up to 1.6.2 it did so over
+# TCP: whoever listened on port 5432 while PostgreSQL was down had it. Nobody else can open a
+# socket in the folder of PostgreSQL. So the questions go through a database of their own there.
+# ARG: the file of PgBouncer. Leaves everything as it was when the sign-in there does not work.
+redgres_pgbouncer_lookup() {
+  local ini="$1" text next
+  text="$(redgres_read_file "${ini}")" || return 0
+  next="$(redgres_pgbouncer_by_socket <<<"${text}")" || return 0
+  [[ -n "${next}" && "${next}" != "${text}" ]] || return 0
+  if redgres_postgres_lets_ask; then
+    if redgres_pgbouncer_takes "${ini}" "${next}"; then
+      redgres_log 'PgBouncer: asks PostgreSQL for passwords over the socket, where no other program can answer'
+      return 0
+    fi
+    redgres_pgbouncer_takes "${ini}" "${text}" || true
+  fi
+  redgres_log 'the sign-in of PgBouncer over the socket of PostgreSQL: NOT set up. It still uses port 5432, and whoever takes that port while PostgreSQL is down can get the password of redgres_admin. Everything runs as before; run the same command with --repair to try again'
+}
+
+# The file of PgBouncer comes in, and goes out with that database, if PostgreSQL is where the
+# installer puts it. An entry of the owner for postgres leads elsewhere on purpose.
+redgres_pgbouncer_by_socket() {
+  /usr/bin/awk -v entry="redgres-lookup = host=$(redgres_postgres_socket_dir) port=5432 dbname=postgres pool_size=2 max_db_connections=100" '
+    function here(text) { return text ~ /=[ \t]*host=127\.0\.0\.1 port=5432([ \t]|$)/ }
+    {
+      line[NR] = $0
+      if ($0 ~ /^[ \t]*\[/) section = $0
+      if ($0 == "auth_user = redgres_admin" || $0 == "auth_dbname = postgres") asks++
+      if (section !~ /\[databases\]/) next
+      if ($0 ~ /^[ \t]*\*[ \t]*=/) all = here($0) ? NR : 0
+      if ($0 ~ /^[ \t]*"?postgres"?[ \t]*=/ && !here($0)) other = 1
+      if ($0 ~ /^[ \t]*"?redgres-lookup"?[ \t]*=/) have = 1
+    }
+    END {
+      fits = asks == 2 && all && !other
+      for (i = 1; i <= NR; i++) {
+        if (fits && line[i] == "auth_dbname = postgres") print "auth_dbname = redgres-lookup"
+        else print line[i]
+        if (fits && !have && i == all) {
+          print "; For Redgres: here PgBouncer asks for the passwords of its clients."
+          print entry
+        }
+      }
+    }'
+}
+
+# ARGS: FILE TEXT. Whether a PgBouncer that runs gets into PostgreSQL with this text as its file.
+redgres_pgbouncer_takes() {
+  local i
+  printf '%s\n' "$2" | redgres_write_file "$1" "$(/usr/bin/stat -c %a "$1")" "$(/usr/bin/stat -c %U:%G "$1")" || return 1
+  systemctl is-active --quiet pgbouncer.service || return 0
+  systemctl reload pgbouncer.service || return 1
+  [[ "$2" == *$'\nauth_dbname = redgres-lookup'* ]] || return 0
+  for ((i = 0; i < 10; i++)); do
+    ! redgres_admin_signs_in "$(redgres_pgbouncer_run_dir)" 6432 redgres-lookup || return 0
+    /usr/bin/sleep 1
+  done
+  return 1
+}
+
+# PostgreSQL lets nobody but the account of the same name in over its socket. One line changes
+# that for this role and this database, and has to come first, because the first that fits counts.
+redgres_postgres_lets_ask() {
+  local file text mode i
+  ! redgres_admin_signs_in "$(redgres_postgres_socket_dir)" 5432 postgres || return 0
+  file="$(redgres_postgres_ask 'SHOW hba_file')" || return 1
+  # PostgreSQL names the file, so root writes only where PostgreSQL could do it itself.
+  [[ "${file}" == /*/pg_hba.conf && "$(redgres_folder_account "${file%/*}")" == postgres ]] || return 1
+  mode="$(/usr/bin/stat -c %a -- "${file}")" && [[ "$(/usr/bin/stat -c %s -- "${file}")" -lt 1000000 ]] || return 1
+  text="$(redgres_read_file "${file}")" && [[ -n "${text}" ]] || return 1
+  if ! redgres_file_has_line "${file}" "${REDGRES_LOOKUP_RULE}"; then
+    printf '%s\n%s\n%s\n' '# For Redgres: here PgBouncer asks for the passwords of its clients.' "${REDGRES_LOOKUP_RULE}" "${text}" |
+      redgres_write_file "${file}" "${mode}" postgres:postgres || return 1
+  fi
+  [[ "$(redgres_postgres_ask 'SELECT pg_reload_conf()')" == t ]] || return 1
+  for ((i = 0; i < 10; i++)); do
+    ! redgres_admin_signs_in "$(redgres_postgres_socket_dir)" 5432 postgres || return 0
+    /usr/bin/sleep 1
+  done
+  printf '%s\n' "${text}" | redgres_write_file "${file}" "${mode}" postgres:postgres || true
+  redgres_postgres_ask 'SELECT pg_reload_conf()' >/dev/null || true
+  return 1
+}
+
+REDGRES_LOOKUP_RULE='local postgres redgres_admin scram-sha-256'
+
+# ARGS: FOLDER PORT DATABASE. Over the socket there, as the account of PgBouncer, which does not
+# take PGOPTIONS.
+redgres_admin_signs_in() {
+  local password
+  password="$(redgres_first_line "$(redgres_etc_dir)/postgres.pass")"
+  [[ -n "${password}" ]] || return 1
+  PGPASSWORD="${password}" PGREQUIREAUTH=scram-sha-256 PGCONNECT_TIMEOUT=5 /usr/bin/timeout 10 \
+    /usr/sbin/runuser -u "$(redgres_pgbouncer_account)" -- /usr/bin/psql -wXAtq -h "$1" -p "$2" -U redgres_admin -d "$3" -v ON_ERROR_STOP=1 \
+    -c "BEGIN; SET LOCAL search_path=pg_catalog; SELECT usename FROM pgbouncer.user_search(''); COMMIT" </dev/null >/dev/null 2>&1
 }
 
 # --- both ---
@@ -300,12 +405,14 @@ redgres_update_limits() {
   if [[ "${empty}" -eq 1 ]]; then
     redgres_log "PgBouncer: ${ini} was empty, as a power cut can leave it. It is written anew, without what you may have changed in it yourself"
     systemctl restart pgbouncer.service || return 1
+    redgres_pgbouncer_lookup "${ini}"
     return 0
   fi
   # Also when nothing changed: a run before this one may have ended after the file was written.
   ! systemctl is-active --quiet pgbouncer.service || systemctl reload pgbouncer.service || return 1
   [[ "${next}" == "${text}" ]] ||
     redgres_log "PgBouncer: the limits for many websites are in ${ini}"
+  redgres_pgbouncer_lookup "${ini}"
 }
 
 # The owner decides when PostgreSQL restarts, so the end of an update says that one waits.

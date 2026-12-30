@@ -150,6 +150,10 @@ func (s *Server) handleDomainManualVerify(w http.ResponseWriter, r *http.Request
 		addrs, err := net.DefaultResolver.LookupHost(ctx, host)
 		results[host] = judgeManualRecord(addrs, err, originIP)
 	}
+	if err := s.auditDomain(r, "domain.manual.verify", dep.consoleHostname(), "success", nil); err != nil {
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+		return
+	}
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
 		"results":    results,
 		"request_id": requestID(r),

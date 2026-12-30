@@ -25,6 +25,7 @@ import (
 
 const (
 	auditCopies     = "backup.copies"
+	auditCopiesKey  = "backup.copies.key"
 	auditCopiesTest = "backup.copies.test"
 	auditCopiesSend = "backup.copies.send"
 	auditCopiesPass = "backup.copies.password"
@@ -284,6 +285,10 @@ func (s *Server) handleCopiesKey(w http.ResponseWriter, r *http.Request) {
 	key, err := s.copiesClient().Key(r.Context())
 	if err != nil {
 		s.refuseCopies(w, r, err, "")
+		return
+	}
+	if err := s.recordCall(r, auditCopiesKey, copiesTarget, "success", nil); err != nil {
+		s.writeStorageError(w, r)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, map[string]any{"key": key, "request_id": requestID(r)})

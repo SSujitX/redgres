@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep the ports of the Redgres console with root
+Documentation=https://github.com/SSujitX/redgres
+# Runs before every start of the console, whatever installer put that version in place. Not as
+# root in redgres.service, with ExecStartPre=+: the settings are in the environment there, the
+# web process can write them, and LD_PRELOAD is one line.
+After=redgres-console.socket redgres-pgadmin.socket redgres-redisinsight.socket redgres-setup.socket
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/redgres/ports.sh
+TimeoutStartSec=60

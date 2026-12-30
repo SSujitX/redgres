@@ -84,6 +84,14 @@ func (h *liveHost) crash(whole bool) {
 		return
 	}
 	noError(h.t, syscall.Kill(id, syscall.SIGKILL))
+	// Its service ends with it, and takes postmaster.pid away. A new one that has its own there
+	// already would notice a minute later, and end as well.
+	for range 100 {
+		if left, _ := exec.Command("systemctl", "list-units", "--no-legend", "--state=active,deactivating", "postgresql@*").Output(); len(left) == 0 {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
 	for range 100 { // it does not start before the last session of the old one has ended
 		cmd := again()
 		noError(h.t, cmd.Start())
@@ -510,7 +518,10 @@ func TestLiveNewServerKeepsTheLoginsThatWereHere(t *testing.T) {
 	// Root ends it when half of the databases are here.
 	cluster := before()
 	order := n.order(nil)
-	happened := n.when("moves", func() { noError(t, os.WriteFile(backupwork.StopOrderFile, []byte(order.ID+"\n"), 0o600)) })
+	happened := n.when("moves", func() {
+		noError(t, os.WriteFile(backupwork.StopOrderFile, []byte(order.ID+"\n"), 0o600))
+		time.Sleep(2 * stopPoll) // the rest takes less than the job needs to see it
+	})
 	noError(t, n.job().serve(t.Context()))
 	if !happened() {
 		t.Fatal("it was not ended in the middle")

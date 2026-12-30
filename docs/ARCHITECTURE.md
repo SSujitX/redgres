@@ -19,6 +19,8 @@ Programs of the projects ── TLS, only from allowed addresses ──► Postg
 
 Until the domain works, `internal/bootstrap` also serves the console on port 8989, unencrypted and for the owner's address only ([the setup address](DOMAIN_AND_NETWORK.md#the-setup-address)).
 
+Root holds the ports of the console, the doors of the two tools and port 8989 with it, so that no other account of the server can take them while the console restarts ([ADR-038](decisions/ADR-038-root-holds-the-ports-of-the-console.md)). systemd opens them and passes them to `redgres serve`. `internal/heldports` uses a passed socket only for an address of the settings, and opens the address itself when there is none, as in development.
+
 The tunnel carries the console and the expert tools only. PostgreSQL stays closed to other computers until the owner opens it ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)); Redis stays inside the server, for its programs and for the containers that the owner joins to its network ([ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md)).
 
 ## 2. Parts
@@ -40,7 +42,7 @@ HTTP transport (one catalogue of routes; the console signs in with a session, a 
   ├── audit endpoints ────► audit service ────► control-state repository (SQLite)
   ├── status endpoint ────► platform.Collect ──► SQLite ping + postgresadmin.Ping + redisadmin.Ping
   ├── redis status endpoint ► redisadmin.Status ──► Ping RTT + INFO sections + DBSIZE
-  ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser/DeleteUser ──► ACL LIST + ACL SETUSER + ACL DELUSER + ACL SAVE
+  ├── redis users endpoints ► redisadmin.ListUsers/GetUser/CreateUser/UpdatePermissions/SetEnabled/RotateUser/DeleteUser ──► ACL USERS + ACL GETUSER + ACL SETUSER + ACL DELUSER + ACL SAVE
   │                              └──────────────► postgresadmin, for the saved password (vault; section 9)
   ├── redis keys endpoints ► redisadmin.KeyGroups/ListKeys/ReadKey ──► SCAN + pipelined reads; EditKey/SetKeyExpiry/DeleteKeys ──► WATCH + MULTI/EXEC
   ├── redis refused, user keys ► redisadmin.Refused ──► ACL LOG; UserKeys ──► SCAN + MEMORY USAGE of a sample; ClearUserKeys ──► SCAN + UNLINK
@@ -184,11 +186,10 @@ Preset command sets are versioned in code and tested against every supported Red
 
 ### PostgreSQL
 
-A new password is made in memory, given to the role, and stored encrypted in the vault. Role and vault are separate stores, so each way has its repair:
+A new password is made in memory, given to the role, and stored encrypted in the vault. The vault is a database of the same PostgreSQL and a role belongs to the whole server, so both happen in one transaction on a connection to the vault ([ADR-004](decisions/ADR-004-fernet-vault-compatibility.md#addition-of-2026-12-30-one-transaction-and-a-check)). Whatever stops it, both are the old ones or both are the new ones:
 
-- Create: if the vault cannot be written, only the database and role of this request are removed.
-- Rotate: if the vault cannot be written after the role was changed, writing it is tried three times. Then the answer says that the password changed but could not be saved, without the password; another rotation repairs it.
-- Duplicate: the worker writes the vault row last. A repair drops only the copy, the role and the vault row that carry the mark of this operation, never the source.
+- Create and duplicate: the role, its mark and its saved password come together, before the database. A repair drops only what carries the mark of this operation, never the source.
+- Rotate: a rotation that fails has changed nothing. Only when PostgreSQL never tells whether the transaction ended does the answer say that it is not known.
 
 How project data is reached:
 

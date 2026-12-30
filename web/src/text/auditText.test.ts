@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { auditActionName, auditOutcomeName, formatDay, formatUtc, keyOfActor } from "./auditText";
 
 describe("formatUtc", () => {
@@ -14,83 +14,12 @@ describe("formatUtc", () => {
   });
 });
 
-// The keys of allowedMetadataKeys in internal/audit/audit.go.
-const recorded = [
-  "owner.create",
-  "owner.login",
-  "owner.login.code",
-  "owner.confirm",
-  "owner.two_step.on",
-  "owner.two_step.off",
-  "owner.recovery_codes.new",
-  "owner.logout",
-  "owner.replace",
-  "owner.password_change",
-  "redis.user.create",
-  "redis.user.update",
-  "redis.user.enable",
-  "redis.user.disable",
-  "redis.user.reveal",
-  "redis.user.rotate",
-  "redis.user.delete",
-  "redis.keys.update",
-  "redis.keys.expire",
-  "redis.keys.delete",
-  "redis.keys.clear",
-  "settings.change",
-  "settings.storage",
-  "postgres.access",
-  "postgres.database.create",
-  "postgres.credential.reveal",
-  "postgres.credential.rotate",
-  "postgres.role.limit",
-  "postgres.database.duplicate",
-  "postgres.rows.insert",
-  "postgres.rows.update",
-  "postgres.rows.delete",
-  "postgres.table.truncate",
-  "postgres.database.truncate",
-  "postgres.database.drop",
-  "postgres.activity.cancel",
-  "postgres.activity.end",
-  "postgres.extension.install",
-  "postgres.extension.on",
-  "postgres.extension.off",
-  "postgres.extension.load",
-  "postgres.extension.update",
-  "server.update",
-  "server.clean",
-  "server.restart",
-  "server.reboot",
-  "server.upgrade",
-  "domain.token.set",
-  "domain.apply",
-  "domain.access.allow",
-  "domain.confirm_reachable",
-  "domain.disconnect",
-  "domain.oauth.client",
-  "domain.oauth.connect",
-  "domain.tls.issue",
-  "domain.manual.apply",
-  "domain.manual.access",
-  "apikey.create",
-  "apikey.delete",
-  "apikey.use",
-  "apikey.many_addresses",
-  "apikey.refused",
-  "terminal.open",
-  "terminal.end",
-  "terminal.password",
-  "backup.copies",
-  "backup.copies.test",
-  "backup.copies.send",
-  "backup.copies.password",
-  "tools.launch",
-  "tools.pgadmin.reveal",
-];
-
 describe("auditActionName", () => {
-  it("has words for every action the server records", () => {
+  it("has words for every action the server records", async () => {
+    const files = await vi.importActual<{ readFileSync(path: string, encoding: "utf8"): string }>("node:fs");
+    const source = files.readFileSync("../internal/audit/audit.go", "utf8");
+    const recorded = [...source.matchAll(/^\t"([a-z_.]+)": +keySet\(/gm)].map((match) => match[1]);
+    expect(recorded.length).toBeGreaterThan(80);
     expect(recorded.filter((action) => auditActionName(action) === null)).toEqual([]);
   });
 

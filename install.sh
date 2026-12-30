@@ -357,11 +357,36 @@ redgres_bootstrap_port() {
   fi
 }
 
+# Where the console of this server answers.
+redgres_local_healthz() {
+  local address
+  address="$(redgres_env_value REDGRES_ADDRESS)"
+  # The web process can write to the settings. The name could lead to ::1, which nobody holds.
+  [[ "${address}" =~ ^(127(\.[0-9]{1,3}){3}|localhost|\[::1\]):[0-9]{1,5}$ ]] || address=127.0.0.1:8790
+  printf 'http://%s/api/v1/healthz' "${address/#localhost/127.0.0.1}"
+}
+
+# ARGS: URL. As in deploy/lib/release.sh: whether an answer from there can come from the console. While root holds the port and
+# no console runs, a question only waits (ADR-038). And a program of another account that has the
+# port answers whatever it likes.
+redgres_console_has_port() {
+  local at="${1#http://}" own uid
+  at="${at%%/*}"
+  { ! systemctl is-active --quiet redgres-console.socket || systemctl is-active --quiet redgres.service; } 2>/dev/null || return 1
+  own="$(id -u redgres 2>/dev/null || true)"
+  while read -r uid; do
+    [[ "${uid}" == 0 || "${uid}" == "${own}" ]] || return 1
+  done < <(ss -Hltne "sport = :${at##*:}" 2>/dev/null | awk -v at="${at}" '
+    { port = at; sub(/^.*:/, ":", port); all = at ~ /^\[/ ? "[::]" : "0.0.0.0"; sub(/%[^:\]]*/, "", $4) }
+    $4 == at || $4 == all port || $4 == "*" port { print match($0, / uid:[0-9]+/) ? substr($0, RSTART + 5, RLENGTH - 5) : 0 }')
+}
+
+# ARGS: URL [TRIES]
 redgres_wait_for_healthz() {
-  local healthz="${1:-http://127.0.0.1:8790/api/v1/healthz}" tries="${2:-20}"
+  local healthz="$1" tries="${2:-20}"
   local ok=0 n
   for ((n = 0; n < tries; n++)); do
-    if curl -fsS --connect-timeout 2 --max-time 5 "${healthz}" >/dev/null 2>&1; then
+    if redgres_console_has_port "${healthz}" && curl -fsS --connect-timeout 2 --max-time 5 "${healthz}" >/dev/null 2>&1; then
       ok=1
       break
     fi
@@ -1085,9 +1110,10 @@ redgres_write_app_unit() {
 redgres_bootstrap_ufw_helper_body() {
   cat <<'REDGRES_BOOTSTRAP_UFW_HELPER'
 #!/bin/bash
-# Removes every UFW or firewalld rule for the first-run console port 8989, then proves
-# none remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
-# writes the request file. Rules for other ports are never touched.
+# Closes the first-run console port 8989: removes every UFW or firewalld rule for it, proves that
+# none remain, and closes the socket that root holds there. Root only:
+# redgres-bootstrap-ufw-remove.path starts it when the app writes the request file. Rules for
+# other ports are never touched.
 set -euo pipefail
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -1204,6 +1230,16 @@ if command -v firewall-cmd >/dev/null 2>&1; then
   fi
 fi
 
+# The console has let go of the port, and root still holds it (ADR-038). Last, because from now on
+# any account can take it, and with a rule left other computers would reach that one.
+socket=/etc/systemd/system/redgres-setup.socket
+if [[ -e "${socket}" ]]; then
+  systemctl disable --now redgres-setup.socket >/dev/null 2>&1 || true
+  ! systemctl is-active --quiet redgres-setup.socket || fail 'systemd did not close the port'
+  rm -f -- "${socket}"
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
 rm -rf -- "${request}" "${failed}"
 REDGRES_BOOTSTRAP_UFW_HELPER
 }
@@ -1313,6 +1349,22 @@ redgres_install_bootstrap_firewall() {
   redgres_install_bootstrap_ufw_helper
   # Closed for good, on an installation that kept its records. It needs no rule again.
   [[ -e "${REDGRES_STATE_DIR:-/var/lib/redgres}/bootstrap.closed" ]] || redgres_ufw_restrict_bootstrap || true
+}
+
+# Before the first start: from then on root holds the ports of the console (ADR-038). An older
+# release opens them itself. ARGS: DEPLOY_DIR BINARY
+redgres_install_console_ports() {
+  local dir="$1"
+  [[ -f "${dir}/lib/port_units.sh" ]] || return 0
+  (
+    # shellcheck disable=SC2034 # for the files below
+    script_dir="${dir}"
+    for lib in common platform platform_rhel app_install port_units; do
+      # shellcheck disable=SC1090
+      source "${dir}/lib/${lib}.sh"
+    done
+    redgres_install_port_units "$2"
+  )
 }
 
 # The root helpers and jobs of the console. Their units come with the release; an older
@@ -1874,7 +1926,6 @@ ETC_ROOT="/etc/redgres"
 UNIT_PATH="/etc/systemd/system/redgres.service"
 JOURNAL="/var/lib/redgres-install/journal"
 RELEASE_FOLDER="/var/lib/redgres-release"
-HEALTHZ="http://127.0.0.1:8790/api/v1/healthz"
 VERSION_PATTERN='^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$'
 # The same as in deploy/lib/platform.sh, which checks again.
 REDGRES_SYSTEMS='Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10'
@@ -2521,7 +2572,7 @@ EOF
 
 # ARGS: VERSION ARCHIVE CHANNEL. For a server that has its own databases.
 redgres_install_application() {
-  local version="$1" DEST MISSING ALLOWED='' service name
+  local version="$1" DEST MISSING ALLOWED='' service name healthz
   ui_close
   HANDED_OVER=1
   redgres_find_address
@@ -2547,6 +2598,8 @@ redgres_install_application() {
   redgres_write_app_unit "${OPT_ROOT}/current/redgres" "${UNIT_PATH}"
   redgres_install_bootstrap_firewall
   redgres_chown_app_state
+  redgres_install_console_ports "${WORKDIR}/extract/installer" "${OPT_ROOT}/current/redgres" ||
+    log '  Root does not hold the ports of the console, so another account of this server can take\n  them while it restarts. Run the same command with --force to try once more.'
 
   systemctl daemon-reload
   MISSING="$(redgres_missing_connections "${ETC_ROOT}/redgres.env")"
@@ -2565,13 +2618,14 @@ redgres_install_application() {
     redgres_print_missing_connections "${version}" "${ETC_ROOT}/redgres.env"
     exit 1
   fi
-  redgres_wait_for_healthz "${HEALTHZ}" 30 ||
+  healthz="$(redgres_local_healthz)"
+  redgres_wait_for_healthz "${healthz}" 30 ||
     die "Redgres ${version} is installed, but it does not answer." 'The reason: journalctl --namespace=+redgres -u redgres -n 20' \
       "Correct the setting it names in ${ETC_ROOT}/redgres.env, then:" 'systemctl restart redgres'
   # It runs also when it does not get into one of them.
   for service in postgres redis; do
     [[ "${service}" == redis ]] && name=Redis || name=PostgreSQL
-    redgres_wait_for_healthz "${HEALTHZ}?service=${service}" 10 ||
+    redgres_wait_for_healthz "${healthz}?service=${service}" 10 ||
       die "Redgres ${version} runs, but it does not get into ${name}." 'The reason: journalctl --namespace=+redgres -u redgres -n 20' \
         "Correct the setting in ${ETC_ROOT}/redgres.env, then:" 'systemctl restart redgres'
   done

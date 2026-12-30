@@ -182,7 +182,7 @@ func (s *Service) Create(ctx context.Context, database, owner string) (CreatedDa
 	if s == nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
-	if s.policy.DatabaseDenied(database) || s.policy.OwnerDenied(owner) {
+	if s.policy.NewDatabaseDenied(database) || s.policy.NewOwnerDenied(owner) {
 		return CreatedDatabase{}, ErrProtected
 	}
 	if s.catalog == nil {
@@ -213,19 +213,22 @@ func (s *Service) Create(ctx context.Context, database, owner string) (CreatedDa
 	if err != nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
+	token, err := secrets.Encrypt(s.vaultKey, []byte(password))
+	if err != nil {
+		return CreatedDatabase{}, ErrUnavailable
+	}
 	id, err := operations.NewID()
 	if err != nil {
 		return CreatedDatabase{}, ErrUnavailable
 	}
 	marker := roleMarkerPrefix + "create " + id
 
-	vaultTouched := false
 	fail := func(cause error) (CreatedDatabase, error) {
-		s.compensateCreate(ctx, database, owner, marker, vaultTouched)
+		s.compensateCreate(ctx, database, owner, marker)
 		return CreatedDatabase{}, mapCatalogError(cause)
 	}
 
-	if err := s.catalog.CreateRole(ctx, owner, password, marker); err != nil {
+	if err := s.catalog.CreateRole(ctx, owner, password, token, marker); err != nil {
 		if errors.Is(err, errOutcomeUnknown) {
 			return fail(err)
 		}
@@ -240,14 +243,6 @@ func (s *Service) Create(ctx context.Context, database, owner string) (CreatedDa
 		return fail(err)
 	}
 	if err := s.catalog.LockConnect(ctx, database, owner); err != nil {
-		return fail(err)
-	}
-	token, err := secrets.Encrypt(s.vaultKey, []byte(password))
-	if err != nil {
-		return fail(ErrUnavailable)
-	}
-	if err := s.catalog.InsertCredential(ctx, owner, token); err != nil {
-		vaultTouched = errors.Is(err, errOutcomeUnknown)
 		return fail(err)
 	}
 	return CreatedDatabase{Database: database, Owner: owner, Password: password}, nil
@@ -286,10 +281,10 @@ func (s *Service) clearLeftoverRole(ctx context.Context, owner string) error {
 	return nil
 }
 
-func (s *Service) compensateCreate(ctx context.Context, database, owner, marker string, vaultTouched bool) {
+func (s *Service) compensateCreate(ctx context.Context, database, owner, marker string) {
 	cctx, cancel := detached(ctx, createCompensateTimeout)
 	defer cancel()
-	for s.removeCreated(cctx, database, owner, marker, vaultTouched) != nil {
+	for s.removeCreated(cctx, database, owner, marker) != nil {
 		if !waitOutcome(cctx) {
 			return
 		}
@@ -297,9 +292,10 @@ func (s *Service) compensateCreate(ctx context.Context, database, owner, marker 
 }
 
 // removeCreated drops exactly what one create or duplicate made. The marker
-// proves the role is its own, and a database counts as its own only while that
-// role owns it. The role goes last, because it carries the proof.
-func (s *Service) removeCreated(ctx context.Context, database, owner, marker string, vaultTouched bool) error {
+// proves the role is its own and with it the saved password, and a database counts
+// as its own only while that role owns it. The role goes last, because it carries
+// the proof.
+func (s *Service) removeCreated(ctx context.Context, database, owner, marker string) error {
 	if s.policy.OwnerDenied(owner) {
 		return nil
 	}
@@ -328,15 +324,13 @@ func (s *Service) removeCreated(ctx context.Context, database, owner, marker str
 	if n > 0 {
 		return nil
 	}
-	if vaultTouched {
-		saved, err := s.catalog.SavedRoleNames(ctx, []string{owner})
-		if err != nil {
+	saved, err := s.catalog.SavedRoleNames(ctx, []string{owner})
+	if err != nil {
+		return unavailable(err)
+	}
+	if _, present := saved[owner]; present {
+		if err := s.catalog.DeleteCredential(ctx, owner); err != nil {
 			return unavailable(err)
-		}
-		if _, present := saved[owner]; present {
-			if err := s.catalog.DeleteCredential(ctx, owner); err != nil {
-				return unavailable(err)
-			}
 		}
 	}
 	if err := s.catalog.DropRole(ctx, owner); err != nil {
@@ -446,7 +440,7 @@ func (c PoolCatalog) RoleUnused(ctx context.Context, name, admin string) (bool, 
 	return unused, nil
 }
 
-func (c PoolCatalog) CreateRole(ctx context.Context, owner, password, marker string) error {
+func (c PoolCatalog) CreateRole(ctx context.Context, owner, password, encrypted, marker string) error {
 	create, err := formatCreateRole(owner, password)
 	if err != nil {
 		return err
@@ -455,7 +449,7 @@ func (c PoolCatalog) CreateRole(ctx context.Context, owner, password, marker str
 	if err != nil {
 		return err
 	}
-	return c.adminTx(ctx, create, comment)
+	return c.execVault(ctx, vaultStatement{sql: create}, vaultStatement{sql: comment}, vaultStatement{insertCredentialSQL, []any{owner, encrypted}})
 }
 
 func (c PoolCatalog) GrantSetRole(ctx context.Context, owner, admin string) error {
@@ -506,25 +500,32 @@ func (c PoolCatalog) LockConnect(ctx context.Context, database, owner string) er
 	if err != nil {
 		return err
 	}
-	return c.execSimple(ctx, grant)
-}
-
-func (c PoolCatalog) InsertCredential(ctx context.Context, role, encrypted string) error {
-	if err := ValidateIdentifier(role); err != nil {
+	if err := c.execSimple(ctx, grant); err != nil {
 		return err
 	}
-	return c.execVault(ctx, insertCredentialSQL, role, encrypted)
+	c.learnNames(ctx)
+	return nil
 }
 
-func (c PoolCatalog) execVault(ctx context.Context, sql string, args ...any) error {
+type vaultStatement struct {
+	sql  string
+	args []any
+}
+
+// execVault runs statements in one transaction of the vault. A role belongs to the whole
+// server and not to one database, so a role and its saved password can change there
+// together: whatever stops it, both are the old ones or both are the new ones.
+func (c PoolCatalog) execVault(ctx context.Context, statements ...vaultStatement) error {
 	conn, vctx, closeVault, err := c.connectVault(ctx)
 	if err != nil {
 		return err
 	}
 	defer closeVault()
 	return c.runTx(vctx, conn, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(vctx, sql, args...); err != nil {
-			return mapCreateSQLError(err)
+		for _, statement := range statements {
+			if _, err := tx.Exec(vctx, statement.sql, statement.args...); err != nil {
+				return mapCreateSQLError(err)
+			}
 		}
 		return nil
 	})
@@ -534,7 +535,7 @@ func (c PoolCatalog) DeleteCredential(ctx context.Context, role string) error {
 	if err := ValidateIdentifier(role); err != nil {
 		return err
 	}
-	return c.execVault(ctx, deleteCredentialSQL, role)
+	return c.execVault(ctx, vaultStatement{deleteCredentialSQL, []any{role}})
 }
 
 func (c PoolCatalog) TerminateAndDropDatabase(ctx context.Context, database string) error {

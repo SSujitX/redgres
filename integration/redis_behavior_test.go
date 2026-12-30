@@ -131,7 +131,7 @@ func TestLiveRedisCreateIsolationAndInspect(t *testing.T) {
 	if u.Preset != redisadmin.PresetReadOnly || u.RuleFidelity != redisadmin.RuleExact {
 		t.Fatalf("GetUser preset = %q fidelity = %q want read-only/exact (REDIS-002 inspect)", u.Preset, u.RuleFidelity)
 	}
-	listed, err := svc.ListUsers(ctx)
+	listed, err := svc.ListUsers(ctx, redisadmin.UserQuery{})
 	if err != nil {
 		t.Fatalf("ListUsers: %v", err)
 	}
@@ -284,7 +284,7 @@ func TestLiveRedisDeleteAndGuards(t *testing.T) {
 	if _, err := svc.GetUser(ctx, name); !errors.Is(err, redisadmin.ErrNotFound) {
 		t.Fatalf("GetUser after delete = %v, want ErrNotFound", err)
 	}
-	listed, err := svc.ListUsers(ctx)
+	listed, err := svc.ListUsers(ctx, redisadmin.UserQuery{})
 	if err != nil {
 		t.Fatalf("ListUsers: %v", err)
 	}

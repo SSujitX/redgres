@@ -1,6 +1,6 @@
 # Service compatibility and version policy
 
-Status: target; no version is production-supported until the corresponding release jobs, installer rehearsals, and restore tests pass.
+A version is supported when the release jobs, the rehearsal of the installer and the restore tests passed with it. What passed, and with which release, is in [TRACEABILITY.md](TRACEABILITY.md).
 
 This document is the authoritative Redgres service-version matrix. Other documents should link here instead of independently claiming support. Exact package versions, container tags, and image digests belong in each release manifest.
 
@@ -18,7 +18,7 @@ This document is the authoritative Redgres service-version matrix. Other documen
 |---|---|---|---|---|
 | PostgreSQL | major | 19, 18, 17 | 19 | 17, 18, 19 |
 | Redis Open Source | minor series | 8.12, 8.2 | 8.12 | 8.2, 8.8, 8.12 |
-| PgBouncer | full release | newest package of the PostgreSQL project, not pinned | newest package | detected version must pass compatibility checks |
+| PgBouncer | full release | newest package of the PostgreSQL project, 1.26.2 or newer, not pinned | newest package | detected version must pass compatibility checks |
 
 The default of a fresh installation is the newest final release that this release of Redgres was tested with ([ADR-026](decisions/ADR-026-newest-versions-by-default.md)). The older choices are the calmer ones:
 
@@ -35,7 +35,9 @@ Sources: [PostgreSQL versioning](https://www.postgresql.org/support/versioning/)
 
 The numbers of Redis are compared part by part: 8.12 is newer than 8.8 and 8.2, although it is smaller as text and as a decimal number (`internal/release`).
 
-PostgreSQL extension support is a second release-owned matrix keyed by PostgreSQL major, architecture and capability. The candidate registry and lifecycle are in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md). A server major may be supported while a particular optional capability is unavailable; installer input cannot turn missing/unverified extension packaging into support. What the console offers is a list of its own, [below](#extensions-of-the-console). PgBouncer remains a separately pinned service, not an extension row.
+PostgreSQL extension support is a second release-owned matrix keyed by PostgreSQL major, architecture and capability. The candidate registry and lifecycle are in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md). A server major may be supported while a particular optional capability is unavailable; installer input cannot turn missing/unverified extension packaging into support. What the console offers is a list of its own, [below](#extensions-of-the-console). PgBouncer is a service of its own, not an extension row.
+
+**PgBouncer is not pinned.** The sources of the PostgreSQL project offer one version, the newest, and replace it, so an installation could not get an older one later. Instead there is a lowest version, 1.26.2 (`redgres_lowest_pgbouncer` in `deploy/lib/pins.sh`): the lowest one that the [six pairs](#6-required-ci-and-release-matrix) and an installation on every [system](#operating-systems) ran with. The installer refuses a package below it before it installs PostgreSQL or PgBouncer. Each job prints which version it had. A server that has an older one keeps it at an update of Redgres; the page **Updates and clean-up** offers the newer package.
 
 PostgreSQL patch releases and Redis patch releases must be updated to an approved security/current patch within their selected major or series. Automation must pin the exact resolved package version and, for containers, the immutable image digest. Floating `postgres:latest`, `redis:latest`, unbounded package upgrades, prereleases, and unsupported repositories are forbidden.
 
@@ -66,6 +68,14 @@ What is different on one of them:
 - Docker writes its firewall rules with `iptables`. AlmaLinux 10 leaves that program out, and its kernel modules (`xt_addrtype`, `nft_compat` and others) are in `kernel-modules-extra`; the Docker package only recommends both. The installer brings `iptables-nft`, and that package for the kernel that runs and for the newest one. firewalld finds `iptables` only after it has read its settings again. The installer has it do that, but stops first when firewalld has rules that are not saved, because they would be lost. On a virtual machine with AlmaLinux 10, Docker started that way, and again after an update brought a newer kernel and the machine restarted into it.
 - On AlmaLinux SELinux stays on. A Docker engine that was there first and labels its containers for SELinux (`selinux-enabled` in `/etc/docker/daemon.json`, off by default) is refused before the first change.
 - SELinux in enforcing mode was tried on virtual machines with AlmaLinux 9 and 10 on GitHub ([step 9 of the rehearsal](TESTING.md#rehearsal-of-a-system)): nothing was denied, and every file had the label of the policy, after the installation, a restart, an update and a rollback. Nothing was denied on two rented servers either, after an upgrade, the way back and a backup; there nobody looked again after the uninstall. The policy lets nobody mount over `/etc/shadow`, so the units of the helpers do not hide that file where SELinux is ([SECURITY.md](SECURITY.md#8-service-hardening)).
+
+### Processors
+
+A server needs amd64. The installer refuses every other processor before the first change, and a release has the program for `linux/amd64` only.
+
+On `linux/arm64` the program is built and tested, not offered. The job `arm64` of `ci.yml` runs all Go tests on a computer with such a processor, and those of the helpers of root as root: accounts and folders, the terminal, the logs. So the program itself does there what it does on amd64, with SQLite, locked files and signals.
+
+It proves nothing about a server: not the installer and its paths, not the packages of PostgreSQL and PgBouncer or the images of Redis and Redis Insight for arm64, not the live tests, a backup or a restore. An offer of arm64 needs all of that, a second archive in the release that the installers and `upgrade.sh` choose by the processor, and the [rehearsal](TESTING.md#rehearsal-of-a-system).
 
 ### Extensions of the console
 
@@ -163,7 +173,7 @@ Three versions of each make nine pairs. Six of them are required: every version 
 | compatibility-17-8.8 | 17 | 8.8 |
 | compatibility-17-8.2 | 17 | 8.2 |
 
-Each applicable job covers the administrative catalog/SQL behavior, roles and protected resources, PgBouncer direct-versus-pooled behavior, Redis ACL presets and representative workloads, TLS/authentication, backup capture, and isolated restore. The installer tests on virtual machines cover both defaults on all seven systems, and on three of them PostgreSQL 18 with Redis 8.2 first.
+Each applicable job covers the administrative catalog/SQL behavior, roles and protected resources, PgBouncer direct-versus-pooled behavior, Redis ACL presets and representative workloads, TLS/authentication, backup capture, and isolated restore. The jobs `integration` of `ci.yml` and `release.yml` are the six ([section 8](#8-images-and-packages-of-the-live-tests)). The installer tests on virtual machines cover both defaults on all seven systems, and on three of them PostgreSQL 18 with Redis 8.2 first.
 
 Optional PostgreSQL capabilities add focused jobs rather than multiplying every capability into the core PostgreSQL × Redis matrix. Each focused job records the PostgreSQL major, exact package/extension versions, fresh versus existing-preserve/apply path, preload/restart behavior, named database state and restore result.
 
@@ -180,9 +190,9 @@ A version-matrix change requires:
 
 Discovery that an upstream version exists is not enough to claim support. `scripts/check-versions.py` finds it: in every release and once a week it compares the pins with what the makers have published. A missing patch stops a release. A new major version or series, or the end of the support of one, is only a warning there, because a release that closes a hole must not wait for that work.
 
-## 8. Skippable live-test pins (not §6 evidence)
+## 8. Images and packages of the live tests
 
-The images for **skippable** live tests, on GitHub and where Docker is available. They do **not** make any version production-supported and do **not** pass §6 (PgBouncer, TLS, backup, restore). [TESTING.md](TESTING.md) treats skippable live tests as distinct from that matrix.
+What the jobs `integration` run on. A job of these on GitHub is evidence for a pair of versions, and not for production: the machines there have none of what a server collects over time.
 
 | Service | Pin | Forbidden |
 |---|---|---|
@@ -192,9 +202,9 @@ The images for **skippable** live tests, on GitHub and where Docker is available
 | Redis Open Source 8.12 | `redis:8.12.2` | `redis:latest`, floating `redis:8.12` |
 | Redis Open Source 8.8 | `redis:8.8.6` | floating `redis:8.8` |
 | Redis Open Source 8.2 | `redis:8.2.13` | floating `redis:8.2` |
-| PgBouncer (console probe) | `edoburu/pgbouncer:1.22.1-p0` | `edoburu/pgbouncer:latest`, any other third-party Hub `pgbouncer` image |
+| PgBouncer | the newest package of the PostgreSQL project, as on a server | images of others on Docker Hub |
 
-Tags are mutable, so the digest counts. These are the digests of the tags on 26 December 2026, that of PgBouncer from 26 August 2026:
+Tags are mutable, so the digest counts. These are the digests of the tags on 26 December 2026:
 
 ```text
 postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
@@ -203,16 +213,21 @@ postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20
 redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71
 redis:8.8.6@sha256:ef1f11f58200523aa62f1838b1e8021d13f3a451dfaafc18623e9ba21008bbf4
 redis:8.2.13@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8
-edoburu/pgbouncer@sha256:7f39cf2f872c8d9a0bb0e6a5440c3bf5814036eccf284102870ab08e2603a2c7
 ```
+
+`scripts/capacity-check.sh` and `scripts/redis-libraries-check.sh` read the images from this list. The programs of the second one have their own images and versions, pinned in `integration/libraries` and, for MariaDB, in the test. They show that the libraries work, and nothing there reaches a server.
 
 `internal/release/release.go` holds those of PostgreSQL and Redis, and `TestPinsAreTheSameEverywhere` compares them with the installer and the workflows. A server gets the same images of Redis; PostgreSQL comes there as a package. When `docker pull` gives another digest for one of these tags, the image behind it has changed: look at why before the pin moves. A green job on a floating tag is not evidence.
 
 The `integration` jobs of `ci.yml` and `release.yml` run six pairs on these images: 19×8.12, 19×8.2, 18×8.12, 18×8.8, 17×8.8 and 17×8.2. The images are the newest patches with the security fixes of that day. Older ones have known holes: 8.2.9 and 8.8.2 of Redis, and 18.6 and 17.11 of PostgreSQL (CVE-2026-116314 in `pg_restore`, fixed in 18.7 and 17.12; 19.0 is not on its list).
 
-PgBouncer publishes [source/tarballs](https://www.pgbouncer.org/downloads/) and distro packages, not a Docker Official Image. The community image is for a disposable local probe only (`TestLivePgBouncerConsole`, enabled by `REDGRES_TEST_PGBOUNCER_PORT`), and not part of the jobs on GitHub. Production PgBouncer remains host-native ([ADR-002](decisions/ADR-002-hybrid-deployment.md)).
+`scripts/live-services.sh pair` completes the two images to what a server has:
 
-Official `postgres` and `redis` images do **not** start TLS by default. A plaintext loopback cell cannot satisfy §6 TLS/authentication. A local-only skippable TLS probe (`TestLivePostgresTLSVerifyFull`, `TestLiveRedisTLSFailClosed`; `REDGRES_TEST_TLS_POSTGRES_PORT`/`_CA` + `REDGRES_TEST_TLS_REDIS_URL_FILE`) runs a TLS PostgreSQL (self-signed CA generated in-container via an initdb script) and a TLS-only Redis (self-signed) to verify `verify-full` with the CA succeeds and untrusted TLS fails closed; it is not part of the jobs on GitHub and is not §6.
+- **PgBouncer** as a package on the host, in transaction mode, with the settings that the installer writes: `redgres_admin` asks for the passwords of all others (`auth_query`), both ways are encrypted, and the limits of [ADR-033](decisions/ADR-033-limits-for-many-websites.md) hold. The tests ask its console, fill it until it refuses, and use a project through it: the certificate is checked, prepared statements survive a change of the connection, a password that is wrong, old or not encrypted is refused, and a new one counts at once.
+- **A certificate** for PostgreSQL and PgBouncer, from an authority that only the job knows. `sslmode=verify-full` works with it and fails without it.
+- **A second Redis** that takes encrypted connections only. Redgres does not know who signed its certificate and refuses it.
+
+Each job prints the exact versions of the system, PostgreSQL, its extensions, PgBouncer and Redis, with the digests of the images. PgBouncer is not pinned, so that table says which one was tested. The [tests of a whole server](TESTING.md#a-whole-server) do the same with PostgreSQL 17, 18 and 19 and the extensions as packages.
 
 Sources: [Docker Official Image `postgres`](https://hub.docker.com/_/postgres), [Docker Official Image `redis`](https://hub.docker.com/_/redis), and the release notes of [PostgreSQL](https://www.postgresql.org/docs/release/) and Redis [8.12](https://github.com/redis/redis/blob/8.12/00-RELEASENOTES), [8.8](https://github.com/redis/redis/blob/8.8/00-RELEASENOTES) and [8.2](https://github.com/redis/redis/blob/8.2/00-RELEASENOTES).
 

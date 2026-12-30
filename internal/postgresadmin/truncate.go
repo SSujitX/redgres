@@ -17,14 +17,14 @@ func (s *Service) Truncate(ctx context.Context, database string) (TruncateResult
 	if s == nil || s.catalog == nil {
 		return empty, ErrUnavailable
 	}
+	if s.policy.DatabaseDenied(database) {
+		return empty, ErrNotFound
+	}
 	unlock, err := s.lock(ctx, mutationTruncate, databaseResource(database))
 	if err != nil {
 		return empty, err
 	}
 	defer unlock()
-	if s.policy.DatabaseDenied(database) {
-		return empty, ErrNotFound
-	}
 	row, err := s.catalog.Lookup(ctx, database)
 	if err != nil {
 		return empty, mapCatalogError(err)

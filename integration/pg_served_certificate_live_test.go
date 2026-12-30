@@ -14,9 +14,9 @@ import (
 )
 
 // TestLiveServedCertificate asks a real PostgreSQL for the certificate that it shows, as
-// the page Domain & Network does. The servers of the matrix have none, so there it proves
-// that "does not encrypt" is told apart from "does not answer", and that the question
-// leaves the server in peace. With REDGRES_TEST_TLS_POSTGRES_PORT it reads a real one.
+// the page Domain & Network does. With REDGRES_TEST_TLS_POSTGRES_PORT it has one. Without, it
+// proves that "does not encrypt" is told apart from "does not answer", and that the question
+// leaves the server in peace.
 func TestLiveServedCertificate(t *testing.T) {
 	clearInheritedRedgresEnv(t)
 	host, port, _, ok := livePostgresEnv(t)
