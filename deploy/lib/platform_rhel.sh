@@ -74,6 +74,10 @@ redgres_dnf_finish_interrupted() {
   names="$(redgres_record_names)" || return 1
   mapfile -t again < <(LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}" | /usr/bin/grep -v '^gpg-pubkey-')
   [[ "${#again[@]}" -gt 0 ]] || return 0
+  # The script of container-selinux writes in this list of the policy. Without it a repair of labels
+  # takes those of the files in containers as well.
+  file="${REDGRES_SELINUX_TYPES:-/etc/selinux/targeted/contexts/customizable_types}"
+  ! redgres_file_is_lost "${file}" || { /usr/bin/rm -f "${file}" && again+=(selinux-policy-targeted); }
   redgres_log "installed once more after the interruption: ${again[*]}"
   # rpm keeps settings that are not as it brought them, because the owner could have changed them.
   while IFS= read -r file; do

@@ -2313,7 +2313,11 @@ t 'AlmaLinux: what an interrupted run brought is installed once more, so that it
   # rpm would keep a damaged setting, as if the owner had changed it.
   broken=""; echo mine >"${W}/mine.conf"; : >"${W}/empty.conf"; printf "a\0\0" >"${W}/cut.conf"
   /usr/bin/rpm() { [[ "$*" == "-qc containerd.io docker-ce" ]]; printf "%s\n" "${W}/"{mine,empty,cut,no}.conf; }
-  redgres_package_finish_interrupted; [[ "$(ls "${W}" | grep "conf$")" == mine.conf ]]'
+  redgres_package_finish_interrupted; [[ "$(ls "${W}" | grep "conf$")" == mine.conf ]]
+  # container-selinux writes in a list of another package.
+  export REDGRES_SELINUX_TYPES="${W}/types"; echo container_file_t >"${W}/types"; ran=""; /usr/bin/rpm() { :; }
+  redgres_package_finish_interrupted; [[ "${ran}" == "reinstall containerd.io docker-ce;" && -s "${W}/types" ]]
+  : >"${W}/types"; ran=""; redgres_package_finish_interrupted; [[ "${ran}" == "reinstall containerd.io docker-ce selinux-policy-targeted;" && ! -e "${W}/types" ]]'
 t 'AlmaLinux: what a killed uninstall was removing is installed once more, for rpm still calls it installed' '
   redgres_is_rhel() { true; }; ran=""
   here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }
