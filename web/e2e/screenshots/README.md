@@ -17,7 +17,7 @@ It stops when the console asks for something that `data.ts` does not answer, or 
 
 A picture has 256 colours and is saved without loss (`webp.ts`): the letters stay sharp, and the file is about half as large as one with loss.
 
-A desktop picture is 1440 by 900. Where the best of a page comes further down, `tall` in `console.shots.ts` sets a greater height, and the `height` of that picture in the page of `site/` that shows it follows it. How much of a picture the website shows beside its words stands in `site/assets/site.css`.
+A desktop picture is 1440 by 900. Where the best of a page comes further down, `tall` in `console.shots.ts` sets a greater height, and the `height` of that picture in the page of `site/` that shows it follows it, which `deploy/tests/links_test.py` checks. How much of a picture the website shows beside its words stands in `site/assets/site.css`.
 
 | Variable               | For                                                                                       |
 | ---------------------- | ----------------------------------------------------------------------------------------- |
