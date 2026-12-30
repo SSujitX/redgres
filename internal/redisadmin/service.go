@@ -63,11 +63,9 @@ const (
 
 // EverybodyTimeout is for what needs the rules of all users, as ACL LIST and ACL SAVE do. After
 // a start Redis writes them out once and keeps them: 2 to 3 seconds for 5,000 users with the
-// preset app, and milliseconds from then on.
+// preset app, and milliseconds from then on. The look at one user after a change has as long,
+// because Redis answers nobody else meanwhile.
 const EverybodyTimeout = 10 * time.Second
-
-// lookTimeout is for the look at one user after a change, whether or not somebody still waits.
-const lookTimeout = 2 * time.Second
 
 type Service struct {
 	client    Client
@@ -317,11 +315,12 @@ func (s *Service) endConnections(ctx context.Context, username string) *int64 {
 }
 
 func (s *Service) afterUpdate(ctx context.Context, username string) (UpdateResult, error) {
-	persisted := s.persistACL(ctx)
-	// Redis has made the change. A page that was closed meanwhile does not make it a failure.
-	lookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lookTimeout)
+	// Redis has made the change. A page that was closed meanwhile does not make it a failure,
+	// and neither does a slow save: the look comes before it.
+	lookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), EverybodyTimeout)
 	defer cancel()
 	user, err := s.GetUser(lookCtx, username)
+	persisted := s.persistACL(ctx)
 	if err != nil {
 		return UpdateResult{}, ErrOutcomeUnknown
 	}
@@ -345,7 +344,7 @@ func (s *Service) RotateUser(ctx context.Context, username string, endConnection
 	err = s.client.ACLSetUser(ctx, username, "resetpass", ">"+password)
 	if errors.Is(err, ErrOutcomeUnknown) {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), lookTimeout)
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), EverybodyTimeout)
 		defer cancel()
 		if set, lookErr := s.HasPassword(ctx, username, password); lookErr != nil || !set {
 			return RotateResult{}, ErrOutcomeUnknown // Redis may still do it
