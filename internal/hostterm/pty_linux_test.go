@@ -66,8 +66,10 @@ func TestLoginShellOfRoot(t *testing.T) {
 	r := startReal(t)
 	r.typeLine(`shopt -q login_shell && echo "login=$?" "me=$(id -un)" "home=$HOME" "in=$PWD" "term=$TERM" "size=$(stty size)" "web=$REDGRES_TERMINAL"`)
 	r.want(`login=0 me=root home=/root in=/root term=xterm-256color size=32 120 web=1`)
-	r.typeLine(`tty; echo "lang=$LANG ü"; echo "$PATH"`)
-	r.want(`/dev/pts/\d+\r\nlang=C.UTF-8 ü\r\n/usr/local/sbin:`)
+	// The tty of Ubuntu 26.04 ends without a new line.
+	r.typeLine(`echo "tty=$(tty)"; echo "lang=$LANG ü"; echo "$PATH"`)
+	// The machine can have another language, and folders of its own in front of the usual ones.
+	r.want(`tty=/dev/pts/\d+\r\nlang=\S+(?i:utf-?8) ü\r\n(?:\S+:)?/usr/local/sbin:`)
 	// SIGPIPE has to end a writer quietly, as in any other shell.
 	r.typeLine(`yes | head -1; echo "pipe=${PIPESTATUS[0]}"`)
 	r.want(`pipe=141`)

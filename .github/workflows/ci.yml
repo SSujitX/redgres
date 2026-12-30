@@ -13,8 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # "go test" keeps to itself which tests it skipped, so scripts/go-tests.py runs it: it lists them,
+  # and a skip that is not in scripts/skipped-tests.txt with its reason fails the job.
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -31,14 +34,27 @@ jobs:
             exit 1
           fi
       - run: go vet ./...
-      - run: go test ./...
+      - run: python3 scripts/go-tests.py user ./...
       - name: messages through a real mail server
         env:
           REDGRES_REAL_MAIL: /srv/redgres-mail
         run: |
           sudo bash deploy/tests/mail_server.sh "$REDGRES_REAL_MAIL"
-          go test -count=1 -v -run TestRealPostfix ./internal/notify
+          python3 scripts/go-tests.py server -count=1 -v -run TestRealPostfix ./internal/notify
       - run: go build ./cmd/redgres
+
+  # The same tests once more: what a helper does as root is tested as root only.
+  root:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: python3 scripts/go-tests.py root -exec "bash $PWD/scripts/test-as-root.sh" ./...
 
   race:
     # The tests of the routes take as long as all the others together.
@@ -48,6 +64,7 @@ jobs:
       matrix:
         part: [routes, others]
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -56,9 +73,9 @@ jobs:
           check-latest: false
           cache: true
       - if: matrix.part == 'routes'
-        run: go test -race ./internal/httpapi
+        run: python3 scripts/go-tests.py user -race ./internal/httpapi
       - if: matrix.part == 'others'
-        run: go list ./... | grep -vx '.*/internal/httpapi' | xargs go test -race
+        run: go list ./... | grep -vx '.*/internal/httpapi' | xargs python3 scripts/go-tests.py user -race
 
   cross-compile:
     runs-on: ubuntu-latest

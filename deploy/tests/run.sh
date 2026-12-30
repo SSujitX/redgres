@@ -2592,6 +2592,15 @@ else
   printf '%s\n' "${check_versions_err}" >&2
 fi
 
+go_tests_rc=0
+go_tests_err="$(/usr/bin/python3 "${deploy_dir}/tests/go_tests_test.py" 2>&1)" || go_tests_rc=$?
+if [[ "${go_tests_rc}" -eq 0 ]]; then
+  pass 'a skipped Go test fails its job unless the list says why it may skip'
+else
+  fail "go-tests (rc=${go_tests_rc})"
+  printf '%s\n' "${go_tests_err}" >&2
+fi
+
 release_gate_rc=0
 set +e
 release_gate_err="$(
@@ -2612,7 +2621,7 @@ release_gate_err="$(
     /usr/bin/grep -Fxq '      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4' "${workflows}/${name}.yml" || exit 1
   done
   publish="$(/usr/bin/awk '/^  linux-amd64:/ { on = 1 } on' "${workflows}/release.yml")"
-  /usr/bin/grep -Fq 'needs: [gate, web, installer, copies, integration]' <<<"${publish}" || exit 1
+  /usr/bin/grep -Fq 'needs: [gate, root, web, installer, copies, integration]' <<<"${publish}" || exit 1
   /usr/bin/grep -Fq "if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" <<<"${publish}" || exit 1
   # What Bun does in the job with the write token: it comes with a checked sum, installs what the
   # lock file names, and runs neither an install script of a package nor another program of one.
