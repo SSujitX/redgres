@@ -44,7 +44,7 @@
 
 ### Integration tests
 
-Run the service matrix of [COMPATIBILITY.md](COMPATIBILITY.md) section 6 in CI: six pairs, each of PostgreSQL 17, 18 and 19 with two series of Redis. PgBouncer behavior is exercised against each supported PostgreSQL major.
+Run the service matrix of [COMPATIBILITY.md](COMPATIBILITY.md) section 6 in CI: six pairs, each of PostgreSQL 17, 18 and 19 with two series of Redis. PgBouncer has to be exercised against each supported PostgreSQL major; so far that is done by hand, and on whole servers with 18 and 19.
 
 - PostgreSQL restricted role/database ACLs, direct URL, catalog inspection, rotate, duplicate ownership isolation, protected-drop rejection, terminate-self exclusion, cleanup behavior.
 - PgBouncer direct-vs-pooled compatibility and authentication.

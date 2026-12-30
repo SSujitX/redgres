@@ -11,6 +11,8 @@ Store **redacted** operator evidence here after running [OPS-009-LIVE-ACCEPTANCE
 
 ## Gates (execution order G1 → G9)
 
+No gate was signed. A real domain was tested without this list on 2026-12-29, see [the record of 1.6.1](../1.6.1-live-servers.md).
+
 | Gate | Evidence file(s) | Pass |
 |---|---|---|
 | G1 Apply + Access | | ☐ |

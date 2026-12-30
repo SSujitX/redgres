@@ -18,7 +18,7 @@ This document is the authoritative Redgres service-version matrix. Other documen
 |---|---|---|---|---|
 | PostgreSQL | major | 19, 18, 17 | 19 | 17, 18, 19 |
 | Redis Open Source | minor series | 8.12, 8.2 | 8.12 | 8.2, 8.8, 8.12 |
-| PgBouncer | full release | release-pinned tested version | release-pinned | detected version must pass compatibility checks |
+| PgBouncer | full release | newest package of the PostgreSQL project, not pinned | newest package | detected version must pass compatibility checks |
 
 The default of a fresh installation is the newest final release that this release of Redgres was tested with ([ADR-026](decisions/ADR-026-newest-versions-by-default.md)). The older choices are the calmer ones:
 
@@ -65,7 +65,7 @@ What is different on one of them:
 - AlmaLinux 10 has a `postgresql18-server` of its own, with other paths. The repository of the PostgreSQL project goes first (`priority=1`). AlmaLinux 9 has PostgreSQL as a module, which is switched off. The extensions that the server package of Debian and Ubuntu brings, such as `pg_trgm`, are in `postgresql17-contrib`, `postgresql18-contrib` and `postgresql19-contrib` there; an installation has them, and an update adds them.
 - Docker writes its firewall rules with `iptables`. AlmaLinux 10 leaves that program out, and its kernel modules (`xt_addrtype`, `nft_compat` and others) are in `kernel-modules-extra`; the Docker package only recommends both. The installer brings `iptables-nft`, and that package for the kernel that runs and for the newest one. firewalld finds `iptables` only after it has read its settings again. The installer has it do that, but stops first when firewalld has rules that are not saved, because they would be lost. On a virtual machine with AlmaLinux 10, Docker started that way, and again after an update brought a newer kernel and the machine restarted into it.
 - On AlmaLinux SELinux stays on. A Docker engine that was there first and labels its containers for SELinux (`selinux-enabled` in `/etc/docker/daemon.json`, off by default) is refused before the first change.
-- SELinux in enforcing mode was tried on virtual machines with AlmaLinux 9 and 10 on GitHub ([step 9 of the rehearsal](TESTING.md#rehearsal-of-a-system)), not on the rented servers, which came with it in permissive mode: nothing was denied, and every file had the label of the policy, after the installation, a restart, an update and a rollback. The policy lets nobody mount over `/etc/shadow`, so the units of the helpers do not hide that file where SELinux is ([SECURITY.md](SECURITY.md#8-service-hardening)).
+- SELinux in enforcing mode was tried on virtual machines with AlmaLinux 9 and 10 on GitHub ([step 9 of the rehearsal](TESTING.md#rehearsal-of-a-system)): nothing was denied, and every file had the label of the policy, after the installation, a restart, an update and a rollback. Nothing was denied on two rented servers either, after an upgrade, the way back and a backup; there nobody looked again after the uninstall. The policy lets nobody mount over `/etc/shadow`, so the units of the helpers do not hide that file where SELinux is ([SECURITY.md](SECURITY.md#8-service-hardening)).
 
 ### Extensions of the console
 
