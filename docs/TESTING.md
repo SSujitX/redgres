@@ -199,6 +199,8 @@ After the tests, `release.yml` dates the notes in `CHANGELOG.md`, tags and build
 
 `integration` runs six of the nine pairs, 19 with 8.12 and 8.2, 18 with 8.12 and 8.8, and 17 with 8.8 and 8.2, on the images that [COMPATIBILITY.md](COMPATIBILITY.md) section 8 pins. `deploy/tests/run.sh` checks that both files name the same digests, and that no package of npm runs anything in the job that can write. `scripts/live-services.sh pair` puts PgBouncer in front, with the settings that the installer writes, and gives PostgreSQL, PgBouncer and a second Redis certificates. The two pairs with Redis 8.12 also allow prepared transactions, which PostgreSQL does not by itself, so both kinds of server are tested. A test that skips fails the job, and the summary of each job names the exact versions.
 
+The live tests take away what they make, and their databases, users and containers have names that no other run has, so they can run on the same server again. Two runs at the same time cannot share one: some tests take every connection or all the room for locks, and one takes the table of the vault away for a moment.
+
 ### A whole server
 
 Some live tests change the packages of a server, stop PostgreSQL, kill the job that they watch or replace Docker for a while. `scripts/server-tests.sh PART MAJOR` makes a throwaway machine with Ubuntu or Debian into such a server, with the functions of the installer (`scripts/live-services.sh`), and runs one part of them:

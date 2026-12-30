@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -19,15 +20,26 @@ import (
 	"github.com/SSujitX/redgres/migrations"
 )
 
-const (
-	serveOwnerPassword = "owner-secret-15"
-	serveAddr          = "127.0.0.1:8791"
-	serveBase          = "http://127.0.0.1:8791"
-	serveDB            = "serve_live"
-	serveOwner         = "app_serve_live"
-	serveCopyDB        = "serve_live_copy"
-	serveCopyOwner     = "app_serve_live_copy"
+const serveOwnerPassword = "owner-secret-15"
+
+var (
+	serveAddr      = freeAddress()
+	serveBase      = "http://" + serveAddr
+	serveDB        = "serve_live_" + runID
+	serveOwner     = "app_" + serveDB
+	serveCopyDB    = serveDB + "_copy"
+	serveCopyOwner = "app_" + serveCopyDB
 )
+
+// freeAddress is one that nothing listens on: another run can be at work here.
+func freeAddress() string {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		panic(err)
+	}
+	defer listener.Close()
+	return listener.Addr().String()
+}
 
 func serveEnv(t *testing.T, pgHost, pgPort, pgPassFile, redisURLFile, sqlitePath, secretFile string) []string {
 	t.Helper()

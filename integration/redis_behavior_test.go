@@ -45,6 +45,8 @@ func openLiveRedis(t *testing.T) (*redisadmin.Service, string) {
 	if closer != nil {
 		t.Cleanup(closer)
 	}
+	// The users of these tests have prefixes below this one.
+	t.Cleanup(func() { dropLiveKeys(liveRedisClient(t, opts.Addr, "", ""), "redgres:") })
 	return svc, opts.Addr
 }
 
@@ -95,7 +97,7 @@ func createLiveRedisUser(t *testing.T, svc *redisadmin.Service, username, prefix
 
 func TestLiveRedisCreateIsolationAndInspect(t *testing.T) {
 	svc, addr := openLiveRedis(t)
-	const name = "redgres_it_ro"
+	name := "redgres_it_ro_" + runID
 	res := createLiveRedisUser(t, svc, name, "redgres:it", redisadmin.PresetReadOnly, "", nil)
 	if res.Password == "" {
 		t.Fatal("create returned empty password")
@@ -188,7 +190,7 @@ func TestLiveRedisCreateIsolationAndInspect(t *testing.T) {
 
 func TestLiveRedisPatchKeepsPasswordAndRotateInvalidates(t *testing.T) {
 	svc, addr := openLiveRedis(t)
-	const name = "redgres_it_rw"
+	name := "redgres_it_rw_" + runID
 	res := createLiveRedisUser(t, svc, name, "redgres:it", redisadmin.PresetReadOnly, "", nil)
 	ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
 	defer cancel()
@@ -236,7 +238,7 @@ func TestLiveRedisPatchKeepsPasswordAndRotateInvalidates(t *testing.T) {
 
 func TestLiveRedisEnableDisable(t *testing.T) {
 	svc, addr := openLiveRedis(t)
-	const name = "redgres_it_toggle"
+	name := "redgres_it_toggle_" + runID
 	res := createLiveRedisUser(t, svc, name, "redgres:it", redisadmin.PresetReadOnly, "", nil)
 	ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
 	defer cancel()
@@ -271,7 +273,7 @@ func TestLiveRedisDeleteAndGuards(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
 	defer cancel()
 
-	const name = "redgres_it_del"
+	name := "redgres_it_del_" + runID
 	createLiveRedisUser(t, svc, name, "redgres:it", redisadmin.PresetReadOnly, "", nil)
 
 	// Duplicate create conflicts while the user exists.
@@ -306,7 +308,7 @@ func TestLiveRedisDeleteAndGuards(t *testing.T) {
 
 func TestLiveRedisQueueWorkerStreamsWorkload(t *testing.T) {
 	svc, addr := openLiveRedis(t)
-	const name = "redgres_it_q"
+	name := "redgres_it_q_" + runID
 	res := createLiveRedisUser(t, svc, name, "redgres:q", redisadmin.PresetQueueWorker, redisadmin.QueueStreams, nil)
 	if res.User.Preset != redisadmin.PresetQueueWorker || res.User.QueueKind != redisadmin.QueueStreams {
 		t.Fatalf("queue worker = %+v", res.User)
@@ -358,7 +360,7 @@ func TestLiveRedisQueueWorkerStreamsWorkload(t *testing.T) {
 // prefix and asserts cross-prefix denial.
 func TestLiveRedisQueueWorkerListsWorkload(t *testing.T) {
 	svc, addr := openLiveRedis(t)
-	const name = "redgres_it_ql"
+	name := "redgres_it_ql_" + runID
 	res := createLiveRedisUser(t, svc, name, "redgres:q", redisadmin.PresetQueueWorker, redisadmin.QueueLists, nil)
 	if res.User.Preset != redisadmin.PresetQueueWorker || res.User.QueueKind != redisadmin.QueueLists {
 		t.Fatalf("queue worker = %+v", res.User)
@@ -398,7 +400,7 @@ func TestLiveRedisQueueWorkerListsWorkload(t *testing.T) {
 // queue-worker/sorted-sets key prefix and asserts cross-prefix denial.
 func TestLiveRedisQueueWorkerSortedSetsWorkload(t *testing.T) {
 	svc, addr := openLiveRedis(t)
-	const name = "redgres_it_qz"
+	name := "redgres_it_qz_" + runID
 	res := createLiveRedisUser(t, svc, name, "redgres:q", redisadmin.PresetQueueWorker, redisadmin.QueueSortedSets, nil)
 	if res.User.Preset != redisadmin.PresetQueueWorker || res.User.QueueKind != redisadmin.QueueSortedSets {
 		t.Fatalf("queue worker = %+v", res.User)
@@ -439,7 +441,7 @@ func TestLiveRedisACLSurvivesReload(t *testing.T) {
 	svc, addr := openLiveRedis(t)
 	ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
 	defer cancel()
-	const name = "redgres_it_persist"
+	name := "redgres_it_persist_" + runID
 	res := createLiveRedisUser(t, svc, name, "redgres:persist", redisadmin.PresetCacheReadWrite, "", nil)
 
 	if svc.ACLPersistence(ctx) != redisadmin.ACLPersistenceFile {
@@ -485,7 +487,7 @@ func TestLiveRedisUpdateClearsSelectors(t *testing.T) {
 	svc, addr := openLiveRedis(t)
 	ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
 	defer cancel()
-	const name = "redgres_it_selector"
+	name := "redgres_it_selector_" + runID
 	res := createLiveRedisUser(t, svc, name, "redgres:sel", redisadmin.PresetCacheReadWrite, "", nil)
 	admin := liveRedisClient(t, addr, "", "")
 	if err := admin.Do(ctx, "ACL", "SETUSER", name, "(+get ~outside:*)").Err(); err != nil {

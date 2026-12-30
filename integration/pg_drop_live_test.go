@@ -17,10 +17,11 @@ import (
 	"github.com/SSujitX/redgres/internal/config"
 )
 
-const (
-	dropLiveDB    = "drop_live"
-	dropLiveOwner = "app_drop_live"
-	dropSetID     = "0123456789abcdef0123456789abcdef"
+const dropSetID = "0123456789abcdef0123456789abcdef"
+
+var (
+	dropLiveDB    = "drop_live_" + runID
+	dropLiveOwner = "app_" + dropLiveDB
 )
 
 func writeDropManifest(t *testing.T, catalogDir, systemID, dbName string, digestHex string, size int64) {

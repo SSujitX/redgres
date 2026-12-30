@@ -10,6 +10,11 @@ import (
 
 const liveOrigin = "http://127.0.0.1:8790"
 
+var (
+	searchLiveDB        = "search_live_" + runID
+	searchLiveRedisUser = searchLiveDB + "_ro"
+)
+
 func liveLoginRequest(username, password string) *http.Request {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login",
 		strings.NewReader(`{"username":"`+username+`","password":"`+password+`"}`))
@@ -52,18 +57,22 @@ func TestLiveSearchAndAuditPagination(t *testing.T) {
 	h, cookie, csrf, _, _, _ := buildLiveHTTPServer(t, nil)
 
 	rec := liveAuthed(t, h, http.MethodPost, "/api/v1/postgres/databases", cookie, csrf,
-		`{"database":"search_live","owner":"app_search_live"}`)
+		`{"database":"`+searchLiveDB+`","owner":"app_`+searchLiveDB+`"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create db status %d: %s", rec.Code, rec.Body.String())
 	}
+	t.Cleanup(func() {
+		liveAuthed(t, h, http.MethodDelete, "/api/v1/redis/users/"+searchLiveRedisUser, cookie, csrf,
+			`{"username_confirmation":"`+searchLiveRedisUser+`","owner_password":"`+liveOwnerPassword+`"}`)
+	})
 	rec = liveAuthed(t, h, http.MethodPost, "/api/v1/redis/users", cookie, csrf,
-		`{"username":"search_live_ro","key_pattern":"search:live","preset":"read-only"}`)
+		`{"username":"`+searchLiveRedisUser+`","key_pattern":"search:live","preset":"read-only"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create redis user status %d: %s", rec.Code, rec.Body.String())
 	}
 
 	// PLAT-004: bounded search finds both live resources with service context.
-	rec = liveAuthed(t, h, http.MethodGet, "/api/v1/search?q=search_live", cookie, csrf, "")
+	rec = liveAuthed(t, h, http.MethodGet, "/api/v1/search?q="+searchLiveDB, cookie, csrf, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("search status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -84,10 +93,10 @@ func TestLiveSearchAndAuditPagination(t *testing.T) {
 	foundPG, foundRedis := false, false
 	for _, g := range search.Groups {
 		for _, hit := range g.Hits {
-			if hit.ID == "postgres_database:search_live" || hit.Label == "search_live" {
+			if hit.ID == "postgres_database:"+searchLiveDB || hit.Label == searchLiveDB {
 				foundPG = true
 			}
-			if hit.ID == "redis_acl_user:search_live_ro" || hit.Label == "search_live_ro" {
+			if hit.ID == "redis_acl_user:"+searchLiveRedisUser || hit.Label == searchLiveRedisUser {
 				foundRedis = true
 			}
 		}

@@ -10,6 +10,11 @@ import (
 	"github.com/SSujitX/redgres/internal/config"
 )
 
+var (
+	conflictLiveDB     = "conflict_live_" + runID
+	conflictLiveCopyDB = conflictLiveDB + "_copy"
+)
+
 // TestLiveDuplicateInFlightConflict verifies the PG-010 operation lock over
 // HTTP: while a duplicate is queued (no worker in this harness), a second
 // duplicate targeting the same database is rejected 409 operation_in_progress.
@@ -17,18 +22,18 @@ func TestLiveDuplicateInFlightConflict(t *testing.T) {
 	h, cookie, csrf, _, _, _ := buildLiveHTTPServer(t, nil)
 
 	rec := liveAuthed(t, h, http.MethodPost, "/api/v1/postgres/databases", cookie, csrf,
-		`{"database":"conflict_live","owner":"app_conflict_live"}`)
+		`{"database":"`+conflictLiveDB+`","owner":"app_`+conflictLiveDB+`"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create status %d: %s", rec.Code, rec.Body.String())
 	}
 
-	dupBody := `{"database":"conflict_live_copy","owner":"app_conflict_live_copy"}`
-	rec = liveAuthed(t, h, http.MethodPost, "/api/v1/postgres/databases/conflict_live/duplicate", cookie, csrf, dupBody)
+	dupBody := `{"database":"` + conflictLiveCopyDB + `","owner":"app_` + conflictLiveCopyDB + `"}`
+	rec = liveAuthed(t, h, http.MethodPost, "/api/v1/postgres/databases/"+conflictLiveDB+"/duplicate", cookie, csrf, dupBody)
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("first duplicate status %d: %s", rec.Code, rec.Body.String())
 	}
 
-	rec = liveAuthed(t, h, http.MethodPost, "/api/v1/postgres/databases/conflict_live/duplicate", cookie, csrf, dupBody)
+	rec = liveAuthed(t, h, http.MethodPost, "/api/v1/postgres/databases/"+conflictLiveDB+"/duplicate", cookie, csrf, dupBody)
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("second duplicate status %d: %s", rec.Code, rec.Body.String())
 	}
@@ -50,15 +55,15 @@ func TestLiveDuplicateInFlightConflict(t *testing.T) {
 // immediately and is rejected 401 after the session expires.
 func TestLiveSessionExpiry(t *testing.T) {
 	h, _, _, _, _, _ := buildLiveHTTPServer(t, func(c *config.Config) {
-		c.SessionTTL = 500 * time.Millisecond
-		c.AbsoluteSessionTTL = 10 * time.Second
+		c.SessionTTL = 3 * time.Second // a slow computer needs some of it for the first request
+		c.AbsoluteSessionTTL = time.Minute
 	})
 	cookie, csrf := liveLogin(t, h)
 	rec := liveAuthed(t, h, http.MethodGet, "/api/v1/status", cookie, csrf, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("immediate status %d", rec.Code)
 	}
-	time.Sleep(1200 * time.Millisecond)
+	time.Sleep(3500 * time.Millisecond)
 	rec = liveAuthed(t, h, http.MethodGet, "/api/v1/status", cookie, csrf, "")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("expired status %d body %s", rec.Code, rec.Body.String())

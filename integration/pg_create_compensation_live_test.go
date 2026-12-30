@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+var compLiveDB = "comp_live_" + runID
+
 // TestLiveCreateCompensation verifies PG-003 against a real PostgreSQL: when the
 // password cannot be saved, neither the role nor the database is there.
 func TestLiveCreateCompensation(t *testing.T) {
@@ -28,22 +30,22 @@ func TestLiveCreateCompensation(t *testing.T) {
 		defer cleanCancel()
 		vconn := livePGConn(t, host, port, "database_console_vault", "postgres", password)
 		_, _ = vconn.Exec(cleanCtx, "CREATE TABLE IF NOT EXISTS public.project_credentials (role_name text PRIMARY KEY, encrypted_password text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())")
-		_, _ = svc.Drop(cleanCtx, "comp_live")
+		_, _ = svc.Drop(cleanCtx, compLiveDB)
 	})
 
-	if _, err := svc.Create(ctx, "comp_live", "app_comp_live"); err == nil {
+	if _, err := svc.Create(ctx, compLiveDB, "app_"+compLiveDB); err == nil {
 		t.Fatal("Create must fail when the vault INSERT fails")
 	}
 
 	var roleExists bool
-	if err := superConn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_comp_live')").Scan(&roleExists); err != nil {
+	if err := superConn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)", "app_"+compLiveDB).Scan(&roleExists); err != nil {
 		t.Fatalf("role check: %v", err)
 	}
 	if roleExists {
 		t.Fatal("a role exists without its saved password")
 	}
 	var dbExists bool
-	if err := superConn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'comp_live')").Scan(&dbExists); err != nil {
+	if err := superConn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)", compLiveDB).Scan(&dbExists); err != nil {
 		t.Fatalf("database check: %v", err)
 	}
 	if dbExists {

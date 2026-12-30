@@ -99,23 +99,25 @@ func newLiveKeys(t *testing.T, svc *redisadmin.Service, addr, prefix string) *li
 	}
 	k := &liveKeys{t: t, h: srv.Handler(), rdb: liveRedisClient(t, addr, "", ""), prefix: prefix}
 	k.cookie, k.csrf = liveLogin(t, k.h)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
-		defer cancel()
-		for cursor := uint64(0); ; {
-			names, next, err := k.rdb.Scan(ctx, cursor, prefix+"*", 1000).Result()
-			if err != nil {
-				return
-			}
-			if len(names) > 0 {
-				_ = k.rdb.Unlink(ctx, names...).Err()
-			}
-			if cursor = next; cursor == 0 {
-				return
-			}
-		}
-	})
+	t.Cleanup(func() { dropLiveKeys(k.rdb, prefix) })
 	return k
+}
+
+func dropLiveKeys(rdb *redis.Client, prefix string) {
+	ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
+	defer cancel()
+	for cursor := uint64(0); ; {
+		names, next, err := rdb.Scan(ctx, cursor, prefix+"*", 1000).Result()
+		if err != nil {
+			return
+		}
+		if len(names) > 0 {
+			_ = rdb.Unlink(ctx, names...).Err()
+		}
+		if cursor = next; cursor == 0 {
+			return
+		}
+	}
 }
 
 func openLiveKeys(t *testing.T, prefix string) *liveKeys {
@@ -418,7 +420,8 @@ func TestLiveRedisKeysOnePerPage(t *testing.T) {
 	k := newLiveKeys(t, svc, addr, "k1:")
 	ctx, cancel := context.WithTimeout(context.Background(), behaviorTimeout)
 	defer cancel()
-	const total = 600
+	// In a table of 32,768 slots about 15 pairs of them share one, so that none does never happens.
+	const total = 1000
 	pipe := k.rdb.Pipeline()
 	for i := range total {
 		pipe.Set(ctx, fmt.Sprintf("k1:one:%d", i), "", 0)

@@ -20,11 +20,12 @@ import (
 	"github.com/SSujitX/redgres/internal/release"
 )
 
-const (
-	bkDB         = "backup_live"
-	bkOwner      = "app_backup_live"
-	bkTargetName = "redgres-bk-target"
-	bkSetID      = "feedface0123456789abcdef01234567"
+const bkSetID = "feedface0123456789abcdef01234567"
+
+var (
+	bkDB         = "backup_live_" + runID
+	bkOwner      = "app_" + bkDB
+	bkTargetName = "redgres-bk-target-" + runID
 )
 
 func pgImageDigest(t *testing.T) string {
@@ -125,10 +126,9 @@ func TestLiveBackupRestoreDropGate(t *testing.T) {
 	dumpMount := dumpDir + ":/dump"
 
 	// Isolated restore target (fresh container, same pinned image).
-	dockerRun(t, "rm", "-f", bkTargetName)
+	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", "-v", bkTargetName).Run() })
 	dockerRun(t, "run", "-d", "--name", bkTargetName, "-e", "POSTGRES_PASSWORD=redgres-ci",
 		"-p", "127.0.0.1::5432", image) // Docker takes a free port; a fixed one may be in use
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", bkTargetName).Run() })
 	waitPGReady(t, bkTargetName)
 	_, targetPort, err := net.SplitHostPort(strings.TrimSpace(dockerRun(t, "port", bkTargetName, "5432/tcp")))
 	if err != nil {

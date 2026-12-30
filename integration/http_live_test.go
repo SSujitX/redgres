@@ -22,11 +22,12 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const (
-	liveOwnerPassword = "owner-secret-15"
-	httpLiveDB        = "http_live"
-	httpLiveOwner     = "app_http_live"
-	httpLiveRedisUser = "live_http_ro"
+const liveOwnerPassword = "owner-secret-15"
+
+var (
+	httpLiveDB        = "http_live_" + runID
+	httpLiveOwner     = "app_" + httpLiveDB
+	httpLiveRedisUser = "live_http_ro_" + runID
 )
 
 func liveLogin(t *testing.T, h http.Handler) (cookie, csrf string) {
