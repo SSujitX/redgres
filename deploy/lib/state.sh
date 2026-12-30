@@ -181,6 +181,12 @@ redgres_record_write() {
 redgres_record_before() {
   local file names path
   file="$(redgres_state_dir)/before"
+  # rpm that is killed while it removes a package still calls it installed, without its files. So
+  # what the uninstall had on its list counts as cut off, and is installed once more.
+  if redgres_is_rhel && [[ -f "${file}" && -s "${file%/*}/packages-go" ]]; then
+    names="$(if [[ -f "${file%/*}/coming" ]]; then /usr/bin/cat "${file%/*}/coming"; else redgres_record_names; fi)" &&
+      LC_ALL=C /usr/bin/comm -23 - <(LC_ALL=C /usr/bin/sort -u "${file%/*}/packages-go") <<<"${names}" | redgres_record_write "${file%/*}/coming"
+  fi
   # Notes of an uninstall that was cut off. Now everything is installed again.
   /usr/bin/rm -f "${file%/*}/"{docker-goes,domain-done,packages-go}
   if [[ "$(/usr/bin/tail -n 1 "${file}" 2>/dev/null || true)" == end || -L "${file}" || -n "$(redgres_journal_get stage || true)" ]]; then

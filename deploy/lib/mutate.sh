@@ -536,15 +536,25 @@ redgres_apt_candidate() {
   redgres_apt_candidate_from_policy "${policy}"
 }
 
+# The umask of the installer would close to everyone else what the script of a package makes, such
+# as the folder of the clusters.
+redgres_dpkg_run() {
+  (umask 022 && redgres_env NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive "$@" </dev/null)
+}
+
 redgres_dpkg_finish_interrupted() {
   local made
-  redgres_run_quiet 'dpkg --configure -a' redgres_env NEEDRESTART_SUSPEND=1 NEEDRESTART_MODE=l DEBIAN_FRONTEND=noninteractive \
-    /usr/bin/dpkg --force-confdef --force-confold --configure -a </dev/null || return 1
+  # Before the script of a server runs, which reads it and would make a cluster.
+  ! redgres_file_is_lost /etc/postgresql-common/createcluster.conf || redgres_disable_auto_cluster || return 1
+  redgres_run_quiet 'dpkg --configure -a' redgres_dpkg_run /usr/bin/dpkg --force-confdef --force-confold --configure -a || return 1
   # What the script of a package makes can be empty after a power cut. PostgreSQL does not start
   # with such a certificate, and dpkg does not run the script again.
   for made in /etc/ssl/certs/ssl-cert-snakeoil.pem /etc/ssl/private/ssl-cert-snakeoil.key; do
-    [[ ! -e "${made}" || -s "${made}" ]] || redgres_run_quiet make-ssl-cert /usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite || return 1
+    ! redgres_file_is_lost "${made}" || redgres_run_quiet make-ssl-cert /usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite || return 1
   done
+  made=/etc/postgresql-common/root.crt
+  ! redgres_file_is_lost "${made}" || { /usr/bin/rm -f "${made}" &&
+    redgres_run_quiet dpkg-reconfigure redgres_dpkg_run /usr/sbin/dpkg-reconfigure -fnoninteractive postgresql-common; }
 }
 
 # ARGS: PACKAGE [newest]. One that is there stays as it is, also one that the owner holds back.
@@ -651,19 +661,15 @@ EOF
   done
 }
 
+# No package makes a cluster of its own then. The other settings in this file matter, too: without
+# them a cluster has no conf.d. When a power cut took them, the package still has them.
 redgres_disable_auto_cluster() {
-  local conf='/etc/postgresql-common/createcluster.conf'
-  /usr/bin/mkdir -p /etc/postgresql-common
-  if [[ -f "${conf}" ]]; then
-    if /usr/bin/grep -qE '^[[:space:]]*create_main_cluster[[:space:]]*=' "${conf}"; then
-      /usr/bin/sed -i 's/^[[:space:]]*create_main_cluster[[:space:]]*=.*/create_main_cluster = false/' "${conf}"
-    else
-      printf '\n%s\n' 'create_main_cluster = false' >>"${conf}"
-    fi
-  else
-    printf '%s\n' 'create_main_cluster = false' >"${conf}"
-  fi
-  /usr/bin/chmod 644 "${conf}"
+  local conf='/etc/postgresql-common/createcluster.conf' from
+  from="${conf}"
+  /usr/bin/mkdir -p "${conf%/*}"
+  [[ -f "${conf}" ]] && ! redgres_file_is_lost "${conf}" || from='/usr/share/postgresql-common/createcluster.conf'
+  { /usr/bin/grep -vE '^[[:space:]]*create_main_cluster[[:space:]]*=' "${from}" 2>/dev/null || true
+    printf '%s\n' 'create_main_cluster = false'; } | redgres_write_file "${conf}" 644 root:root
 }
 
 # ARGS: [FILE]
@@ -2160,6 +2166,7 @@ redgres_live_install() {
 redgres_finish_interrupted_packages() {
   [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]] || return 0
   redgres_package_finish_interrupted || redgres_die 'the packages of the run that was cut off could not be finished'
+  ! redgres_is_rhel || redgres_firewalld_finish_interrupted
 }
 
 redgres_live_system_update() {
@@ -2232,6 +2239,9 @@ redgres_live_redis() {
   redgres_run_quiet 'docker enable' /usr/bin/systemctl enable docker || redgres_die 'docker enable failed'
   redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
   redgres_wait_docker
+  # firewalld does not wait for the disk when it writes the zone of Docker, and with an empty one
+  # it does not start.
+  /usr/bin/sync -f /etc 2>/dev/null || true
   redgres_load_images_again
   redgres_write_redis_compose "${image}"
   redgres_part 85

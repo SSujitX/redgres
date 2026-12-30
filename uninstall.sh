@@ -3698,7 +3698,22 @@ remove_halves() {
   if redgres_uninstall_is_rhel && redgres_uninstall_has_record; then
     find /usr /etc -xdev -regextype posix-extended -regex '.*;[0-9a-f]{8}' ! -type d \
       -newerct "@$(stat -c %Y "${STATE_ROOT}/before")" ! -newerct "@$((EPOCHSECONDS - SECONDS))" -delete 2>/dev/null || true
+    wake_firewalld
   fi
+}
+
+# After a power cut the zone of Docker can be empty. Then firewalld does not start, Docker does not
+# either, and nobody can tell what is in it.
+wake_firewalld() {
+  local file lost=0
+  for file in /etc/firewalld/{zones,policies}/*.xml; do
+    [[ -f "${file}" ]] && redgres_uninstall_is_new "${file}" && { [[ ! -s "${file}" ]] || LC_ALL=C grep -qaP '\x00' "${file}"; } || continue
+    rm -f -- "${file}" && lost=1
+  done
+  [[ "${lost}" -eq 1 && "$(systemctl is-active firewalld.service 2>/dev/null)" != inactive ]] || return 0
+  systemctl reset-failed firewalld.service docker.service 2>/dev/null || true
+  systemctl restart firewalld.service 2>/dev/null || true
+  ! command -v docker >/dev/null 2>&1 || systemctl start docker.service 2>/dev/null || true
 }
 
 step_services() {

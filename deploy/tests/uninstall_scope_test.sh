@@ -1122,7 +1122,8 @@ for case in alone unsaved; do
   mkdir -p "${R}/usr/lib/firewalld/zones"
   echo '<zone/>' | tee "${R}/usr/lib/firewalld/zones/"{external,public}.xml >"${R}/etc/firewalld/zones/external.xml"
   touch "${R}/etc/firewalld/zones/external.xml.old"
-  touch "${R}/etc/firewalld/"{zones/docker,zones/public,policies/docker-forwarding}.xml "${R}/usr/share/zsh/vendor-completions/_mine"
+  echo '<zone>more</zone>' | tee "${R}/etc/firewalld/"{zones/docker,zones/public,policies/docker-forwarding}.xml >/dev/null
+  touch "${R}/usr/share/zsh/vendor-completions/_mine"
   echo pgbouncer >>"${R}/accounts"
   printf 'docker (active)\n  target: ACCEPT\n  interfaces: docker0\n' >"${R}/zones-now"
   [[ "${case}" == alone ]] || printf 'home (active)\n  ports: 7000/tcp\n' >>"${R}/zones-now"
@@ -1219,6 +1220,24 @@ for case in packages part repository moved; do
     check "AlmaLinux: and forwarding, which it did not turn on, stays (${case})" test "$(cat "${R}/proc/sys/net/ipv4/ip_forward")" -eq 1
   fi
 done
+# The power went after Docker had given firewalld its zone. One that was here before is not ours.
+alma_host alma-lost-zone
+record "$(printf 'package bash\npath /etc/firewalld/zones/home.xml')" docker-ce containerd.io 'asked docker-ce'
+printf '%s\n' bash docker-ce containerd.io >>"${R}/packages"
+: >"${R}/containers"
+: >"${R}/docker-silent"
+mkdir -p "${R}/var/lib/docker/image/overlay2/sha256" "${R}/etc/firewalld/"{zones,policies}
+: >"${R}/var/lib/docker/image/overlay2/sha256/4711"
+: >"${R}/etc/firewalld/zones/docker.xml"
+: >"${R}/etc/firewalld/zones/home.xml"
+printf '\0\0\0\0' >"${R}/etc/firewalld/policies/docker-forwarding.xml"
+# shellcheck disable=SC2016
+echo '[[ -e "${R}/etc/firewalld/zones/docker.xml" || -e "${R}/etc/firewalld/policies/docker-forwarding.xml" ]] || rm -f "${R}/docker-silent"' >"${R}/on-start"
+uninstall -y
+check 'AlmaLinux: a zone of Docker that a power cut left empty does not keep Docker' eval 'left bash && [[ "${rc}" -eq 0 ]]'
+check 'AlmaLinux: firewalld starts again without it, and then Docker answers' eval 'called "^systemctl restart firewalld" && called "^systemctl start docker"'
+check 'AlmaLinux: and an empty zone that was here before stays' kept /etc/firewalld/zones/home.xml
+
 alma_host alma-interrupted
 record "$(printf 'package bash')"
 printf 'bash\nhtop\n' >"${R}/var/lib/redgres-install/coming"

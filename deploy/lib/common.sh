@@ -253,6 +253,11 @@ redgres_env_value() {
 }
 # REDGRES_FOREIGN_FOLDER_END
 
+# ARGS: FILE. True when a power cut took what was in it: nothing is left, or zeros are in its place.
+redgres_file_is_lost() {
+  [[ -f "$1" && ! -L "$1" ]] && { [[ ! -s "$1" ]] || LC_ALL=C /usr/bin/grep -qaP '\x00' "$1"; }
+}
+
 redgres_die() {
   redgres_say_why "$*"
   exit 1

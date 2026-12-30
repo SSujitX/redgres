@@ -2302,7 +2302,22 @@ t 'AlmaLinux: what an interrupted run brought is installed once more, so that it
   broken=reinstall; redgres_package_finish_interrupted
   # They do not answer, so the next run tries it again.
   broken=all; fails redgres_package_finish_interrupted
-  [[ -f "${W}/state/coming" ]]'
+  [[ -f "${W}/state/coming" ]]
+  # rpm would keep a damaged setting, as if the owner had changed it.
+  broken=""; echo mine >"${W}/mine.conf"; : >"${W}/empty.conf"; printf "a\0\0" >"${W}/cut.conf"
+  /usr/bin/rpm() { [[ "$*" == "-qc containerd.io docker-ce" ]]; printf "%s\n" "${W}/"{mine,empty,cut,no}.conf; }
+  redgres_package_finish_interrupted; [[ "$(ls "${W}" | grep "conf$")" == mine.conf ]]'
+t 'AlmaLinux: what a killed uninstall was removing is installed once more, for rpm still calls it installed' '
+  redgres_is_rhel() { true; }; ran=""
+  here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }
+  redgres_dnf() { ran+="$*;"; }; /usr/bin/rpm() { :; }
+  redgres_record_before; redgres_record_start; here="bash docker-ce postgresql18-server python3"; redgres_record_end
+  redgres_record_before; [[ ! -e "${W}/state/coming" ]]
+  printf "%s\n" python3 postgresql18-server gone >"${W}/state/packages-go"; redgres_record_before
+  [[ ! -e "${W}/state/packages-go" ]]; redgres_package_finish_interrupted; [[ "${ran}" == "reinstall postgresql18-server python3;" ]]
+  # The installation before had been cut off as well.
+  printf "%s\n" bash python3 >"${W}/state/coming"; echo python3 >"${W}/state/packages-go"; ran=""; redgres_record_before
+  redgres_package_finish_interrupted; [[ "${ran}" == "reinstall docker-ce postgresql18-server python3;" ]]'
 
 # --- containers do not fill the disk ---
 old_redis_compose='
@@ -2811,7 +2826,36 @@ t 'a certificate that a power cut left empty is made again' '
   redgres_dpkg_finish_interrupted; echo here | tee "${W}/ssl/ssl-cert-snakeoil.pem" >"${W}/ssl/ssl-cert-snakeoil.key"
   redgres_dpkg_finish_interrupted; [[ ! -e "${W}/made" ]]
   : >"${W}/ssl/ssl-cert-snakeoil.key"; redgres_dpkg_finish_interrupted
-  [[ "$(<"${W}/made")" == "/usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite" ]]'
+  [[ "$(<"${W}/made")" == "/usr/sbin/make-ssl-cert generate-default-snakeoil --force-overwrite" ]]
+  printf "\0\0\0" >"${W}/ssl/ssl-cert-snakeoil.pem"; redgres_dpkg_finish_interrupted; [[ "$(wc -l <"${W}/made")" -eq 2 ]]'
+t 'settings of postgresql-common that a power cut took come back before a script of a package reads them' '
+  mkdir "${W}/common" "${W}/share"; conf="${W}/common/createcluster.conf"
+  printf "%s\n" "# as it comes" "#create_main_cluster = true" "add_include_dir = conf.d" "ssl = on" >"${W}/share/createcluster.conf"
+  for name in dpkg_finish_interrupted disable_auto_cluster; do
+    eval "$(declare -f "redgres_${name}" | sed "s#/etc/postgresql-common#${W}/common#g; s#/usr/share/postgresql-common#${W}/share#; s#/etc/ssl/#${W}/ssl/#g")"
+  done
+  want="$(printf "%s\n" "# as it comes" "#create_main_cluster = true" "add_include_dir = conf.d" "ssl = on" "create_main_cluster = false")"
+  redgres_run_quiet() { [[ "$2" == redgres_dpkg_run ]]; case "$1" in dpkg\ *) cp "${conf}" "${W}/at-configure" 2>/dev/null || true ;; *) echo "$*" >>"${W}/again" ;; esac; }
+  redgres_dpkg_finish_interrupted; [[ ! -e "${conf}" && ! -e "${W}/again" ]]
+  cp "${W}/share/createcluster.conf" "${conf}"; redgres_disable_auto_cluster; redgres_disable_auto_cluster; [[ "$(<"${conf}")" == "${want}" && "$(stat -c %a "${conf}")" == 644 ]]
+  sed -i "s/ssl = on/ssl = off/" "${conf}"; redgres_dpkg_finish_interrupted; grep -qx "ssl = off" "${conf}"
+  : >"${conf}"; redgres_dpkg_finish_interrupted; [[ "$(<"${W}/at-configure")" == "${want}" ]]
+  printf "ssl = on\n\0\0\0\0" >"${conf}"; redgres_dpkg_finish_interrupted; [[ "$(<"${W}/at-configure")" == "${want}" && ! -e "${W}/again" ]]
+  : >"${W}/common/root.crt"; redgres_dpkg_finish_interrupted; [[ ! -e "${W}/common/root.crt" ]]
+  grep -q "dpkg-reconfigure -fnoninteractive postgresql-common$" "${W}/again"
+  # The folders that a script makes are open to those who need them, as when apt runs it.
+  umask 077; [[ "$(redgres_dpkg_run /bin/sh -c umask)" == 0022 && "$(umask)" == 0077 ]]'
+t 'AlmaLinux: firewalld starts without the zone that a power cut left empty, and keeps those of the owner' '
+  mkdir -p "${W}/wall/"{zones,policies}; mkdir -m 700 "${W}/state"; printf "path /etc/firewalld/zones/home.xml\nend\n" >"${W}/state/before"
+  eval "$(declare -f redgres_firewalld_finish_interrupted | sed "s#in /etc/firewalld/#in ${W}/wall/#; s#path \${file}#path /etc/firewalld/\${file\#${W}/wall/}#")"
+  /usr/bin/systemctl() { [[ "$1" == is-active ]] && { echo "${here:-active}"; return; }; echo "$*" >>"${W}/calls"; }
+  echo "<zone/>" | tee "${W}/wall/zones/docker.xml" >"${W}/wall/zones/public.xml"; : >"${W}/wall/zones/home.xml"
+  redgres_firewalld_finish_interrupted; [[ ! -e "${W}/calls" && "$(ls "${W}/wall/zones" | wc -l)" -eq 3 ]]
+  : >"${W}/wall/zones/docker.xml"; printf "\0\0" >"${W}/wall/policies/docker-forwarding.xml"; redgres_firewalld_finish_interrupted
+  [[ "$(ls "${W}/wall/zones" "${W}/wall/policies" | grep -c xml)" -eq 2 && "$(tail -n 1 "${W}/calls")" == "restart firewalld.service" ]]
+  rm "${W}/calls"; : >"${W}/wall/zones/docker.xml"; here=inactive redgres_firewalld_finish_interrupted; [[ ! -e "${W}/calls" ]]
+  body="$(declare -f redgres_finish_interrupted_packages)"; [[ "${body}" == *redgres_firewalld_finish_interrupted* ]]
+  body="$(declare -f redgres_live_redis)"; [[ "${body}" == *redgres_wait_docker*"sync -f /etc"*redgres_live_pull* ]]'
 t 'a password or a setting is on the disk before its file has its name' '
   for f in write_generated_secret write_pgadmin_secret write_redis_conf ensure_legacy_vault_secret write_default_env install_signing_key enable_cloudflared_repository; do
     body="$(declare -f "redgres_${f}")"; [[ -n "${body}" ]]
