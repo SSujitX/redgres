@@ -88,8 +88,15 @@ const find = (name: string, within = "body") =>
     (found) => found !== null,
   ) as Promise<Element>;
 
-/** The driver never lifts its finger from the glass of iOS 26, so nothing is pressed. There the page does it itself. */
-const pressAt = (element: Element) => (phone ? safari.run((element) => (element as unknown as HTMLElement).click(), element) : safari.click(element));
+/** On the simulator the driver puts its finger down and lifts it only for the next press. So the page does it itself there. */
+const pressAt = (element: Element) =>
+  phone
+    ? safari.run((element) => {
+        const at = element as unknown as HTMLElement;
+        at.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
+        at.click();
+      }, element)
+    : safari.click(element);
 
 const press = async (name: string, within?: string) => pressAt(await find(name, within));
 
@@ -306,19 +313,24 @@ try {
     await until("the button has the focus", focused, (found) => found === "Change password");
   });
 
-  await test("a value is copied", async () => {
+  await test(phone ? "a copy that Safari refuses is said, and shown" : "a value is copied", async () => {
     await open("/postgres");
     await row("shop");
     await sees("main h2", "shop");
     await look("database");
     await press("Copy Pooled URL");
+    if (phone) {
+      // Safari copies only after a real finger. Without one the page has to say so, and to show what there is to copy.
+      await sees("main", "The browser did not allow copying.");
+      await sees("main", url);
+      return look("not-copied");
+    }
     await until(
       "it says that it was copied",
       () => text(".is-copied"),
       (found) => found.includes("Copied"),
     );
-    const paste = phone ? ["xcrun", "simctl", "pbpaste", device] : ["pbpaste"];
-    await until("it is in the clipboard", async () => (await Bun.$`${paste}`.quiet().text()) === url, Boolean);
+    await until("it is in the clipboard", async () => (await Bun.$`pbpaste`.quiet().text()) === url, Boolean);
   });
 
   await test("a table scrolls inside its frame, and the page does not", async () => {

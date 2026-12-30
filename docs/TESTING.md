@@ -203,7 +203,7 @@ A new test gets the tag when it is about something that browsers do differently.
 
 #### Safari
 
-`safari.yml` opens the console in the real Safari, on a computer of GitHub with macOS and on the simulator of an iPhone. Nobody but Apple has that Safari, so it runs only there. It signs in with a code, opens every page, uses the menu, chooses a log in a list, changes a password that is refused, copies a URL and reads the clipboard, scrolls a table, opens the terminal, and goes through nine pages in the dark. On each it asks what the test of the accessibility asks: the rules of WCAG, nothing sideways, no text cut. The pictures of the screen are in the artifacts `safari-mac` and `safari-iphone`; look at them.
+`safari.yml` opens the console in the real Safari, on a computer of GitHub with macOS and on the simulator of an iPhone. Nobody but Apple has that Safari, so it runs only there. It signs in with a code, opens every page, uses the menu, chooses a log in a list, changes a password that is refused, copies a URL, scrolls a table, opens the terminal, and goes through nine pages in the dark. On each it asks what the test of the accessibility asks: the rules of WCAG, nothing sideways, no text cut. The pictures of the screen are in the artifacts `safari-mac` and `safari-iphone`; look at them.
 
 There is no framework behind it. `web/e2e/safari/driver.ts` sends the few calls of WebDriver to `safaridriver`, which comes with Safari, and `server.ts` serves the built page with the answers of the other tests. On a Mac of your own:
 
@@ -216,7 +216,8 @@ What to know when it fails:
 
 - "The job was not acquired by Runner": GitHub had no Mac free for a quarter of an hour. Start it again.
 - "Safari went away": the driver lost it, as it does now and then on these computers. The test starts it again, at most three times, and goes on.
-- The simulator gets no keys from the driver. So the words come into its fields as if somebody had pasted them.
+- The simulator gets no keys from the driver, and its finger goes down and does not come up again. So the words come into the fields as if somebody had pasted them, and the page presses its buttons itself.
+- Safari copies only after a real press. On the simulator the test sees what the page shows when a browser refuses. On the Mac it reads the clipboard.
 - Safari 27 on a Mac gives the inside of every list a style, and reports it as one that the policy of the page refuses. The page has none there, so `server.ts` leaves out this one report.
 - On the Macs of GitHub with a processor of Apple, a small gray spot stands in the corner of everything that scrolls, also on a page with nothing but a box. Safari draws it there. On those with a processor of Intel there is none.
 
