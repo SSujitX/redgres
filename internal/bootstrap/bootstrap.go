@@ -43,6 +43,7 @@ type Listener struct {
 
 	sqlitePath string
 	sources    []netip.Prefix
+	listen     func(network, address string) (net.Listener, error)
 }
 
 // New prepares a bootstrap listener. A non-positive ttl falls back to
@@ -61,8 +62,9 @@ func New(handler http.Handler, addr string, ttl time.Duration) *Listener {
 			IdleTimeout:       60 * time.Second,
 			MaxHeaderBytes:    16 << 10,
 		},
-		addr: addr,
-		ttl:  ttl,
+		addr:   addr,
+		ttl:    ttl,
+		listen: net.Listen,
 	}
 }
 
@@ -75,7 +77,7 @@ func (l *Listener) Start() error {
 	if l.closed {
 		return errors.New("bootstrap listener already closed")
 	}
-	ln, err := net.Listen("tcp", l.addr)
+	ln, err := l.listen("tcp", l.addr)
 	if err != nil {
 		return err
 	}
@@ -106,6 +108,14 @@ func (l *Listener) Restrict(sources []netip.Prefix) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sources = sources
+}
+
+// ListenWith takes the port from listen in the place of net.Listen, because root may hold it
+// (ADR-038). Call it before Start.
+func (l *Listener) ListenWith(listen func(network, address string) (net.Listener, error)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.listen = listen
 }
 
 // NoLimit takes the timer away from a listener that Restrict limits to chosen
