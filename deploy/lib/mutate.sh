@@ -1438,6 +1438,39 @@ redgres_wait_docker() {
   done
 }
 
+# Whether nothing of anybody else is in this Docker, and its folders came with it. Fails also
+# when it does not answer.
+redgres_docker_only_ours() {
+  local names volumes networks images before
+  before="$(redgres_state_dir)/before"
+  [[ "$(redgres_manifest_get docker_engine || true)" == installed && -f "${before}" ]] &&
+    ! /usr/bin/grep -qxE 'path /var/lib/(docker|containerd)' "${before}" &&
+    names="$(redgres_docker ps -a --format '{{.Names}}')" && volumes="$(redgres_docker volume ls -q)" &&
+    networks="$(redgres_docker network ls --format '{{.Name}}')" && images="$(redgres_docker image ls --format '{{.Repository}}')" || return 1
+  [[ -z "${volumes}" ]] && ! /usr/bin/grep -Evq '^(([0-9a-f]{12}_)?redgres-.*)?$' <<<"${names}" &&
+    ! /usr/bin/grep -Evq '^(bridge|host|none|redgres[_-].*)?$' <<<"${networks}" &&
+    ! /usr/bin/grep -Evq '^(redis|redis/redisinsight|dpage/pgadmin4)?$' <<<"${images}"
+}
+
+# Docker does not wait for the disk when it unpacks an image. After a power cut one can have
+# files with nothing in them. Its container does not start then, and a new download takes the
+# damaged layers as they are. So a run that goes on after a restart of the server begins with an
+# empty Docker. The data of Redis and of the two tools lies outside of it.
+redgres_load_images_again() {
+  local folder
+  [[ "$(redgres_journal_get images || true)" == doubtful ]] || return 0
+  if redgres_docker_only_ours; then
+    redgres_log 'the server has started again since the earlier run: the images are loaded once more'
+    redgres_run_quiet 'docker stop' /usr/bin/systemctl stop docker.socket docker.service containerd.service || redgres_die 'docker did not stop'
+    for folder in "${REDGRES_DOCKER_FOLDERS:-/var/lib}/"{docker,containerd}; do
+      [[ ! -d "${folder}" ]] || /usr/bin/find "${folder}" -xdev -mindepth 1 -delete || redgres_die "${folder} could not be emptied"
+    done
+    redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
+    redgres_wait_docker
+  fi
+  redgres_journal_set images ''
+}
+
 redgres_ensure_postgres_confdir() {
   redgres_run_as "$(redgres_folder_account "${1%/*}")" /usr/bin/mkdir -p "$1" </dev/null
 }
@@ -2173,6 +2206,7 @@ redgres_live_redis() {
   redgres_run_quiet 'docker enable' /usr/bin/systemctl enable docker || redgres_die 'docker enable failed'
   redgres_run_quiet 'docker start' /usr/bin/systemctl start docker || redgres_die 'docker did not start'
   redgres_wait_docker
+  redgres_load_images_again
   redgres_write_redis_compose "${image}"
   redgres_part 85
   redgres_live_pull "${image}" 100

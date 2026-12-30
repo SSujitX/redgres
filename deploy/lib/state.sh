@@ -110,16 +110,20 @@ redgres_journal_begin() {
 # In one write: a run that is stopped in the middle of it would leave a record with which
 # nothing goes on.
 redgres_journal_start() {
-  local key
+  local key boot
   local -a entries=()
+  boot="$(/usr/bin/cat "${REDGRES_BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}" 2>/dev/null)" || boot=''
   if [[ "${REDGRES_INSTALL_RESUME}" -ne 1 ]]; then
     entries=(state incomplete)
     for key in mode postgres_version redis_mode redis_version pgbouncer_mode; do
       entries+=("${key}" "${!key}")
     done
+  elif [[ "$(redgres_journal_get boot || true)" != "${boot}" ]]; then
+    # The server has started again since then, and maybe its power was gone.
+    entries=(images doubtful)
   fi
   # So that a run after this one asks nothing.
-  entries+=(terminal "${terminal_choice:-no}" system_update "${system_update:-no}" release "${REDGRES_RELEASE:-}"
+  entries+=(boot "${boot}" terminal "${terminal_choice:-no}" system_update "${system_update:-no}" release "${REDGRES_RELEASE:-}"
     bootstrap_from "${REDGRES_BOOTSTRAP_ALLOW_FROM:-${REDGRES_BOOTSTRAP_NOBODY:-}}")
   redgres_journal_set "${entries[@]}"
 }

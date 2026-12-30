@@ -2753,6 +2753,25 @@ t 'an installation goes on after a power cut' '
   /usr/bin/sync() { [[ ! -e "${W}/here" ]] || echo "$*" >"${W}/synced"; }; redgres_dnf_install demo; [[ "$(<"${W}/synced")" == "-f /usr" ]]
   # On a full disk the record from before stays.
   /usr/bin/sync() { return 1; }; fails redgres_journal_stage tools; said "could not be written"; grep -qx stage=postgres "${W}/state/journal"'
+t 'after a restart of the server the images are loaded again, unless Docker has things of others' '
+  export REDGRES_BOOT_ID_FILE="${W}/boot" REDGRES_DOCKER_FOLDERS="${W}"; mkdir -p -m 700 "${W}/state"; printf "empty /var/lib/docker 711\nend\n" >"${W}/state/before"
+  /usr/bin/systemctl() { echo "$*" >>"${W}/calls"; }; redgres_wait_docker() { :; }
+  redgres_docker() { case "$1" in ps) echo "${CONTAINERS}" ;; volume) echo "${VOLUMES}" ;; network) echo "${NETWORKS}" ;; image) echo "${IMAGES}" ;; esac; }
+  CONTAINERS="$(printf "redgres-redis\n0123456789ab_redgres-pgadmin")" VOLUMES="" NETWORKS="$(printf "bridge\nhost\nnone\nredgres_default")" IMAGES="$(printf "redis\nredis/redisinsight\ndpage/pgadmin4")"
+  runs() { : >"${W}/calls"; mkdir -p "${W}/docker/overlay2/a" "${W}/containerd/b"; redgres_journal_begin; redgres_journal_start; }
+  emptied() { [[ -z "$(ls -A "${W}/docker" "${W}/containerd" | grep -v :)" && "$(tail -n 1 "${W}/calls")" == "start docker" ]]; }
+  untouched() { [[ -d "${W}/docker/overlay2/a" && -d "${W}/containerd/b" && ! -s "${W}/calls" ]]; }
+  echo one >"${W}/boot"; runs; redgres_manifest_set docker_engine installed; redgres_load_images_again; untouched
+  runs; redgres_load_images_again; untouched
+  echo two >"${W}/boot"; runs; (redgres_load_images_again); emptied; runs; redgres_load_images_again; untouched
+  # A run that was stopped before it came to that does not forget it.
+  echo three >"${W}/boot"; runs; runs; (redgres_load_images_again); emptied
+  for other in CONTAINERS VOLUMES NETWORKS IMAGES; do
+    echo "with-${other}" >"${W}/boot"; runs; ( printf -v "${other}" "%s\nshop" "${!other}"; redgres_load_images_again ); untouched || { echo "${other}"; exit 1; }
+  done
+  echo four >"${W}/boot"; runs; echo "path /var/lib/containerd" >>"${W}/state/before"; redgres_load_images_again; untouched
+  echo five >"${W}/boot"; runs; echo end >"${W}/state/before"; redgres_manifest_set docker_engine preexisting; redgres_load_images_again; untouched
+  body="$(declare -f redgres_live_redis)"; [[ "${body%%redgres_load_images_again*}" == *redgres_wait_docker* && "${body#*redgres_load_images_again}" == *redgres_live_pull* ]]'
 t 'a power failure leaves the old unit or the new one, never half of it' "${releases}"'
   export REDGRES_UNIT_PATH="${W}/redgres.service"; echo "the old unit" >"${REDGRES_UNIT_PATH}"
   # What a power failure in the middle leaves: whoever writes stops half way.
