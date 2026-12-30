@@ -266,13 +266,16 @@ reloaded() { holds 'after the power cut the images were loaded again' grep -q 't
 
 # The same command once more goes on to the end, and the server is the one of a smooth installation.
 onward() {
+  local marks=''
   install_it "$1" || return 1
   picture later
   alike smooth later
   # Passwords, keys, certificates and the notes about the installation are new each time, and
   # Redis Insight fills its folder when it runs for a while. The rest comes and goes: a port that
-  # containerd chooses, and the look for updates.
-  differs smooth later '^files +/((etc/(redgres|pgbouncer|postgresql|ssl/(private|certs)|pki/tls/private)|var/lib/redgres(-[a-z]+)?)/[^ ]*|opt/redgres/\.last-settings) has other content|^files +/var/lib/(redgres/redisinsight/|redgres-install/install\.log\.1 )|^ports +tcp 127\.0\.0\.1:[3-6][0-9]{4} |^units +redgres-care\.service active ' >differs.log
+  # containerd chooses, and the look for updates. A dnf that was killed takes what it brought for
+  # chosen by hand; the notes of the installation have it, for the uninstaller.
+  [[ "${ID}" != almalinux ]] || marks='|^marks +[^ ]+ is new$'
+  differs smooth later '^files +/((etc/(redgres|pgbouncer|postgresql|ssl/(private|certs)|pki/tls/private)|var/lib/redgres(-[a-z]+)?)/[^ ]*|opt/redgres/\.last-settings) has other content|^files +/var/lib/(redgres/redisinsight/|redgres-install/install\.log\.1 )|^ports +tcp 127\.0\.0\.1:[3-6][0-9]{4} |^units +redgres-care\.service active '"${marks}" >differs.log
   is 'the server is the same as after a smooth installation' 0 "$(wc -l <differs.log)"
   head -n 60 differs.log | sed 's/^/       /'
   tools
@@ -482,6 +485,9 @@ older_redis() {
   [[ "${ID}" != almalinux ]] || image='8.8.2@sha256:c514823c0ec1a40764df434efc2dc4ab5ec669c71c1cb00e4f7b1a694cee9fc3'
   sed -i -E "s#^( *image: ).*#\\1redis:${image}#" "${file}"
   try "Redis ${image%%@*}, as 1.4 installed it" docker compose -f "${file}" up -d redis
+  # The console works only with the series that its settings name.
+  sed -i "s/^REDGRES_REDIS_EXPECTED_SERIES=.*/REDGRES_REDIS_EXPECTED_SERIES=${image%.*@*}/" /etc/redgres/redgres.env
+  systemctl restart redgres
   for _ in $(seq 30); do
     [[ "$(echo PING | as_redis | tail -n 1)" != PONG ]] || break
     sleep 1

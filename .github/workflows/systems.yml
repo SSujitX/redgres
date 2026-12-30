@@ -1,6 +1,6 @@
 # The rehearsal of docs/TESTING.md on real virtual machines: each of the seven systems with
 # its own kernel, its firewall on, SELinux enforcing on AlmaLinux, and a real restart.
-# By hand, before every release. The cycle "whole" takes about 25 minutes, and "life" about 35.
+# By hand, before every release. The cycles take about 25 minutes each.
 name: Install on virtual machines
 
 on:
