@@ -62,6 +62,44 @@ func revealInventory(t *testing.T, cat *postgresadmin.MemoryCatalog, fx python49
 	}), secrets.DeriveVaultKey(fx.SessionSecret))
 }
 
+func TestPostgresRevealAsksPostgreSQLFirst(t *testing.T) {
+	fx := loadPython49(t)
+	for name, tc := range map[string]struct {
+		change  func(*postgresadmin.MemoryCatalog)
+		status  int
+		has     string
+		audited int
+	}{
+		"works":             {func(*postgresadmin.MemoryCatalog) {}, http.StatusOK, `"one_time":false}`, 1},
+		"changed by hand":   {func(m *postgresadmin.MemoryCatalog) { m.Password = "another" }, http.StatusConflict, "no longer the one that PostgreSQL has", 0},
+		"cannot be checked": {func(m *postgresadmin.MemoryCatalog) { m.TryPasswordErr = postgresadmin.ErrUnavailable }, http.StatusOK, `"unchecked":true`, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cat := revealMemory(t, fx)
+			tc.change(cat)
+			srv := testServerWithPostgres(t, revealInventory(t, cat, fx))
+			seedOwner(t, srv)
+			h := srv.Handler()
+			cookie, csrf := login(t, h)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, authed(http.MethodPost, postgresRevealPath, cookie, csrf, `{}`))
+			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.has) {
+				t.Fatalf("status = %d, body without %q", rec.Code, tc.has)
+			}
+			if shown := strings.Contains(rec.Body.String(), fx.ASCII.Plaintext); shown != (tc.status == http.StatusOK) {
+				t.Fatalf("password shown = %v", shown)
+			}
+			var audited int
+			if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.credential.reveal'`).Scan(&audited); err != nil {
+				t.Fatal(err)
+			}
+			if audited != tc.audited {
+				t.Fatalf("audit events = %d", audited)
+			}
+		})
+	}
+}
+
 func TestPostgresRevealRequiresSession(t *testing.T) {
 	fx := loadPython49(t)
 	srv := testServerWithPostgres(t, revealInventory(t, revealMemory(t, fx), fx))
@@ -290,6 +328,9 @@ func TestPostgresRevealAuditFailClosed(t *testing.T) {
 	h.ServeHTTP(rec, authed(http.MethodPost, postgresRevealPath, cookie, csrf, `{}`))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), storageUnavailable) {
+		t.Fatalf("body = %s", rec.Body.String())
 	}
 	if strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), fx.ASCII.Plaintext) || strings.Contains(rec.Body.String(), `"password"`) {
 		t.Fatalf("audit failure returned credential: %s", rec.Body.String())

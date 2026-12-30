@@ -10,7 +10,7 @@ import { clock } from "../server/words";
 import { ActivityReader } from "./ActivityReader";
 import { arrange, type ActivityRow } from "./activityRows";
 import ActivitySessions, { QueryText, type StopWay } from "./ActivitySessions";
-import { almostFull, byHand, lengths, situation, slowArticle, slowPlace } from "./activityText";
+import { almostFull, byHand, fewLocksLeft, lengths, situation, slowArticle, slowPlace } from "./activityText";
 import { Connections, LargestTables, SlowQueries } from "./ActivityUse";
 
 type ActivityPageProps = {
@@ -25,7 +25,7 @@ const notStopped = "The server did not take the request, so nothing was stopped.
 /** What PostgreSQL does right now, who keeps others waiting, and what takes the most time and room (ADR-035). */
 export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSelectDatabase }: ActivityPageProps) {
   const [reader] = useState(() => new ActivityReader());
-  const { now, problem, full, live } = useSyncExternalStore(reader.subscribe, reader.snapshot);
+  const { now, problem, lack, live } = useSyncExternalStore(reader.subscribe, reader.snapshot);
   const [rows, setRows] = useState<ActivityRow[]>([]);
   const headingRef = useRef<HTMLHeadingElement | null>(null);
   const listRef = useRef<HTMLUListElement | null>(null);
@@ -77,8 +77,8 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
   }
 
   const lost = live === "retrying";
-  const whatToDo = (
-    <button type="button" className="link-button" onClick={() => onSelectArticle(slowArticle, slowPlace("connections"))}>
+  const whatToDo = (about: "connections" | "locks") => (
+    <button type="button" className="link-button" onClick={() => onSelectArticle(slowArticle, slowPlace(about))}>
       What to do
     </button>
   );
@@ -101,12 +101,17 @@ export default function ActivityPage({ csrf, onNavigate, onSelectArticle, onSele
       </header>
       {problem ? (
         <p className="form-warning" role="alert">
-          {problem} {full ? whatToDo : null}
+          {problem} {lack ? whatToDo(lack) : null}
         </p>
       ) : null}
       {now && !lost && almostFull(now) ? (
         <p className="form-warning" role="status">
-          Almost all connections are in use. When none is left, websites get an error instead of an answer. {whatToDo}
+          Almost all connections are in use. When none is left, websites get an error instead of an answer. {whatToDo("connections")}
+        </p>
+      ) : null}
+      {now && !lost && fewLocksLeft(now) ? (
+        <p className="form-warning" role="status">
+          The room for locks is {now.locks.percent}% used. All databases share it. When it is used up, every website gets errors. {whatToDo("locks")}
         </p>
       ) : null}
       {now && !now.sees_all ? (

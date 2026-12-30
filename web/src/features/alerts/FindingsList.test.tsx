@@ -37,6 +37,11 @@ it.each<[string, Finding, string]>([
     "The databases do not encrypt connections. Programs that ask for encryption cannot connect. For 9 hours.",
   ],
   [
+    "the locks say whose they are",
+    { id: "locks", level: "serious", since: ago(1), params: { percent: 96, database: "shop", user: "app_shop" } },
+    "The room for locks in PostgreSQL is 96% used. All databases share it. When it is used up, every website gets errors. The user app_shop holds the most, in shop. For 1 hour.",
+  ],
+  [
     "refused sign-ins are over when they stop",
     { id: "sign_ins_refused", level: "look", since: ago(21), params: { count: 16, at: ago(20) } },
     "16 sign-ins to the console were refused within one hour. 20 hours ago.",

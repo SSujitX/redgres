@@ -267,9 +267,9 @@ func probeDuplicate(ctx context.Context, probe Probe, op Operation) (ProbeOutcom
 	return outcome, err == nil && !outcome.Indeterminate
 }
 
-// applyOutcome finishes an interrupted operation. The vault row is written last
-// and only after PhaseVaulting is stored, so that phase plus all three objects
-// proves the duplicate completed. Every other combination is rolled back.
+// applyOutcome finishes an interrupted operation. PhaseVaulting is stored last, after
+// every check, so that phase plus all three objects proves the duplicate completed.
+// Before 1.6.3 the vault row came after it. Every other combination is rolled back.
 func (s store) applyOutcome(ctx context.Context, op Operation, outcome ProbeOutcome, compensator Compensator, now time.Time) error {
 	if !outcome.CloneExists && !outcome.RoleExists {
 		return s.transition(ctx, op.ID, Transition{

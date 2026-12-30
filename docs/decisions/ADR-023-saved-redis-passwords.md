@@ -39,3 +39,13 @@ The owner, who would see the password, reads and changes every key in the consol
 - **SQLite.** It would work without PostgreSQL. But the control state never holds a credential of a project (ADR-005), and a second store of passwords would need its own rules for key, backup and restore.
 - **The same table with a column for the kind.** The primary key of `project_credentials` is the name of the role, so it would have to change, in a table whose format ADR-004 keeps for the older console.
 - **Signing in to Redis with the saved password to see whether it works.** Redis refuses that for a user who is turned off, although the password is right, and writes the refused attempt into its `ACL LOG`.
+
+## Addition of 2026-12-30: a change that is cut off
+
+Points 2 and 5 stay as they are, and are tested now by killing the console at every message of a rotation and at random moments. Two servers cannot change in one transaction, as the password of a role and its saved copy do since the same day ([ADR-004](ADR-004-fernet-vault-compatibility.md)). So a console that dies after Redis took the new password and before the vault had it leaves a user whose password nobody knows. Reveal never shows the old one: it answers that Redgres has no password for this user that works, and **Rotate** makes a new one. The application has to get a new URL after a rotation in any case.
+
+An answer of Redis can get lost as well, after Redis took the new password. Redgres then looks for the hash of the new password in `ACL LIST` and goes on when it is there. When it is not, or Redis does not answer that either, the page says that the password may have been changed.
+
+**Not chosen: a pending record** with the new password, written first. It would save this one extra rotation, and needs a place that earlier versions do not know, a rule for who clears it, and PostgreSQL for a change in Redis, which point 2 does without.
+
+**Not chosen: the vault first.** Then a Redis that refuses or does not answer leaves the vault with a password that never worked, and the one that still works is gone.

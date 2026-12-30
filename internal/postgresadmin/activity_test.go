@@ -164,6 +164,17 @@ func TestActivityAnswer(t *testing.T) {
 	}
 }
 
+// The locks of a whole connection outlive its transaction, so its id has none, and the
+// owner can end it whatever it runs in the meantime.
+func TestActivityShowsWhoFillsTheRoomForLocks(t *testing.T) {
+	catalog := withSessions(shopSession(func(f *SessionFacts) { f.Locks = 9000 }))
+	catalog.Activity.Locks = LocksInUse{Percent: 88}
+	got, err := activityService(catalog).Activity(context.Background())
+	if err != nil || got.Locks.Percent != 88 || len(got.Sessions) != 1 || got.Sessions[0].Locks != 9000 || got.Sessions[0].ID != "4211-1700000000000001-0-1700000100000002" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
 func TestActivityIsBounded(t *testing.T) {
 	sessions := make([]SessionFacts, activitySessions+1)
 	for i := range sessions {
@@ -250,6 +261,7 @@ func TestStopOnlyWhatTheOwnerSaw(t *testing.T) {
 		"a lock of the whole connection":   {alone, func(f *SessionFacts) { f.QueryStart++; f.TransactionStart++; f.Blocks = true }, SessionGone{}, nil},
 		"that lock, and nobody waits":      {alone, func(f *SessionFacts) { f.QueryStart++; f.TransactionStart++ }, SessionGone{}, SessionMoved{}},
 		"that lock, and nothing has moved": {alone, alone, NothingRuns{}, nil},
+		"many locks, and it goes on":       {alone, func(f *SessionFacts) { f.QueryStart++; f.TransactionStart++; f.Locks = 9000 }, SessionGone{}, nil},
 	} {
 		id := idOf(shopSession(c.seen))
 		for what, want := range map[string]error{"cancel": c.cancel, "end": c.end} {
@@ -320,7 +332,15 @@ func TestActivityErrors(t *testing.T) {
 			t.Fatalf("%s: %v", routine, err)
 		}
 	}
-	for _, err := range []error{&pgconn.PgError{Code: "57014", Message: "canary"}, errors.New("canary"), context.DeadlineExceeded} {
+	locks := fmt.Errorf("x: %w", &pgconn.PgError{Code: "53200", Message: "canary", Routine: "LockAcquireExtended"})
+	if err := mapActivityError(locks); err != (NoRoomForLocks{}) || !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("no room for locks: %v", err)
+	}
+	if err := unavailable(locks); err != (Unavailable{Reason: ReasonLocksFull, Message: locksFullMessage}) {
+		t.Fatalf("no room for locks: %v", err)
+	}
+	memory := &pgconn.PgError{Code: "53200", Message: "canary", Routine: "AllocSetAllocLarge"}
+	for _, err := range []error{memory, &pgconn.PgError{Code: "57014", Message: "canary"}, errors.New("canary"), context.DeadlineExceeded} {
 		if got := mapActivityError(err); got != ErrUnavailable {
 			t.Fatalf("%v = %v", err, got)
 		}
@@ -353,7 +373,7 @@ func TestWatchPoolIsOneBoundedConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	params := cfg.ConnConfig.RuntimeParams
-	if cfg.MaxConns != 1 || cfg.MinConns != 1 || cfg.MaxConnLifetime < 24*time.Hour || params["statement_timeout"] != "2500" || params["lock_timeout"] != "1000" || params["search_path"] != "pg_catalog" {
+	if cfg.MaxConns != 1 || cfg.MinConns != 1 || cfg.MaxConnLifetime < 24*time.Hour || params["statement_timeout"] != "2500" || params["lock_timeout"] != "1000" || params["search_path"] != "pg_catalog" || params["plan_cache_mode"] != "force_generic_plan" {
 		t.Fatalf("%d %d %s %v", cfg.MaxConns, cfg.MinConns, cfg.MaxConnLifetime, params)
 	}
 	if _, err := watchPoolConfig(config.Config{PostgresPort: "x"}, ""); err == nil || strings.Contains(err.Error(), "canary") {

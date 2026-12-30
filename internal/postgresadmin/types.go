@@ -72,6 +72,9 @@ type Catalog interface {
 	SavedRoleNames(ctx context.Context, roles []string) (map[string]struct{}, error)
 	SystemIdentifier(ctx context.Context) (string, error)
 	EncryptedPassword(ctx context.Context, role string) (string, error)
+	// TryPassword is nil when PostgreSQL takes the password, and errPasswordRefused
+	// when it does not.
+	TryPassword(ctx context.Context, login ProjectLogin) error
 	DatabaseExists(ctx context.Context, name string) (bool, error)
 	RoleExists(ctx context.Context, name string) (bool, error)
 	// DatabaseOwner returns the owner name, or false when the database is missing.
@@ -84,13 +87,13 @@ type Catalog interface {
 	// RoleUnused reports an ordinary login role without databases, sessions, or
 	// memberships other than the one of admin.
 	RoleUnused(ctx context.Context, name, admin string) (bool, error)
-	CreateRole(ctx context.Context, owner, password, marker string) error
+	// CreateRole also saves the encrypted password, in the same transaction.
+	CreateRole(ctx context.Context, owner, password, encrypted, marker string) error
 	GrantSetRole(ctx context.Context, owner, admin string) error
 	CreateDatabase(ctx context.Context, database, owner string) error
 	LockConnect(ctx context.Context, database, owner string) error
-	InsertCredential(ctx context.Context, role, encrypted string) error
-	AlterRolePassword(ctx context.Context, owner, password string) error
-	UpsertCredential(ctx context.Context, role, encrypted string) error
+	// ChangeRolePassword also saves the encrypted password, in the same transaction.
+	ChangeRolePassword(ctx context.Context, owner, password, encrypted string) error
 	DeleteCredential(ctx context.Context, role string) error
 	TerminateAndDropDatabase(ctx context.Context, database string) error
 	DropDatabase(ctx context.Context, database string) error
@@ -201,6 +204,8 @@ type RevealedConnection struct {
 	Database string
 	Owner    string
 	Password string
+	// Unchecked is true when PostgreSQL could not be asked whether the password works.
+	Unchecked bool
 }
 
 type DatabaseDetails struct {

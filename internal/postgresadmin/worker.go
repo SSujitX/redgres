@@ -27,7 +27,7 @@ func (c duplicateCompensator) CompensateDuplicate(ctx context.Context, op operat
 	}
 	cctx, cancel := detached(ctx, createCompensateTimeout)
 	defer cancel()
-	return c.svc.removeCreated(cctx, database, owner, duplicateMarker(op.ID), true)
+	return c.svc.removeCreated(cctx, database, owner, duplicateMarker(op.ID))
 }
 
 // RunQueuedDuplicates claims queued postgres.database.duplicate rows and runs TEMPLATE clone

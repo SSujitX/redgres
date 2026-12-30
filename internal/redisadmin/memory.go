@@ -24,6 +24,8 @@ type MemoryClient struct {
 	ACLLines        []string
 	ACLSetUserErr   error
 	ACLSetUserCalls []ACLSetUserCall
+	// ACLSetUserLost does the change and then loses the answer.
+	ACLSetUserLost  bool
 	ACLDelUserErr   error
 	ACLDelUserN     *int64
 	ACLDelUserCalls []string
@@ -132,7 +134,14 @@ func (m *MemoryClient) ACLList(context.Context) ([]string, error) {
 	return lines, nil
 }
 
-func (m *MemoryClient) ACLSetUser(_ context.Context, username string, rules ...string) error {
+func (m *MemoryClient) ACLSetUser(ctx context.Context, username string, rules ...string) error {
+	if m.ACLSetUserLost {
+		m.ACLSetUserLost = false
+		if err := m.ACLSetUser(ctx, username, rules...); err != nil {
+			return err
+		}
+		return ErrOutcomeUnknown
+	}
 	if m.ACLSetUserErr != nil {
 		return m.ACLSetUserErr
 	}

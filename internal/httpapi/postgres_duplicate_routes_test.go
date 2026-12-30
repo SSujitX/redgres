@@ -444,12 +444,12 @@ func TestPostgresRotate409CopyUnchanged(t *testing.T) {
 	}
 }
 
-func TestPostgresDuplicateVaultInsertFailureDoesNotRunOnPOST(t *testing.T) {
+func TestPostgresDuplicateFailureDoesNotRunOnPOST(t *testing.T) {
 	fx := loadPython49(t)
 	canary := "postgresql://canary-token:secret@10.0.0.1/db"
 	cat := &postgresadmin.MemoryCatalog{
-		Rows:                []postgresadmin.CatalogRow{duplicateRow()},
-		InsertCredentialErr: errors.New(canary),
+		Rows:          []postgresadmin.CatalogRow{duplicateRow()},
+		CreateRoleErr: errors.New(canary),
 	}
 	srv := duplicateServer(t, cat, secrets.DeriveVaultKey(fx.SessionSecret))
 	seedOwner(t, srv)
@@ -463,7 +463,7 @@ func TestPostgresDuplicateVaultInsertFailureDoesNotRunOnPOST(t *testing.T) {
 	if strings.Contains(rec.Body.String(), "canary-token") || strings.Contains(rec.Body.String(), `"credential"`) {
 		t.Fatalf("leaked canary: %s", rec.Body.String())
 	}
-	if cat.CreateDatabaseTemplateCalls != 0 || cat.InsertCalls != 0 || cat.DropDatabaseCalls != 0 {
+	if cat.CreateDatabaseTemplateCalls != 0 || len(cat.InsertedVault) != 0 || cat.DropDatabaseCalls != 0 {
 		t.Fatal("POST must not DDL before worker")
 	}
 }
@@ -566,7 +566,7 @@ func TestPostgresDuplicateAuditFailClosedDoesNotRunOnPOST(t *testing.T) {
 	if strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), `"password"`) {
 		t.Fatalf("enqueue returned credential: %s", rec.Body.String())
 	}
-	if cat.InsertCalls != 0 || cat.CreateDatabaseTemplateCalls != 0 {
+	if len(cat.InsertedVault) != 0 || cat.CreateDatabaseTemplateCalls != 0 {
 		t.Fatal("POST must not vault or TEMPLATE")
 	}
 	if cat.DropDatabaseCalls != 0 || cat.DropRoleCalls != 0 {
@@ -625,8 +625,8 @@ func TestPostgresDuplicateWorkerSucceedsWithoutPOSTCredential(t *testing.T) {
 	if err := postgresadmin.RunQueuedDuplicates(context.Background(), srv.operations, svc); err != nil {
 		t.Fatal(err)
 	}
-	if cat.CreateDatabaseTemplateCalls != 1 || cat.InsertCalls != 1 {
-		t.Fatalf("worker template/insert = %d/%d", cat.CreateDatabaseTemplateCalls, cat.InsertCalls)
+	if cat.CreateDatabaseTemplateCalls != 1 || len(cat.InsertedVault) != 1 {
+		t.Fatalf("worker template/insert = %d/%d", cat.CreateDatabaseTemplateCalls, len(cat.InsertedVault))
 	}
 	got := httptest.NewRecorder()
 	h.ServeHTTP(got, authed(http.MethodGet, "/api/v1/operations/"+accepted.Operation.ID, cookie, "", ""))

@@ -33,8 +33,8 @@ func TestRunQueuedDuplicatesSucceeds(t *testing.T) {
 	if got.Result == nil || got.Result.Database != "project_a_copy" || got.Result.Owner != "app_project_a_copy" || got.Result.Source != "project_a" {
 		t.Fatalf("result = %#v", got.Result)
 	}
-	if cat.CreateDatabaseTemplateCalls != 1 || cat.InsertCalls != 1 {
-		t.Fatalf("template/insert = %d/%d", cat.CreateDatabaseTemplateCalls, cat.InsertCalls)
+	if cat.CreateDatabaseTemplateCalls != 1 || len(cat.InsertedVault) != 1 {
+		t.Fatalf("template/insert = %d/%d", cat.CreateDatabaseTemplateCalls, len(cat.InsertedVault))
 	}
 }
 

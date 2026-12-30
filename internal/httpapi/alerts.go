@@ -112,6 +112,7 @@ func (s *Server) newAlerts() *alerts {
 		PgAdmin:      forWatch(toolTime, s.pgAdminPing),
 		RedisInsight: forWatch(toolTime, s.redisInsightPing),
 		Connections:  s.watchConnections,
+		Locks:        s.watchLocks,
 		RedisState:   s.watchRedis,
 		Disks:        s.watchDisks,
 		Memory:       s.watchMemory,
@@ -264,6 +265,14 @@ func (s *Server) watchConnections(ctx context.Context) (used, most int, err erro
 	// The console counts among the used ones, also with a reserved one.
 	most = status.MaxConnections - status.Kept
 	return min(status.Connections, most), most, err
+}
+
+func (s *Server) watchLocks(ctx context.Context) (watch.LockState, error) {
+	if s.postgres == nil {
+		return watch.LockState{}, watch.ErrNotSetUp
+	}
+	use, err := s.postgres.LockUse(ctx)
+	return watch.LockState{Percent: use.Percent, Database: use.Database, User: use.User}, err
 }
 
 func (s *Server) watchRedis(ctx context.Context) (watch.RedisState, error) {
