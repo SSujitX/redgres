@@ -8,7 +8,7 @@ export type SessionOwner = (typeof owners)[number];
 const states = ["running", "open", "idle", "unknown"] as const;
 const waits = ["lock", "disk", "client", "timer", "internal"] as const;
 
-/** A connection that runs a query for longer than a second, forgot its transaction, or keeps another one waiting. */
+/** A connection that runs a query for longer than a second, forgot its transaction, keeps another one waiting, or fills the room for locks. */
 export type ActivitySession = {
   /** Names this connection, its transaction and its query, in this order. A process ID alone is given to another one later. */
   id: string;
@@ -27,6 +27,8 @@ export type ActivitySession = {
   /** The processes that hold it back. 0 is a prepared transaction, which has none. */
   blocked_by: number[];
   blocks: boolean;
+  /** How many locks it holds while the room for them gets short. 0 while there is enough, and when these are few. */
+  locks: number;
   /** The start of the query that runs, or of the last one. The server leaves out the texts in it. */
   query: string;
   cut: boolean;
@@ -47,6 +49,8 @@ export type Activity = {
   /** False when PostgreSQL shows Redgres only the connections of the projects. */
   sees_all: boolean;
   connections: { used: number; max: number; kept: number; databases: ConnectionsOfDatabase[] };
+  /** How much is taken of the room for the locks of all databases together. */
+  locks: { percent: number };
   sessions: ActivitySession[];
   more: boolean;
 };
@@ -91,8 +95,12 @@ export type LargeTables = {
   more: boolean;
 };
 
-/** An answer, or why there is none. `full`: PostgreSQL has no connection left. */
-export type Read<Value> = { value: Value; problem: ""; full: false } | { value: null; problem: string; full: boolean };
+/** What PostgreSQL has none left of, so that it gives no answer. */
+export type Lack = "" | "connections" | "locks";
+const lacks: Record<string, Lack> = { too_many_connections: "connections", locks_full: "locks" };
+
+/** An answer, or why there is none. */
+export type Read<Value> = { value: Value; problem: ""; lack: "" } | { value: null; problem: string; lack: Lack };
 
 type Raw = Record<string, unknown>;
 
@@ -124,6 +132,7 @@ function parseSession(raw: unknown): ActivitySession | null {
     waits: oneOf(from.waits, waits, ""),
     blocked_by: list(from.blocked_by).filter((pid): pid is number => typeof pid === "number"),
     blocks: from.blocks === true,
+    locks: number(from.locks),
     query: text(from.query),
     cut: from.cut === true,
     may_end: from.may_end === true,
@@ -154,6 +163,7 @@ function parseActivity(raw: unknown): Activity | null {
           project: one.project === true,
         })),
     },
+    locks: { percent: number(record(from.locks).percent) },
     sessions: list(from.sessions).flatMap((one) => parseSession(one) ?? []),
     more: from.more === true,
   };
@@ -215,10 +225,10 @@ async function read<Value>(path: string, parse: (raw: unknown) => Value | null, 
   const result = await apiRequest<ApiErrorBody>(path, { signal }).catch(() => null);
   const value = result?.status === 200 ? parse(result.body) : null;
   if (value) {
-    return { value, problem: "", full: false };
+    return { value, problem: "", lack: "" };
   }
-  const full = result?.body?.error?.fields?.reason === "too_many_connections";
-  return { value: null, problem: loadMessage(result?.status === 200 ? null : result, missing), full };
+  const lack = lacks[result?.body?.error?.fields?.reason ?? ""] ?? "";
+  return { value: null, problem: loadMessage(result?.status === 200 ? null : result, missing), lack };
 }
 
 /** A page that stays open asks with `live`. Such a question does not keep the session alive. */

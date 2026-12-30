@@ -33,7 +33,7 @@ WHERE (name = 'max_connections' AND setting = '100' AND NOT pending_restart AND 
 SQL
 }
 
-# A tenth of the disk of the data, at least 1 GB, for the temporary files of one query. ARG: MAJOR
+# A tenth of the disk of the data, at least 1 GB, for the temporary files of one process. ARG: MAJOR
 redgres_temp_file_limit() {
   local size
   size="$(/usr/bin/df -Pm -- "$(redgres_postgres_datadir "$1")" 2>/dev/null | /usr/bin/awk 'NR == 2 { print int($2 / 10240) }')" || size=''
@@ -53,7 +53,7 @@ redgres_postgres_limits_conf() {
   [[ " $2 " != *' idle_in_transaction_session_timeout '* ]] ||
     printf '# A transaction that was opened and forgotten holds its connection and its locks.\nidle_in_transaction_session_timeout = 10min\n'
   [[ " $2 " != *' temp_file_limit '* ]] ||
-    printf '# The temporary files of one query, so that it cannot fill the disk of all the others.\ntemp_file_limit = %dGB\n' "$(redgres_temp_file_limit "$1")"
+    printf '# The temporary files of one process. Each connection is one, and a large query has some more.\ntemp_file_limit = %dGB\n' "$(redgres_temp_file_limit "$1")"
 }
 
 # Writes conf.d/redgres-limits.conf, once, and leaves the reload to the caller. Fails when

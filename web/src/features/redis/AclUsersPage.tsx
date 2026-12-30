@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { loadMessage, noAnswer, sessionExpired } from "../../api/client";
+import { loadMessage, noAnswer, rotationUnanswered, sessionExpired } from "../../api/client";
 import { urlReach } from "../../api/postgresAccess";
 import {
   createRedisUser,
@@ -831,7 +831,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
       if (result.status === 200) {
         const shown = parseCredential(result.body.credential);
         if (!shown) {
-          setRotateError(errorMessage(result.body, noAnswer));
+          setRotateError(errorMessage(result.body, rotationUnanswered));
           return;
         }
         setRotateOpen(false);
@@ -844,12 +844,12 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
         void loadConnection(username);
         return;
       }
-      setRotateError(errorMessage(result.body, noAnswer));
+      setRotateError(errorMessage(result.body, rotationUnanswered));
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
       }
-      setRotateError(noAnswer);
+      setRotateError(rotationUnanswered);
     } finally {
       if (!controller.signal.aborted) {
         setRotating(false);

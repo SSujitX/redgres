@@ -170,7 +170,6 @@ function isPostgresDatabaseDrop(url: string, name?: string, init?: RequestInit):
 
 const rotatedDirectUrl = "postgresql://project_a_role:canary-pg-rotate-password-32chars!!@db.example.com:5432/project_a?sslmode=require";
 const rotatedPooledUrl = "postgresql://project_a_role:canary-pg-rotate-password-32chars!!@db.example.com:6432/project_a?sslmode=require";
-const vaultOutOfSyncCopy = "The PostgreSQL password was changed but the vault could not be saved. Rotate again.";
 
 function postgresRotateEligibleDatabase(extra: Record<string, unknown> = {}) {
   return {
@@ -3267,29 +3266,6 @@ describe("App session and login", () => {
     expect(screen.queryByRole("dialog", { name: "Rotate password?" })).not.toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("should-not-render-rotate-503");
-  });
-
-  it("shows vault-out-of-sync copy on rotate 503 when the vault could not be saved", async () => {
-    stubFetch(
-      postgresRotateInspectorFetch("pg-rotate-vault".padEnd(64, "0"), {
-        rotate: () =>
-          jsonResponse(503, {
-            error: { code: "dependency_unavailable", message: vaultOutOfSyncCopy },
-            credential: { password: "should-not-render-rotate-vault" },
-          }),
-      }),
-    );
-    render(<App />);
-    await goToDatabases();
-    fireEvent.click(await screen.findByRole("button", { name: /project_a/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Rotate" }));
-    const dialog = await screen.findByRole("dialog", { name: "Rotate password?" });
-    fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "project_a" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(vaultOutOfSyncCopy);
-    expect(screen.getByRole("dialog", { name: "Rotate password?" })).toBeInTheDocument();
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(document.body.textContent).not.toContain("should-not-render-rotate-vault");
   });
 
   it("disables Rotate while rotate is in flight", async () => {

@@ -62,13 +62,15 @@ export function AlertsArticle() {
       <Terms>
         <Term name="Services">
           PostgreSQL, PgBouncer, Redis, pgAdmin or Redis Insight does not answer three times in a row. Or one of the
-          first three runs and refuses: all its connections are in use, or it is still starting.
+          first three runs and refuses: all its connections are in use, for example, or it is still starting.
         </Term>
         <Term name="Disk">
           Less than 10% or less than 2 GB is free where the databases, the backups or the system lie.
         </Term>
         <Term name="Memory">More than 90% has been in use for ten minutes.</Term>
-        <Term name="PostgreSQL">More than 90% of the connections for websites are in use.</Term>
+        <Term name="PostgreSQL">
+          90% of the connections for websites are in use, or 75% of the room that all databases share for their locks.
+        </Term>
         <Term name="Redis">
           It is more than 90% full and refuses to store more when it is full, or it cannot save its data to the disk.
         </Term>

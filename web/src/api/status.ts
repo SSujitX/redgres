@@ -25,6 +25,9 @@ export type Finding = {
     /** Of this server, whose program has the port of a service. */
     account?: string;
     address?: string;
+    /** Whose locks these are. A message to another place does not name them. */
+    database?: string;
+    user?: string;
     /** So far back nobody signed in from the address. */
     days?: number;
     at?: string;
@@ -56,6 +59,7 @@ const componentStates = {
 const unavailableReasons = new Set([
   "unreachable",
   "too_many_connections",
+  "locks_full",
   "starting",
   "auth_failed",
   "permission_denied",

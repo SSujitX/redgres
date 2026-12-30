@@ -17,12 +17,13 @@ Redgres does most of them itself, every minute, and writes to the owner ([next s
 
 | Check (`id`) | When it counts | Level |
 |---|---|---|
-| `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down` | No answer three times in a row, a minute apart. With a `reason` the service runs and refuses: all connections are in use, it is starting or stopping, it does not let the console in, it has another version than Redgres expects, or a script keeps Redis busy. A Redis that cannot save its data does answer: that is `redis_save` | serious |
+| `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down` | No answer three times in a row, a minute apart. With a `reason` the service runs and refuses: all connections are in use, PostgreSQL has no room for locks, it is starting or stopping, it does not let the console in, it has another version than Redgres expects, or a script keeps Redis busy. A Redis that cannot save its data does answer: that is `redis_save` | serious |
 | `pgadmin_down`, `redis_insight_down` | The same, asked on the loopback address | look |
 | `disk_databases`, `disk_backups`, `disk_system` | Less than 10% or less than 2 GB free; less than 5% is worse | look, serious |
 | `redis_save` | The last snapshot or the last write of the append-only file failed | serious |
 | `redis_full` | More than 90% of `maxmemory` with the policy `noeviction` | look |
 | `connections` | 90% or more of the connections that websites can have (`max_connections` without the reserved ones); from 97% it is worse | look, serious |
+| `locks` | 75% or more of the room that PostgreSQL has for the locks of all databases together; from 90% it is worse. The console names the database and the user that hold the most, the message does not. A console that has no connection when the room is gone gets none, and says `postgres_down` with the reason `locks_full` | look, serious |
 | `memory` | More than 90% used in every sample of ten minutes | look |
 | `console_open` | The console answers over its domain and no other sign-in is in front of it, looked at once a day, and every hour while something is wrong | serious |
 | `backup` | There is none, a chosen moment is 12 hours or more ago, the last one failed, or it has no good copy of a database, Redis or the records of Redgres. Not when automatic backups are off | look |
@@ -236,8 +237,9 @@ A server for 10 to 20 websites has to share its connections, and one of them mus
 | Connections of one database behind it | 5, one more with a second user | 8, one more with a second user | the same |
 | Connections of PostgreSQL, and of these for the console | 100 and 10 | 200 and 10 | `conf.d/redgres-limits.conf` |
 | A transaction that does nothing | ends after 10 minutes | the same | the same |
-| Temporary files of one query | a tenth of the disk, at least 1 GB | the same | the same |
+| Temporary files of one process of PostgreSQL | a tenth of the disk, at least 1 GB | the same | the same |
 
+- **What has no limit.** Each connection is a process, and so is each helper of a large query. A website with many large queries at once can still fill the disk with temporary files. What it stores, also in its own temporary tables, counts for none of these limits, and nor do its locks ([below](#no-room-for-locks)). The checks `disk_databases` and `locks` tell you when there is little room left.
 - The folder is `/etc/postgresql/<version>/main/conf.d`. PgBouncer before 1.24 does not know the limits for the clients of one database and of one user, and gets none.
 - **What you changed stays.** Neither an update nor another installation writes `redgres-limits.conf` a second time, and in `pgbouncer.ini` an update changes only the lines that are as the installer of 1.5.1 wrote them. If you gave a website a `pool_size` of its own there, it keeps it, and the limit for one database (`max_db_connections`) is not set. The update adds one line, `postgres` under `[databases]`, when there is none: PgBouncer asks for passwords there. Leave its `max_db_connections` high, because when all of them are taken, nobody can sign in. To have none of the limits of PostgreSQL, empty the file and leave it there.
 - **The two numbers of connections of PostgreSQL count from its next restart.** The end of the update says so, and the page **Updates and clean-up** says it at PostgreSQL until you restarted it there. Everything else counts at once, and nothing is restarted for it.
@@ -252,6 +254,8 @@ sudo -u postgres psql -c "SELECT name, setting, unit, sourcefile FROM pg_setting
 sudo -u postgres psql -c 'SELECT name FROM pg_settings WHERE pending_restart'
 sudo -u postgres psql -c "ALTER ROLE shop_owner SET temp_file_limit = '50GB'"   # more for one user
 ```
+
+**What stays in a pooled connection.** On port 6432 a program has a connection of PostgreSQL only while its transaction runs. The next one to get it is another request of the same database and user, never of another website, and it finds what the first one left: temporary tables, locks of `pg_advisory_lock` and most values of `SET`. A program that needs these takes `SET LOCAL`, `CREATE TEMP TABLE … ON COMMIT DROP` and `pg_advisory_xact_lock` inside a transaction, which leave nothing, or port 5432.
 
 A user of a project keeps to `temp_file_limit` also while it brings data in, and cannot lift it itself: an index of a very large table then ends with `temporary file size exceeds "temp_file_limit"`. The last line helps, with `-1` for no limit, and `RESET temp_file_limit` puts it back. Restores in the console and the commands of [BACKUP_RECOVERY.md](BACKUP_RECOVERY.md) for a restore by hand have no such limit.
 
@@ -425,6 +429,16 @@ Overview and the messages of the console say that all connections of PostgreSQL 
 3. The limit of one user is on the page of its database: 20 for a new one, 2 to 500 or none. It protects the other projects, so raise it only as far as the program needs.
 
 A user that has reached its own limit gets the same SQLSTATE. The page of its database then says that all of them are in use, and PostgreSQL is fine for everybody else.
+
+## No room for locks
+
+PostgreSQL has room for about `max_locks_per_transaction` × `max_connections` locks: 14,000 with 200 connections, twice that from version 19 on. All databases share it, and there is no limit for a user. A website that has taken all of it with `pg_advisory_lock`, or with thousands of new tables in one transaction, leaves the others with `out of shared memory` (SQLSTATE 53200). Then nobody can sign in, also not `postgres`.
+
+1. The page **Activity** goes on working, because the console keeps a connection for it that asks PostgreSQL for nothing new. It shows who holds the locks, and **End connection** frees them.
+2. If the page has no connection either, for example because the console was started in the middle of this: stop the application, or restart PostgreSQL on the page **Updates and clean-up**.
+3. A session of `psql` that is still open shows them with `SELECT pid, count(*) FROM pg_lock_status() GROUP BY pid ORDER BY 2 DESC LIMIT 5`, and `SELECT pg_terminate_backend(4242)` ends one.
+4. If the data needs that many: `sudo -u postgres psql -c 'ALTER SYSTEM SET max_locks_per_transaction = 256'`, and a restart of PostgreSQL. With 200 connections that is 10 to 16 MB more of shared memory.
+5. When the page answers and shows nobody who holds many: they belong to transactions of `PREPARE TRANSACTION`, which have no connection. PostgreSQL allows these only where somebody raised `max_prepared_transactions`, which Redgres does not do, and they outlive a restart. Nobody can sign in, so write `max_locks_per_transaction = 256` into a file of its own next to `redgres-limits.conf` and restart PostgreSQL. Then `SELECT gid, database FROM pg_prepared_xacts` shows them, and `ROLLBACK PREPARED '…'` in the database of each ends it.
 
 ## Redis does not start
 

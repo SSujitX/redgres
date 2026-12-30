@@ -109,6 +109,7 @@ type PoolCatalog struct {
 	// console as the role of a project: see activity.go.
 	watch *pgxpool.Pool
 	own   *ownSessions
+	last  *lastNames
 }
 
 // Open refuses settings that cannot work, and asks PostgreSQL nothing: the console has to
@@ -162,7 +163,7 @@ func Open(ctx context.Context, cfg config.Config) (*Service, func(), error) {
 		}
 		pool.Close()
 	}
-	svc := NewServiceWithVaultKey(PoolCatalog{pool: pool, pooled: pooled, watch: watch, own: &ownSessions{}}, policy, vaultKey)
+	svc := NewServiceWithVaultKey(PoolCatalog{pool: pool, pooled: pooled, watch: watch, own: &ownSessions{}, last: &lastNames{}}, policy, vaultKey)
 	return svc, closer, nil
 }
 

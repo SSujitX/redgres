@@ -412,7 +412,15 @@ func (s *Service) RotateUser(ctx context.Context, username string, endConnection
 	if err != nil {
 		return RotateResult{}, ErrUnavailable
 	}
-	if err := s.client.ACLSetUser(ctx, username, "resetpass", ">"+password); err != nil {
+	err = s.client.ACLSetUser(ctx, username, "resetpass", ">"+password)
+	if errors.Is(err, ErrOutcomeUnknown) {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), aclSaveTimeout)
+		defer cancel()
+		if set, lookErr := s.HasPassword(ctx, username, password); lookErr != nil || !set {
+			return RotateResult{}, ErrOutcomeUnknown // Redis may still do it
+		}
+	} else if err != nil {
 		return RotateResult{}, classifyRedisError(err)
 	}
 	// Rotation changes nothing in User. Reading it back could fail after the old

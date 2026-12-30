@@ -36,7 +36,7 @@ This slice persists **only** `postgres.database.duplicate`. Other action names m
 
 Never `interrupted` → `running` to retry `CREATE DATABASE` (not idempotent).
 
-Phases of a running duplicate only move forward and are stored before the work they name: `cloning` (role, copy, CONNECT lock, source check) → `transferring_ownership` (object owners, final source check) → `vaulting` (vault row, the last step). A worker failure before `CREATE ROLE` goes `running` → `failed` directly.
+Phases of a running duplicate only move forward and are stored before the work they name: `cloning` (role with its vault row, copy, CONNECT lock, source check) → `transferring_ownership` (object owners, final source check) → `vaulting` (everything is done; up to 1.6.2 the vault row was written here). A worker failure before `CREATE ROLE` goes `running` → `failed` directly.
 
 Idempotent writes: same `(id, from, to)` is a no-op success. Illegal edges leave the row unchanged and return a typed error. Claim `queued`→`running` is one `UPDATE … WHERE status='queued'`.
 
@@ -52,7 +52,7 @@ Allow-list `resource_kind`: `postgres.database`, `postgres.role`, `redis.user`.
 
 ### Proof of origin
 
-`CREATE ROLE` and `COMMENT ON ROLE … IS 'redgres duplicate <operation id>'` commit together. The role is the operation's own only with that comment, and the clone only while that role owns it. Probe and Compensator ignore every other object with the same name.
+`CREATE ROLE`, `COMMENT ON ROLE … IS 'redgres duplicate <operation id>'` and the vault row commit together (since 1.6.3; before, the vault row came last). The role is the operation's own only with that comment, and the clone only while that role owns it. Probe and Compensator ignore every other object with the same name.
 
 ### Reconcile (before the first copy and every 30s)
 

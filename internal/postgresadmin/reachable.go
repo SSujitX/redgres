@@ -11,6 +11,7 @@ import (
 // The reasons of Unavailable. The page Overview and the alerts know them by these names.
 const (
 	ReasonTooManyConnections = "too_many_connections"
+	ReasonLocksFull          = "locks_full"
 	ReasonStarting           = "starting"
 	ReasonAuthFailed         = "auth_failed"
 	ReasonPermissionDenied   = "permission_denied"
@@ -49,6 +50,7 @@ func otherProgram(service, account string) Unavailable {
 }
 
 const (
+	locksFullMessage        = "PostgreSQL has no room for locks left. The page Activity shows who holds them."
 	startingMessage         = "PostgreSQL is starting or stopping. Try again in a moment."
 	authFailedMessage       = "PostgreSQL refused the sign-in of the console."
 	permissionDeniedMessage = "PostgreSQL does not allow the console to do this."
@@ -86,6 +88,9 @@ func unavailable(err error) error {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) {
 		return ErrUnavailable
+	}
+	if noRoomForLocks(err) {
+		return Unavailable{Reason: ReasonLocksFull, Message: locksFullMessage}
 	}
 	switch pgErr.Code {
 	case "53300":

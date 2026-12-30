@@ -223,6 +223,109 @@ describe("copying a connection URL", () => {
   });
 });
 
+describe("a saved password that PostgreSQL does not take", () => {
+  const outdated =
+    "The password that Redgres saved for shop_app is no longer the one that PostgreSQL has, so it is not shown. Rotate the password to get one that works.";
+
+  function stubOutdated(rotate: () => Response) {
+    let rotated = false;
+    stubApi((url) => {
+      if (url.endsWith("/credentials/rotate")) {
+        rotated = true;
+        return rotate();
+      }
+      return url.endsWith("/connection/reveal") && !rotated ? Response.json({ error: { code: "conflict", message: outdated } }, { status: 409 }) : undefined;
+    });
+  }
+
+  async function rotateNow(details: HTMLElement) {
+    fireEvent.click(within(details).getByRole("button", { name: "Rotate now" }));
+    const dialog = screen.getByRole("dialog", { name: "Rotate password?" });
+    fireEvent.change(within(dialog).getByLabelText("Confirm database name"), { target: { value: "shop" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Rotate now" }));
+  }
+
+  it("is not shown, and the way to a new one stands beside the reason", async () => {
+    stubOutdated(() =>
+      Response.json({
+        credential: { username: "shop_app", password, one_time: false, urls: { direct: directUrl } },
+        resource: { type: "postgres_database", name: "shop" },
+      }),
+    );
+    const details = await openShop();
+    fireEvent.click(within(details).getByRole("button", { name: "Reveal" }));
+    expect(await within(details).findByRole("alert")).toHaveTextContent(outdated);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await rotateNow(details);
+    const ticket = await screen.findByRole("alertdialog");
+    expect(ticket).toHaveTextContent(password);
+    expect(ticket).not.toHaveTextContent("no longer the one");
+    fireEvent.click(within(ticket).getByRole("button", { name: "Done" }));
+    // The button that was pressed is gone.
+    expect(details).toContainElement(document.activeElement as HTMLElement);
+    expect(within(details).queryByRole("button", { name: "Rotate now" })).not.toBeInTheDocument();
+  });
+
+  it("is not copied either", async () => {
+    stubOutdated(() => Response.json({}));
+    const writeText = stubClipboard(true);
+    const details = await openShop();
+    const copy = within(details).getByRole("button", { name: "Copy Direct URL" });
+    fireEvent.click(copy);
+    expect(await within(details).findByRole("alert")).toHaveTextContent(outdated);
+    expect(within(details).getByRole("button", { name: "Rotate now" })).toBeEnabled();
+    expect(copy).not.toHaveTextContent("Copied");
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
+  it("has no such way where a new password does not help", async () => {
+    const ended = "PostgreSQL refuses every password of shop_app, because the date that was set as its end (VALID UNTIL) has passed.";
+    stubApi((url) => (url.endsWith("/connection/reveal") ? Response.json({ error: { code: "conflict", message: ended } }, { status: 409 }) : undefined));
+    const details = await openShop();
+    fireEvent.click(within(details).getByRole("button", { name: "Reveal" }));
+    expect(await within(details).findByRole("alert")).toHaveTextContent(ended);
+    expect(within(details).queryByRole("button", { name: "Rotate now" })).not.toBeInTheDocument();
+  });
+
+  it("stays the same when the rotation fails, and the page says that nothing was changed", async () => {
+    const failed = "PostgreSQL did not save a new password, so nothing was changed.";
+    stubOutdated(() => Response.json({ error: { code: "dependency_unavailable", message: failed } }, { status: 503 }));
+    const details = await openShop();
+    fireEvent.click(within(details).getByRole("button", { name: "Reveal" }));
+    await within(details).findByRole("alert");
+    await rotateNow(details);
+    await waitFor(() => expect(within(details).getByRole("alert")).toHaveTextContent(failed));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("may be a new one when Redgres did not answer the rotation", async () => {
+    stubOutdated(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    const details = await openShop();
+    fireEvent.click(within(details).getByRole("button", { name: "Reveal" }));
+    await within(details).findByRole("alert");
+    await rotateNow(details);
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
+      "Redgres did not answer, so the password may have been changed. Reveal shows the one that works.",
+    );
+  });
+
+  it("is named as not checked when nobody could ask PostgreSQL", async () => {
+    stubApi((url) =>
+      url.endsWith("/connection/reveal")
+        ? Response.json({ credential: { username: "shop_app", password, one_time: false, unchecked: true, urls: { direct: directUrl } } })
+        : undefined,
+    );
+    stubClipboard(true);
+    const details = await openShop();
+    fireEvent.click(within(details).getByRole("button", { name: "Copy Direct URL" }));
+    expect(await within(details).findByRole("alert")).toHaveTextContent("Copied. Redgres could not check whether PostgreSQL still accepts this password.");
+    fireEvent.click(within(details).getByRole("button", { name: "Reveal" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent("Redgres could not check whether PostgreSQL still accepts this password.");
+  });
+});
+
 describe("the extensions of the open database", () => {
   it("are asked for only when the closed part is opened, and lead to the page that changes them", async () => {
     const asked: string[] = [];

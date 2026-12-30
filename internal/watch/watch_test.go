@@ -475,6 +475,7 @@ func TestARefusalIsNoStop(t *testing.T) {
 		title, advice string
 	}{
 		{PostgresDown, "too_many_connections", "all connections of PostgreSQL are in use", "the page Activity"},
+		{PostgresDown, "locks_full", "PostgreSQL has no room for locks left", "the page Activity"},
 		{PostgresDown, "starting", "PostgreSQL is starting or stopping", "do not restart"},
 		{PostgresDown, "auth_failed", "PostgreSQL does not let Redgres in", "the page Logs"},
 		{PostgresDown, "permission_denied", "PostgreSQL does not let Redgres in", "the page Logs"},
@@ -515,6 +516,33 @@ func TestARefusalIsNoStop(t *testing.T) {
 		s.minutes(24 * 60)
 		s.told("a: web-1: still: " + one.title)
 	}
+}
+
+// The console names the website. A message goes to places outside of this server, and says
+// no more than how much is taken.
+func TestAMessageDoesNotNameWhoHoldsTheLocks(t *testing.T) {
+	s := newServer(t)
+	use := LockState{Percent: 80, Database: "shop", User: "app_shop"}
+	s.w.Facts.Locks = func(context.Context) (LockState, error) { return use, nil }
+	s.minutes(3)
+	s.open(Locks)
+	if found := s.w.Findings(s.now, nil)[0]; found.Level != Look || found.Params.Percent != 80 || found.Params.Database != "shop" || found.Params.User != "app_shop" {
+		t.Errorf("found %+v", found)
+	}
+	use.Percent = 100
+	s.minutes(1)
+	if len(s.out.whole) != 2 || !s.out.whole[1].Serious {
+		t.Fatalf("told %+v", s.out.whole)
+	}
+	for _, m := range s.out.whole {
+		if all := m.Title + m.Text; strings.Contains(all, "shop") || !strings.Contains(all, "% used") || !strings.Contains(all, "the page Activity") {
+			t.Errorf("said %q", all)
+		}
+	}
+	s.out.take()
+	use = LockState{}
+	s.minutes(6)
+	s.told("a: web-1: PostgreSQL has room for locks again")
 }
 
 // Who was told of a refusal does not know that the service stopped after it. That is
@@ -754,6 +782,10 @@ func TestLimits(t *testing.T) {
 		{"many connections", judgeConnections([2]int{90, 100}, begin), "connections=look"},
 		{"nearly all connections", judgeConnections([2]int{97, 100}, begin), "connections=serious"},
 		{"no limit known", judgeConnections([2]int{97, 0}, begin), ""},
+
+		{"locks", judgeLocks(LockState{Percent: 74, Database: "shop", User: "app_shop"}, begin), "locks=good"},
+		{"many locks", judgeLocks(LockState{Percent: 75}, begin), "locks=look"},
+		{"nearly all locks", judgeLocks(LockState{Percent: 90}, begin), "locks=serious"},
 
 		{"redis", judgeRedis(RedisState{Used: 89, Most: 100, Policy: "noeviction"}, begin), "redis_full=good redis_save=good"},
 		{"full redis", judgeRedis(RedisState{Used: 90, Most: 100, Policy: "noeviction", CannotSave: true}, begin), "redis_full=look redis_save=serious"},

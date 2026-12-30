@@ -217,6 +217,12 @@ jobs:
           docker exec "$POSTGRES" psql -U postgres -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'" -c "ALTER SYSTEM SET pg_stat_statements.track_utility = off"
           docker restart "$POSTGRES"
           timeout 60 bash -c 'until docker exec "$POSTGRES" pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done'
+      # What Redgres writes into the vault has to be readable for the older console, too.
+      - name: the Fernet of Python
+        timeout-minutes: 5
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python"
+          "$RUNNER_TEMP/python/bin/pip" install --quiet --retries 5 --only-binary :all: --require-hashes -r integration/testdata/old-vault/requirements.txt
       - name: live tests against service containers
         shell: bash
         env:
@@ -230,9 +236,10 @@ jobs:
           printf 'redis://127.0.0.1:6379\n' > "$RUNNER_TEMP/redis.url"
           export REDGRES_TEST_POSTGRES_PASSWORD_FILE="$RUNNER_TEMP/pg.pass"
           export REDGRES_TEST_REDIS_URL_FILE="$RUNNER_TEMP/redis.url"
+          export REDGRES_TEST_PYTHON="$RUNNER_TEMP/python/bin/python"
           go test -count=1 -v ./integration | tee "$RUNNER_TEMP/live.log"
           # Without a reachable service these tests skip and the run looks green.
-          for name in TestLivePostgresServiceBehavior TestLiveRedisCreateIsolationAndInspect TestLiveBackupRestoreDropGate TestLiveActivity; do
+          for name in TestLivePostgresServiceBehavior TestLiveRedisCreateIsolationAndInspect TestLiveBackupRestoreDropGate TestLiveActivity TestLivePasswordsSurviveKills TestLiveOldVault; do
             grep -q "^--- PASS: ${name} " "$RUNNER_TEMP/live.log" || { echo "::error::${name} did not run"; exit 1; }
           done
 
