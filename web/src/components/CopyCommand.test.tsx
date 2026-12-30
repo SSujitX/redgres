@@ -11,6 +11,8 @@ it("says when it copied, and when the browser refused", async () => {
   const button = screen.getByRole("button", { name: "Copy the SSH command" });
   fireEvent.click(button);
   await waitFor(() => expect(button).toHaveTextContent("Copied"));
+  // Whoever says what stands on a button to press it has to find these words in its name.
+  expect(button).toHaveAccessibleName("Copy the SSH command: Copied");
   expect(writeText).toHaveBeenCalledWith("ssh root@SERVER");
 
   writeText.mockRejectedValue(new Error("blocked"));

@@ -429,7 +429,7 @@ describe("focus between pages", () => {
     render(<App />);
     await page("Overview");
     open("Documentation");
-    fireEvent.click(await screen.findByRole("button", { name: "Using search" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Using search / }));
     expect(screen.getAllByRole("heading", { level: 1 }).map((item) => item.textContent)).toEqual(["Using search"]);
   });
 });
@@ -753,7 +753,7 @@ describe("page links", () => {
     const view = render(<App />);
     await page("Overview");
     open("Documentation");
-    fireEvent.click(await screen.findByRole("button", { name: "Redis ACL users" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Redis ACL users / }));
     await page("Redis ACL users");
     expect(window.location.pathname).toBe("/docs");
     expect(document.title).toBe("Redis ACL users \u2014 Redgres");
@@ -763,7 +763,7 @@ describe("page links", () => {
     act(() => window.history.back());
     await page("Documentation");
     expect(document.title).toBe("Documentation \u2014 Redgres");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Redis ACL users" })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Redis ACL users / })).toHaveFocus());
     act(() => window.history.back());
     await page("Overview");
   });
