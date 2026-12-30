@@ -211,8 +211,12 @@ docker ps --filter name=redgres-
 
 1. Read the release notes.
 2. Run `sudo systemctl start redgres-backup.service` and check that it succeeded.
-3. Start the update: **Upgrade to** with the new version, on the page **Updates and clean-up**, or `upgrade.sh` over SSH (the command is in the [README](../README.md)). It checks the archive against `SHA256SUMS`, keeps settings and data, switches `current`, and waits until the new version answers and gets into PostgreSQL and Redis. Releases are not signed.
+3. Start the update: **Upgrade to** with the new version, on the page **Updates and clean-up**, or the command below over SSH. It checks the archive against `SHA256SUMS`, keeps settings and data, switches `current`, and waits until the new version answers and gets into PostgreSQL and Redis. Releases are not signed.
 4. Sign in and look at the health mark in the top bar and at the audit log.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/upgrade.sh | sudo bash
+```
 
 If the new version does not answer, the update puts the release before it back; fix the cause and run the same command again. It does so, too, when only the new version does not get into PostgreSQL or Redis. When the one before did not get into it either, or would not after a new start, the update stays and says so: a repair can need the new version. If PostgreSQL was the one, run the command once more with `--repair` when it answers again: an update also sets up something in PostgreSQL. When the version is already installed nothing changes; `--repair` installs it again. There is nothing to clean up: the running release and the two before it stay.
 
@@ -474,6 +478,7 @@ It verifies every user before and after, and puts the old configuration and user
 3. Roll back to one of the releases in `/opt/redgres/releases`. The command switches `current`, writes the unit of that release, and waits until it answers:
 
    ```bash
+   ls /opt/redgres/releases
    sudo "$(readlink -f /opt/redgres/current)/installer/install.sh" rollback --non-interactive --to VERSION
    ```
 

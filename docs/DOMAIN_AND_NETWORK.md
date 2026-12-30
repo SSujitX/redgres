@@ -44,15 +44,22 @@ Closing writes `bootstrap.closed` next to the control state, so no restart opens
 
 **It is not encrypted.** Whoever can listen on the way reads every password that is typed or shown there. The console says so on that address. Set up the domain first, and change the owner password when it works.
 
-**It does not open any more?** Then it has closed, or the internet address of the owner has changed. The way through SSH always works, with `http://127.0.0.1:8790` in the browser:
+**It does not open any more?** Then it has closed, or the internet address of the owner has changed. [The way through SSH](#the-way-in-through-ssh) always works. When `/var/lib/redgres/bootstrap.closed` exists, it has closed, and no setting opens it again. If not, let the new address in: put it into `REDGRES_BOOTSTRAP_ALLOW_FROM` in `/etc/redgres/redgres.env`, run `systemctl restart redgres`, and allow it in the firewall if one is on. A server of 1.3.0 or older closed its port 30 minutes after the start.
+
+**To close it without a domain**, put `REDGRES_BOOTSTRAP_TTL=1m` into the same file and restart. One minute later it is closed for good, and SSH is the way in.
+
+### The way in through SSH
+
+It needs no domain and no open port, and it is encrypted. On your own computer, with the address of the server in place of `SERVER`:
 
 ```bash
 ssh -L 8790:127.0.0.1:8790 root@SERVER
 ```
 
-When `/var/lib/redgres/bootstrap.closed` exists, it has closed, and no setting opens it again. If not, let the new address in: put it into `REDGRES_BOOTSTRAP_ALLOW_FROM` in `/etc/redgres/redgres.env`, run `systemctl restart redgres`, and allow it in the firewall if one is on. A server of 1.3.0 or older closed its port 30 minutes after the start.
+Keep that session open and go to `http://127.0.0.1:8790` in Chrome, Edge or Firefox. Safari does not keep you signed in there.
 
-**To close it without a domain**, put `REDGRES_BOOTSTRAP_TTL=1m` into the same file and restart. One minute later it is closed for good, and SSH is the way in.
+- **No account yet?** Put `/setup#` and the rest of the link behind that address. When the link is older than 30 minutes or was used, `sudo /opt/redgres/current/redgres setup-link` makes another one on the server.
+- **`cannot listen to port: 8790` or `bind [127.0.0.1]:8790`:** your own computer uses that port already. Write `-L 18790:127.0.0.1:8790` and open `http://127.0.0.1:18790`.
 
 ### PostgreSQL
 

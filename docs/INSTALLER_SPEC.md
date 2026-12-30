@@ -2,6 +2,69 @@
 
 The installer is one operator entry point backed by small testable modules. “One shell command” does not mean one unstructured shell file or one file containing every secret.
 
+## The one command
+
+`install.sh` at the root of the repository fetches a release and runs the installer inside it ([ADR-022](decisions/ADR-022-one-command-install.md)):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash
+```
+
+On a Debian without `sudo`, open a root shell with `su -` and leave `sudo` out. If `curl` is missing, too, `apt-get update && apt-get install -y curl` brings it. What it asks is under [The screen of an installation](#the-screen-of-an-installation).
+
+### Without questions
+
+`--yes` takes the recommended answers. Each of them can be changed:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --yes --postgres 18 --redis 8.2
+```
+
+| Option | |
+|---|---|
+| `--version 1.4.0` | This release instead of the newest, from 1.3.0 on, with the PostgreSQL and Redis that it knows |
+| `--postgres 18` | PostgreSQL 19, 18 or 17 |
+| `--redis 8.2` | Redis 8.12 or 8.2 |
+| `--pgbouncer no` | Without PgBouncer |
+| `--terminal yes` | Turn on the terminal of the console |
+| `--system-update no` | Leave the waiting updates of the system |
+| `--verbose` | Show all output instead of the one screen |
+
+### The application alone
+
+For a server that has a PostgreSQL 17, 18 or 19, which accepts TLS, and a Redis 8.2, 8.8 or 8.12. It installs no databases:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash -s -- --app-only
+```
+
+- **Redgres does not run right after this.** It does not know the databases yet, so the installer ends with an error code and prints what to do: create a PostgreSQL user for it, put the two passwords into files, name both connections in `/etc/redgres/redgres.env`, create the owner, and start it with `sudo systemctl enable --now redgres`.
+- **It sets up no password vault and no backups.** The console shows the databases, but it cannot create or copy one, nor show or change its password. The password of a Redis user is shown once, when it is created or rotated.
+- **It installs no `cloudflared` and no certificate helper.** **Domain & Network** can then create the DNS records, the tunnel and the Access apps at Cloudflare, but the names do not reach this server and it cannot issue certificates. The way in is [through SSH](DOMAIN_AND_NETWORK.md#the-way-in-through-ssh).
+
+After an uninstall of the console alone, the same command brings it back on top of its databases, with all it had.
+
+### Unreleased code
+
+`install.sh` installs releases only, never code from the branch. To try what is on `master` and not released yet, on a server for tests:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install-dev.sh | sudo bash
+```
+
+It builds the newest commit on the server, which takes some minutes and 2 GB of memory, and then asks and installs like the other command. On a server that has Redgres it moves the application to that commit and keeps the databases. `upgrade.sh` leads back to the newest release.
+
+### From a clone
+
+To read everything first, or to see the plan without changing anything. Work as root: the installer refuses a copy that another user could change.
+
+```bash
+umask 022; git clone https://github.com/SSujitX/redgres.git /root/redgres
+/root/redgres/deploy/install.sh --non-interactive --dry-run --mode fresh-postgres --postgres-version 19 --redis-mode fresh --redis-version 8.12 --pgbouncer-mode fresh
+```
+
+Without any option, `/root/redgres/deploy/install.sh` asks and installs like the one command.
+
 ## Command interface
 
 Implemented live commands (they change the host):
@@ -206,6 +269,29 @@ An existing cluster is reused only when the journal says this installer started 
 `--app-only` ends in the same way: what runs, one way in, and what limits it.
 
 ## Uninstall
+
+Over SSH, not in the terminal of the console:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/uninstall.sh | sudo bash
+```
+
+It shows what is on the server and asks:
+
+- **Cancel.** Nothing is changed.
+- **Only the console, keep the databases.** PostgreSQL, Redis, the settings, the saved passwords, the backups and the Cloudflare Tunnel stay. [`install.sh --app-only`](#the-application-alone) puts the console back on top.
+- **Everything.** The owner types the name of the server to confirm. There is no way back, so download a backup first, or copy `/var/lib/redgres/backups` to another place.
+
+After "Everything" the server is what it was before the installation. Docker, PostgreSQL, PgBouncer and the packages that came with them go only if Redgres brought them and nothing else needs them. Databases, containers and packages of others stay, and the end says what stays and why. A clone of this repository at `/root/redgres` or `~/redgres` is deleted, too.
+
+| Behind `sudo bash -s --` | |
+|---|---|
+| `--list` | Show the whole list and change nothing |
+| `-y` | Everything, without a question |
+| `-y --app-only` | Only the console, without a question |
+| `--purge-all-databases` | Also delete **every** PostgreSQL cluster on the server, those that Redgres did not create included |
+
+What it has to keep to:
 
 `uninstall.sh` (full purge, not `--app-only`) must finish without an interactive apt/needrestart prompt and without leaving the operator in a deleted working directory.
 

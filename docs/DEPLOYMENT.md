@@ -4,7 +4,7 @@ Where the installer puts what, and who may reach it. What passed on a real host 
 
 ## 1. Supported production profile
 
-- Ubuntu Server 24.04 LTS (production profile). The installer also accepts Ubuntu 22.04 and 26.04, Debian 12 and 13 and AlmaLinux 9 and 10; which of them passed the rehearsal is in [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems); none of these is production-supported until §6 there.
+- Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10, on amd64. What each of them passed is in [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems).
 - systemd for Redgres, a selected supported PostgreSQL release (17, 18 or 19), PgBouncer, cloudflared, timers, and log lifecycle.
 - Docker Engine + Compose plugin for a selected supported Redis release (8.12 or 8.2; 8.8 on servers that have it) and optional Redis Insight.
 - PostgreSQL and PgBouncer host-native to preserve existing cluster integration and simplify direct backup/recovery.

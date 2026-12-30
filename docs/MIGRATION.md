@@ -1,6 +1,6 @@
 # Migration and cutover plan
 
-How the owner's two older consoles are replaced. It concerns only the server on which they run; a new installation needs none of it. The old services keep working until Redgres proves parity. `example.com` stands for the domain.
+How the owner's two older consoles are replaced. It concerns only the server on which they run; a new installation needs none of it. The old services keep working until Redgres proves parity: do not retire one of them before [TRACEABILITY.md](TRACEABILITY.md) and [ACCEPTANCE_CHECKLIST.md](ACCEPTANCE_CHECKLIST.md) are complete for what it does. `example.com` stands for the domain.
 
 | During the move | Address on the server | Name |
 |---|---|---|
