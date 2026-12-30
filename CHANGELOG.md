@@ -30,7 +30,7 @@ Redgres was gone through once more as a whole, point by point, and then attacked
 - A new installation refuses PgBouncer below 1.26.2, the lowest version that Redgres was tested with. An upgrade leaves yours as it is.
 - PgBouncer has places for 1,024 programs that connect at the same moment, for example after a restart. On a server that runs already this counts from its next restart.
 - The documentation says how to turn on Redis Object Cache of WordPress (with its button, not with `wp redis enable`), what BullMQ, django-redis and Rails are refused, that Sidekiq does not fit, what to do about "out of shared memory", and what the limits for one website do not cover.
-- The console now works with a keyboard alone and with a screen reader (WCAG 2.2 AA, checked in light and dark), on a phone as narrow as 320 px, and at 200 % to 400 % zoom. It was tested on a real Safari on a Mac and on an iPhone simulator, and the faults found there were repaired: the names of buttons, the focus ring, the focus after a dialog closes, the contrast of ended values, and a long press that marked text and lost the press.
+- The console now works with a keyboard alone and names its controls for a screen reader, checked against the rules of WCAG 2.2 AA that a program can check, in light and dark, on a phone as narrow as 320 px, and at 200 % to 400 % zoom. The checks found and repaired the names of buttons, the focus ring, the focus after a dialog closes, and the contrast of faded numbers shown while the server does not answer. It was also tested on a real Safari on a Mac and on an iPhone simulator, which showed a long press that marked text and lost the press.
 
 ### Fixed
 
