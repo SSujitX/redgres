@@ -115,6 +115,8 @@ The installer accepts a system only after this cycle passed on a host with syste
 
    The console tells the owner when something is wrong: Redis is stopped until the message arrives at a program on the machine, and minutes after it is back comes the one that it is over, each once. On every system pgAdmin and Redis Insight answer the question of the console. E-mail and the chat services are not part of it; `internal/notify` tests them against small servers of its own with TLS.
 
+   Redis Insight ([ADR-014](decisions/ADR-014-expert-tool-launch.md)): before the update it has the port of 1.6.2 again, and `deploy/tests/vm/insight.py` saves a connection there as any program could. After the update the connection is still there, and only the console opens it: a ticket works once, without one its door is closed, its page and its program load, a command in it reaches Redis, a message of Redis arrives over a WebSocket, and all of it ends with the sign-out. Past the console nobody gets an answer: not account `nobody`, not account 1000, not a container beside it.
+
    The extensions of PostgreSQL go through the same cycle, on the page **Extensions** and with a second project database, `maps`:
 
    - On and off in one database: `pg_trgm` and `citext`, which come with PostgreSQL, then pgvector and PostGIS from their packages, with a column that uses each. On AlmaLinux 9 PostGIS has to show that the sources do not offer it. `pg_stat_statements` makes PostgreSQL restart once, and the data is still there.

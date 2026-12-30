@@ -185,6 +185,10 @@ host() {
   is 'the containers run' 'redgres-pgadmin redgres-redis redgres-redisinsight' "$(docker ps --format '{{.Names}}' | sort | xargs)"
   is 'databases and console listen on this machine only' '' \
     "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|5052|5542)$' | grep -v '^127\.0\.0\.1:\|^\[::1\]:')"
+  # With a version that knows its socket, nothing but the console reaches Redis Insight.
+  found=5542
+  ! grep -aqF REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET /opt/redgres/current/redgres || found=''
+  is 'the port of Redis Insight' "${found}" "$(docker port redgres-redisinsight | grep -oE '[0-9]+$')"
   # Whole numbers: the name of a bridge of Docker can have 8790 in it.
   is 'the firewall opens none of them' '' "$(firewall_rules | grep -wE '5432|6432|6380|8790')"
   guests
@@ -279,7 +283,16 @@ older() {
   sed -i -E '/WEBSERVER_(REMOTE_USER_FROM_HEADER|TRUSTED_PROXIES|SHARED_SECRET)|pgadmin\.gate/d' "${file}"
   sed -i '/^REDGRES_PGADMIN_GATE_SECRET_FILE=/d' /etc/redgres/redgres.env
   rm -f /etc/redgres/pgadmin/pgadmin.gate /var/lib/redgres/secrets/pgadmin.gate
-  try 'pgAdmin as 1.5.1 started it' docker compose -f "${file}" up -d
+  if grep -q redgres-door.js "${file}"; then
+    sed -i -E '/^  redisinsight:/,$ {
+      /^    (user|labels|environment):|^      (RI_APP_HOST|NODE_OPTIONS):|redisinsight-door|redgres-door/d
+      s/^    restart: .*/&\n    ports: ["127.0.0.1:5542:5540"]/
+    }' "${file}"
+    sed -i '/^REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET=/d' /etc/redgres/redgres.env
+    chown -R 1000:1000 /var/lib/redgres/redisinsight
+  fi
+  try 'pgAdmin and Redis Insight as 1.5.1 started them' docker compose -f "${file}" up -d
+  ./insight.py before
   rm -f "${limits_file}" /etc/systemd/system/{pgbouncer,"${pg_unit}"}.service.d/redgres.conf
   sed -i -E '/^; (Redgres chose|update nor)/d; /^(max_(db|user)_client_connections|max_db_connections|postgres) = /d
     s/^max_client_conn = .*/max_client_conn = 200/; s/^default_pool_size = .*/default_pool_size = 20/' /etc/pgbouncer/pgbouncer.ini
