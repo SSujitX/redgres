@@ -4,24 +4,19 @@
   <source media="(prefers-color-scheme: dark)" srcset="web/public/assets/redgres-logo-dark.png">
   <img src="web/public/assets/redgres-logo-light.png" alt="Redgres" width="280">
 </picture>
-
 <h1>Redgres</h1>
-
 <p><strong>One PostgreSQL and one Redis on your own Linux server, with a console in the browser to run them.</strong></p>
-
 <p>
   <a href="https://github.com/SSujitX/redgres/actions/workflows/install.yml"><img src="https://img.shields.io/github/actions/workflow/status/SSujitX/redgres/install.yml?branch=master&style=for-the-badge&label=CI" alt="CI of the installer" height="28"></a>
   <a href="https://github.com/SSujitX/redgres/releases"><img src="https://img.shields.io/github/v/release/SSujitX/redgres?style=for-the-badge&logo=github" alt="Latest release" height="28"></a>
   <a href="https://github.com/SSujitX/redgres"><img src="https://img.shields.io/github/stars/SSujitX/redgres?style=for-the-badge&logo=github" alt="Stars on GitHub" height="28"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=for-the-badge&logo=apache&logoColor=white" alt="Licence: Apache 2.0" height="28"></a>
 </p>
-
 <p>
   <a href="#what-is-tested"><img src="https://img.shields.io/badge/Status-Production-16a34a?style=for-the-badge" alt="Status: production" height="28"></a>
   <img src="https://img.shields.io/badge/Deploy-Self--hosted-2563eb?style=for-the-badge" alt="Self-hosted" height="28">
   <a href="https://redgres.com/sponsor/"><img src="https://img.shields.io/badge/Sponsor-looking-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Looking for sponsors" height="28"></a>
 </p>
-
 <p>
   <img src="https://img.shields.io/badge/PostgreSQL-17%20%7C%2018%20%7C%2019-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL 17, 18 and 19" height="28">
   <img src="https://img.shields.io/badge/Redis-8.2%20%7C%208.12-DC382D?style=for-the-badge&logo=redis&logoColor=white" alt="Redis 8.2 and 8.12" height="28">
@@ -29,20 +24,16 @@
   <img src="https://img.shields.io/badge/React-19.2-20232A?style=for-the-badge&logo=react&logoColor=61DAFB" alt="React 19.2" height="28">
   <img src="https://img.shields.io/badge/TypeScript-7.1-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript 7.1" height="28">
 </p>
-
 <p>
   <img src="https://img.shields.io/badge/Ubuntu-22.04%20%7C%2024.04%20%7C%2026.04-E95420?style=for-the-badge&logo=ubuntu&logoColor=white" alt="Ubuntu 22.04, 24.04 and 26.04" height="28">
   <img src="https://img.shields.io/badge/Debian-12%20%7C%2013-A81D33?style=for-the-badge&logo=debian&logoColor=white" alt="Debian 12 and 13" height="28">
   <img src="https://img.shields.io/badge/AlmaLinux-9%20%7C%2010-0F4266?style=for-the-badge&logo=almalinux&logoColor=white" alt="AlmaLinux 9 and 10" height="28">
 </p>
-
 <p>
   <a href="https://redgres.com/">Website</a> · <a href="#screenshots">Screenshots</a> · <a href="#install">Install</a> · <a href="#documentation">Documentation</a> · <a href="https://redgres.com/changelog/">Changelog</a> · <a href="https://redgres.com/compare/">Comparison</a>
 </p>
-
 <p><strong>Looking for sponsors.</strong> Redgres is free. Money pays for test servers, releases and time.<br>
 <a href="https://redgres.com/sponsor/"><strong>Sponsor Redgres</strong></a></p>
-
 <a href="docs/images/overview-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp"><img src="docs/images/overview-light.webp" alt="Overview of the console: Redgres in the middle with a line to PostgreSQL, PgBouncer, Redis and the tools, each reachable and with its version and figures, and below them the last sign-in and the last events of the audit log" width="1440"></picture></a>
 
 </div>
@@ -142,7 +133,7 @@ It changes Redgres only. Databases, passwords and settings stay, and if the new 
 
 **Restore** brings one database back, beside the present one or in its place. The one it replaces is kept, and **Undo** puts it back. A deleted database can come back for 30 days. **Download** makes one locked file of everything.
 
-When the server is lost, install Redgres on a new one and choose **Restore from a backup file** on its first page. The databases, their users and passwords, Redis and your account come back. The domain, the settings, the API keys and the files of your applications do not, nor does a database whose user was made without Redgres, until you hand it over on its page. [Everything on a new server](docs/OPERATIONS.md#everything-on-a-new-server)
+When the server is lost, install Redgres on a new one and choose **Restore from a backup file** on its first page. The databases, their users and passwords, Redis and your account come back. The domain, the settings, the API keys and the files of your applications do not. A database whose user was made without Redgres is not in the file until you hand it over on its page. [Everything on a new server](docs/OPERATIONS.md#everything-on-a-new-server)
 
 ## Remove it
 
@@ -179,7 +170,7 @@ What is left to you:
 | Versions | PostgreSQL 17, 18 and 19 with Redis 8.2, 8.8 and 8.12, in six pairs |
 | Failures | Real power cuts, a full disk and a server with 1 GB of memory, on rented servers |
 | Browsers | Chromium, Firefox and the engine of Safari, also at the width of a phone. Not yet on a real iPhone or Mac |
-| Copies of backups | One server with S3, and OpenSSH. Not yet with accounts at providers |
+| Alerts and copies of backups | A mail server, one server with S3, and OpenSSH. Not yet through the real Telegram, Discord, Slack or ntfy, or with accounts at providers of mail and storage |
 
 Redgres is young: the first release was in August 2026, and few servers run it so far. [What was tested where](docs/TRACEABILITY.md), and [what is still open](docs/ACCEPTANCE_CHECKLIST.md).
 
@@ -188,7 +179,7 @@ Known limits:
 - One server and one owner. No replication, no failover, no teams.
 - You go back to a backup, not to a chosen minute.
 - Redis does not answer other computers. From there you need an SSH tunnel.
-- It does not take over a PostgreSQL that exists, and does not move to another major version. The way there is a new server and a backup file.
+- An update never moves to another major version of PostgreSQL, such as from 18 to 19. The way there is a new server and a backup file. The installer does not take over a PostgreSQL that is there already.
 - Releases are not signed. The installer checks what it downloads against a checksum.
 
 ## If something goes wrong
