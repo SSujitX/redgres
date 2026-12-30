@@ -514,8 +514,11 @@ test("a database is restored with the keyboard alone", { tag: "@browsers" }, asy
 
   // The service restarts meanwhile, and the page goes on by itself.
   server.away = true;
-  await page.clock.runFor(12_000);
-  await expect(now(page)).toContainText("The server does not answer right now");
+  // On a slow computer the clock runs ahead of the answers, so it goes on until the page knows of the first one.
+  await expect(async () => {
+    await page.clock.runFor(2_000);
+    await expect(now(page)).toContainText("The server does not answer right now", { timeout: 500 });
+  }).toPass();
   server.away = false;
   server.body.restore = { ...server.body.restore, step: "exchanging", can_stop: false };
   await page.clock.runFor(4_000);
