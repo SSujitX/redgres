@@ -51,9 +51,11 @@ redgres_state_set() {
     /usr/bin/awk -v keys="${keys}" '!index(keys, " " substr($0, 1, index($0, "=")) " ")' "${file}" >"${tmp}" ||
       redgres_die 'installer state could not be written'
   fi
-  printf '%s' "${lines}" >>"${tmp}" || redgres_die 'installer state could not be written'
-  /usr/bin/chmod 600 "${tmp}"
-  /usr/bin/mv -fT "${tmp}" "${file}" || redgres_die 'installer state could not be written'
+  # On the disk before it has its name: with an empty journal nobody could go on.
+  if ! printf '%s' "${lines}" >>"${tmp}" || ! /usr/bin/chmod 600 "${tmp}" || ! /usr/bin/sync "${tmp}" ||
+    ! /usr/bin/mv -fT "${tmp}" "${file}"; then
+    redgres_die 'installer state could not be written'
+  fi
 }
 
 redgres_journal_get() {
@@ -122,7 +124,10 @@ redgres_journal_start() {
   redgres_journal_set "${entries[@]}"
 }
 
+# After a power cut a file can have its name and nothing in it, and the run that goes on takes
+# some of them as they are. So the work of the stages before is on the disk first.
 redgres_journal_stage() {
+  /usr/bin/sync -f /etc /usr /var/lib 2>/dev/null || true
   redgres_journal_set stage "$1"
   redgres_journal_set "started_$1" 1
 }

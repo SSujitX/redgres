@@ -54,6 +54,8 @@ redgres_dnf_install() {
     return 0
   fi
   redgres_dnf install "${pkg}" || return 1
+  # Unlike dpkg, rpm calls a package installed before its files are on the disk.
+  /usr/bin/sync -f /usr 2>/dev/null || true
   redgres_package_installed "${pkg}" || return 1
   redgres_log "installed ${pkg}=$(redgres_rpm_version "${pkg}")"
 }

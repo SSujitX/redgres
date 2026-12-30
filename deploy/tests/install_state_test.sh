@@ -2709,6 +2709,18 @@ t 'a way back starts every trigger again, as an update does' "${releases}"'
   if grep -E "start redgres-(care|access).path" "${W}/calls"; then exit 1; fi
   body="$(declare -f redgres_rollback_apply)"; restart="${body%%systemctl restart redgres.service*}"; start="${body%%redgres_start_triggers*}"
   [[ "${#restart}" -lt "${#start}" && "${#start}" -lt "${#body}" ]]'
+t 'an installation goes on after a power cut' '
+  /usr/bin/sync() { [[ "$1" == -f ]] || stat -c %i "$1" >>"${W}/safe"; }
+  redgres_journal_begin; redgres_journal_start; redgres_journal_stage redis; redgres_manifest_set redis_container redgres-redis
+  for file in journal manifest; do grep -qx "$(stat -c %i "${W}/state/${file}")" "${W}/safe" || { echo "${file} would be empty"; exit 1; }; done
+  # What a stage has written is safe before the next one is noted.
+  /usr/bin/sync() { [[ "$1" != -f ]] || { [[ " $* " == *" /etc "*" /var/lib "* ]] && cp "${W}/state/journal" "${W}/then"; }; }
+  redgres_journal_stage postgres; grep -qx stage=redis "${W}/then"; grep -qx stage=postgres "${W}/state/journal"
+  # So are the files of a package, which rpm does not wait for.
+  redgres_package_installed() { [[ -e "${W}/here" ]]; }; redgres_dnf() { : >"${W}/here"; }; redgres_rpm_version() { echo 1; }
+  /usr/bin/sync() { [[ ! -e "${W}/here" ]] || echo "$*" >"${W}/synced"; }; redgres_dnf_install demo; [[ "$(<"${W}/synced")" == "-f /usr" ]]
+  # On a full disk the record from before stays.
+  /usr/bin/sync() { return 1; }; fails redgres_journal_stage tools; said "could not be written"; grep -qx stage=postgres "${W}/state/journal"'
 t 'a power failure leaves the old unit or the new one, never half of it' "${releases}"'
   export REDGRES_UNIT_PATH="${W}/redgres.service"; echo "the old unit" >"${REDGRES_UNIT_PATH}"
   # What a power failure in the middle leaves: whoever writes stops half way.
