@@ -233,6 +233,7 @@ A server for 10 to 20 websites has to share its connections, and one of them mus
 | What | Below 4 GB of memory | 4 GB and more | File |
 |---|---|---|---|
 | Clients of PgBouncer: of all, of one database, of one user | 1000, 400, 400 | 1000, 400, 400 | `/etc/pgbouncer/pgbouncer.ini` |
+| Clients that wait at its door until it takes them, `listen_backlog` | 1024 | 1024 | the same |
 | Connections of one database behind it | 5, one more with a second user | 8, one more with a second user | the same |
 | Connections of PostgreSQL, and of these for the console | 100 and 10 | 200 and 10 | `conf.d/redgres-limits.conf` |
 | A transaction that does nothing | ends after 10 minutes | the same | the same |
@@ -241,7 +242,8 @@ A server for 10 to 20 websites has to share its connections, and one of them mus
 - The folder is `/etc/postgresql/<version>/main/conf.d`. PgBouncer before 1.24 does not know the limits for the clients of one database and of one user, and gets none.
 - **What you changed stays.** Neither an update nor another installation writes `redgres-limits.conf` a second time, and in `pgbouncer.ini` an update changes only the lines that are as the installer of 1.5.1 wrote them. If you gave a website a `pool_size` of its own there, it keeps it, and the limit for one database (`max_db_connections`) is not set. The update adds one line, `postgres` under `[databases]`, when there is none: PgBouncer asks for passwords there. Leave its `max_db_connections` high, because when all of them are taken, nobody can sign in. To have none of the limits of PostgreSQL, empty the file and leave it there.
 - **The two numbers of connections of PostgreSQL count from its next restart.** The end of the update says so, and the page **Updates and clean-up** says it at PostgreSQL until you restarted it there. Everything else counts at once, and nothing is restarted for it.
-- After a change of yours: `systemctl reload pgbouncer`, or a restart of PostgreSQL.
+- **Programs should keep their connections open.** A sign-in costs PgBouncer some milliseconds of one processor. A program that opens a connection for each request gets 50 to 110 of them in a second on a small server, and thousands with connections that stay. When 800 clients come at the same moment, after a restart for example, the last one is in after 7 seconds with two processors and 14 with one.
+- After a change of yours: `systemctl reload pgbouncer`, or a restart of PostgreSQL. `listen_backlog` counts only from a restart of PgBouncer, which cuts the clients off for a moment. The update of 1.6.3 adds it and does not restart for it.
 - One website that needs more gets a line of its own under `[databases]` in `pgbouncer.ini`, for example `shop = host=127.0.0.1 port=5432 pool_size=16 max_db_connections=16`. Its user can hold 20 connections in all.
 - More than about 20 websites, or programs that need more connections: raise `max_connections` first and the pools after it. The pools of all databases together have to stay below it, by 13 at least. Each connection that works takes memory.
 - **After going back to 1.5.1 or older**, put a `#` in front of the line `temp_file_limit` in `redgres-limits.conf` before you restore a large database, and run `sudo -u postgres psql -c "SELECT pg_reload_conf()"`. A restore of 1.5.1 keeps to that limit. When a large index needs more, it says that the backup is damaged, although it is not. Take the `#` away again after the next upgrade and run the same command, because no update writes this file a second time.

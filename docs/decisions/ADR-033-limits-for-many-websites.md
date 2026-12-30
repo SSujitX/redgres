@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-12-28
+Changed: 2026-12-30, room for clients that come at the same moment ([addition](#addition-of-30-december-2026-800-clients-that-come-at-the-same-moment))
 Changes: [ADR-020](ADR-020-live-stats-and-server-care.md) (the page says when settings wait for a restart), [ADR-028](ADR-028-extensions-of-postgresql-from-the-console.md) (point 10: which waiting settings hold up a restart for an extension), OPS-001
 
 ## Context
@@ -78,3 +79,21 @@ In transaction mode PgBouncer has no setting against either. So the page of a da
 - **A restart of PostgreSQL in the update.** All websites would be away at a moment that nobody chose.
 - **`ALTER SYSTEM`.** It wins over every file in `conf.d`, so it would undo what an owner writes there later.
 - **Telling the owner how to make PostgreSQL restart**, instead of doing it. The night in which it ends by itself is when nobody reads it.
+
+## Addition of 30 December 2026: 800 clients that come at the same moment
+
+On small rented servers `deploy/tests/vm/load.sh` found 396 to 760 of its 800 clients at PgBouncer, although every request was answered. Measured with PgBouncer 1.26.2 on Ubuntu 24.04, with the processors limited and the clients on the same server:
+
+| Processors | Until the last of 800 was in, while the others worked | Pages in 40 seconds |
+|---|---|---|
+| 2 | 7 s | 55,000 |
+| 1 | 14 s | 25,000 |
+| 0.6 | 25 s | 13,000 |
+
+- **It is the processor.** PgBouncer works with one thread. A sign-in costs it 2.6 ms, most of that for the encryption, and the program about as much. The test looked after ten seconds and gave each connection 15, which was too early on a slow server. It now waits until all are there, and says how long that took.
+- **It is not** the number of open files (8192, point 7), the limit of the kernel for waiting connections (4096), or the pool that asks for passwords: more connections there changed nothing.
+- **The queue at the door was too short, too.** PgBouncer lets 128 connections wait until it takes them (`listen_backlog`). When more come at once, Linux drops them, and they knock again after one, three and seven seconds. With one processor up to 15 of 114 programs that connected during such a rush waited longer than a second, 2.5 at most. `listen_backlog = 1024` has room for all clients that PgBouncer takes, and none is dropped. The last client is not in earlier for it: that is the work above.
+
+**What a website notices.** Nothing, while it keeps its connections open: 40 new ones take a fifth of a second. After a restart of PgBouncer or of the server all of them come back together, and the last one waits as long as the table says. A program that opens a connection for each request pays for it each time: the server then answers 50 to 110 requests of one query in a second, and 6,000 to 12,000 with connections that stay open. So the documentation of the console says to keep them open.
+
+**An update** adds the line below `listen_port`, also where the owner changed the numbers, unless there is a `listen_backlog` already. PgBouncer reads it only when it starts, so it counts from its next restart, and nothing asks for one: without it all is as before. **After a rollback** the line stays. Every PgBouncer knows it.

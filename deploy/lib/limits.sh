@@ -168,6 +168,7 @@ redgres_pgbouncer_fit() {
         next
       }
       have[name($0)] = 1
+      if (name($0) == "listen_port") port = NR
       if (ours($0)) old = 1
     }
     END {
@@ -200,6 +201,10 @@ redgres_pgbouncer_fit() {
           # owner, too, and make them smaller.
           if (!own) add("max_db_connections", pool + 1)
         } else print line[i]
+        # All clients come back at the same moment when PgBouncer restarts. It lets one after the
+        # other in, and with its usual 128 places Linux turns the others away, who knock again after
+        # a second or more. No number of the owner, so it does not depend on the mark above.
+        if (i == port) add("listen_backlog", 1024)
       }
     }'
 }
