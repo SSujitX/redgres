@@ -3,9 +3,12 @@ package localpeer
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net"
 	"net/netip"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,15 +39,7 @@ func listen(t *testing.T, network, address string) net.Listener {
 // bothWays runs a test with the quick way and with the tables.
 func bothWays(t *testing.T, test func(t *testing.T)) {
 	t.Run("asked", func(t *testing.T) {
-		before := askFirst
-		t.Cleanup(func() { askFirst = before })
-		askFirst = func(there, here netip.AddrPort) (view, error) {
-			seen, err := before(there, here)
-			if err != nil && !errors.Is(err, errUnknown) {
-				t.Skipf("this kernel does not answer: %v", err)
-			}
-			return seen, err
-		}
+		onlyAsk(t)
 		test(t)
 	})
 	t.Run("read", func(t *testing.T) {
@@ -53,6 +48,18 @@ func bothWays(t *testing.T, test func(t *testing.T)) {
 		askFirst = func(_, _ netip.AddrPort) (view, error) { return view{}, errUnknown }
 		test(t)
 	})
+}
+
+func onlyAsk(t *testing.T) {
+	before := askFirst
+	t.Cleanup(func() { askFirst = before })
+	askFirst = func(there, here netip.AddrPort) (view, error) {
+		seen, err := before(there, here)
+		if err != nil && !errors.Is(err, errUnknown) {
+			t.Skipf("this kernel does not answer: %v", err)
+		}
+		return seen, err
+	}
 }
 
 func TestTheServerIsOfThisAccount(t *testing.T) { bothWays(t, theServerIsOfThisAccount) }
@@ -126,6 +133,68 @@ func theServerIsOfAnotherAccount(t *testing.T) {
 			t.Fatalf("the connection that it had not taken: %v", err)
 		}
 	})
+}
+
+// The service and the program of another account take turns at the port, as fast as they can,
+// and each takes some connections late. What is sent after the check never goes to the wrong one.
+// Reading the tables takes too long for this pace.
+func TestTheyTakeTurnsAtThePort(t *testing.T) {
+	onlyAsk(t)
+	place := listen(t, "tcp4", "127.0.0.1:0")
+	address := place.Addr().String()
+	_ = place.Close()
+	localpeertest.As(t, func() {})
+	end := time.Now().Add(2 * time.Second)
+	// serve counts the connections that brought something.
+	serve := func(told *atomic.Int64) {
+		for time.Now().Before(end) {
+			listener, err := net.Listen("tcp4", address)
+			if err != nil {
+				time.Sleep(100 * time.Microsecond)
+				continue
+			}
+			_ = listener.(*net.TCPListener).SetDeadline(time.Now().Add(5 * time.Millisecond))
+			for range 1 + rand.IntN(5) {
+				time.Sleep(rand.N(time.Millisecond))
+				conn, err := listener.Accept()
+				if err != nil {
+					break
+				}
+				_ = conn.SetReadDeadline(time.Now().Add(5 * time.Millisecond))
+				if n, _ := conn.Read(make([]byte, 16)); n > 0 {
+					told.Add(1)
+				}
+				_ = conn.Close()
+			}
+			_ = listener.Close()
+		}
+	}
+	var service, thief atomic.Int64
+	var refused int
+	var both sync.WaitGroup
+	both.Go(func() { serve(&service) })
+	both.Go(func() { localpeertest.As(t, func() { serve(&thief) }) })
+	for time.Now().Before(end) {
+		conn, err := net.Dial("tcp4", address)
+		if err != nil {
+			continue
+		}
+		var other OtherAccount
+		if err := CheckServer(context.Background(), conn); err == nil {
+			_, _ = conn.Write([]byte("a password"))
+		} else if errors.As(err, &other) {
+			refused++
+		}
+		_ = conn.Close()
+	}
+	both.Wait()
+	t.Logf("the service was told %d times, the other one %d times, and refused %d times", service.Load(), thief.Load(), refused)
+	if thief.Load() > 0 {
+		t.Error("a password went to the other account")
+	}
+	if service.Load() == 0 || refused == 0 {
+		t.Error("they did not take turns")
+	}
 }
 
 // A page can open a connection of its own to Redis or PostgreSQL, so the check may not cost
