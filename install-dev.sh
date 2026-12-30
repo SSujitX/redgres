@@ -370,7 +370,9 @@ redgres_wait_for_healthz() {
   local healthz="${1:-http://127.0.0.1:8790/api/v1/healthz}" tries="${2:-20}"
   local ok=0 n
   for ((n = 0; n < tries; n++)); do
-    if curl -fsS --connect-timeout 2 --max-time 5 "${healthz}" >/dev/null 2>&1; then
+    # Root holds the port also while no console runs (ADR-038), and then a question only waits.
+    if { ! systemctl is-active --quiet redgres-console.socket || systemctl is-active --quiet redgres.service; } 2>/dev/null &&
+      curl -fsS --connect-timeout 2 --max-time 5 "${healthz}" >/dev/null 2>&1; then
       ok=1
       break
     fi
@@ -1094,9 +1096,10 @@ redgres_write_app_unit() {
 redgres_bootstrap_ufw_helper_body() {
   cat <<'REDGRES_BOOTSTRAP_UFW_HELPER'
 #!/bin/bash
-# Removes every UFW or firewalld rule for the first-run console port 8989, then proves
-# none remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
-# writes the request file. Rules for other ports are never touched.
+# Closes the first-run console port 8989: the socket that root holds there, and every UFW or
+# firewalld rule for it. Then proves that none remain. Root only:
+# redgres-bootstrap-ufw-remove.path starts it when the app writes the request file. Rules for
+# other ports are never touched.
 set -euo pipefail
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -1120,6 +1123,15 @@ fail() {
   fi
   exit 1
 }
+
+# The console has let go of the port, and root still holds it (ADR-038).
+socket=/etc/systemd/system/redgres-setup.socket
+if [[ -e "${socket}" ]]; then
+  systemctl disable --now redgres-setup.socket >/dev/null 2>&1 || true
+  ! systemctl is-active --quiet redgres-setup.socket || fail 'systemd did not close the port'
+  rm -f -- "${socket}"
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
 
 # First matching rule number. Only the destination ("To") column counts, so
 # 18989, an address, a source port, or a comment containing 8989 is no match.
@@ -1322,6 +1334,22 @@ redgres_install_bootstrap_firewall() {
   redgres_install_bootstrap_ufw_helper
   # Closed for good, on an installation that kept its records. It needs no rule again.
   [[ -e "${REDGRES_STATE_DIR:-/var/lib/redgres}/bootstrap.closed" ]] || redgres_ufw_restrict_bootstrap || true
+}
+
+# Before the first start: from then on root holds the ports of the console (ADR-038). An older
+# release opens them itself. ARGS: DEPLOY_DIR BINARY
+redgres_install_console_ports() {
+  local dir="$1"
+  [[ -f "${dir}/lib/port_units.sh" ]] || return 0
+  (
+    # shellcheck disable=SC2034 # for the files below
+    script_dir="${dir}"
+    for lib in common platform platform_rhel app_install port_units; do
+      # shellcheck disable=SC1090
+      source "${dir}/lib/${lib}.sh"
+    done
+    redgres_install_port_units "$2"
+  )
 }
 
 # The root helpers and jobs of the console. Their units come with the release; an older
@@ -2558,6 +2586,8 @@ redgres_install_application() {
   redgres_write_app_unit "${OPT_ROOT}/current/redgres" "${UNIT_PATH}"
   redgres_install_bootstrap_firewall
   redgres_chown_app_state
+  redgres_install_console_ports "${WORKDIR}/extract/installer" "${OPT_ROOT}/current/redgres" ||
+    log '  Root does not hold the ports of the console, so another account of this server can take\n  them while it restarts. Run the same command with --force to try once more.'
 
   systemctl daemon-reload
   MISSING="$(redgres_missing_connections "${ETC_ROOT}/redgres.env")"

@@ -7,7 +7,6 @@ set -euo pipefail
 
 REDGRES_OPT_ROOT="${REDGRES_OPT_ROOT:-/opt/redgres}"
 REDGRES_UNIT_PATH="${REDGRES_UNIT_PATH:-/etc/systemd/system/redgres.service}"
-REDGRES_HEALTHZ_URL="${REDGRES_HEALTHZ_URL:-http://127.0.0.1:8790/api/v1/healthz}"
 
 redgres_update_print_skip_matrix() {
   cat <<'EOF'
@@ -238,10 +237,26 @@ redgres_unit_file_ready() {
   /usr/bin/sync "$1.next" && /usr/bin/mv -fT -- "$1.next" "$1"
 }
 
+redgres_healthz_url() {
+  local address
+  if [[ -n "${REDGRES_HEALTHZ_URL:-}" ]]; then
+    printf '%s' "${REDGRES_HEALTHZ_URL}"
+    return 0
+  fi
+  address="$(redgres_env_value REDGRES_ADDRESS "$(redgres_settings_file)")"
+  # The web process can write to that file.
+  [[ "${address}" =~ ^(127(\.[0-9]{1,3}){3}|localhost|\[::1\]):[0-9]{1,5}$ ]] || address=127.0.0.1:8790
+  printf 'http://%s/api/v1/healthz' "${address}"
+}
+
 # Bash asks itself where the owner has removed curl: an update that nobody looked at is
 # never called done. ARGS: [SERVICE]. With one, whether the console gets into it.
 redgres_healthz_answers() {
-  local url="${REDGRES_HEALTHZ_URL}${1:+?service=$1}"
+  local url
+  url="$(redgres_healthz_url)${1:+?service=$1}"
+  # Root holds the port also while no console runs (ADR-038), and then a question only waits.
+  ! systemctl is-active --quiet redgres-console.socket 2>/dev/null ||
+    systemctl is-active --quiet redgres.service 2>/dev/null || return 1
   if [[ -x /usr/bin/curl ]]; then
     /usr/bin/curl -fsS --connect-timeout 2 --max-time 8 "${url}" >/dev/null 2>&1
     return $?
@@ -255,7 +270,7 @@ redgres_healthz_answers() {
 # ARGS: [TRIES [SERVICE...]]. Since 1.6.1 the console runs also while PostgreSQL or Redis do
 # not answer, so whoever wants to know whether it gets into them has to name them.
 redgres_probe_healthz() {
-  local i service missing
+  local i service missing started="${SECONDS}"
   if [[ "${REDGRES_SKIP_HEALTHZ:-}" == "1" ]]; then
     redgres_log 'health_gate: skipped (REDGRES_SKIP_HEALTHZ=1)'
     return 0
@@ -269,6 +284,8 @@ redgres_probe_healthz() {
       redgres_log 'health_gate: ok'
       return 0
     fi
+    # One that starts and hangs, or ends at once, keeps every question waiting.
+    [[ "${missing}" != healthz ]] || ((SECONDS - started < 3 * ${1:-30})) || break
     /usr/bin/sleep 1
   done
   case "${missing}" in
@@ -842,6 +859,12 @@ redgres_recover_unfinished() {
   fi
 }
 
+# ARGS: BINARY. The version that starts next: root holds the ports for it, or it opens them itself.
+redgres_fit_ports() {
+  [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_hold_ports >/dev/null 2>&1 || return 0
+  redgres_hold_ports "$1"
+}
+
 redgres_restore_previous_release() {
   local previous="$1" current_link="$2" rc=0 going_back=1
   redgres_settings_back || true
@@ -852,6 +875,7 @@ redgres_restore_previous_release() {
   fi
   /usr/bin/ln -sfn "${previous}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"
+  redgres_fit_ports "${current_link}/redgres" || true
   redgres_release_state_folder "${current_link}/redgres"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_fit_backup_timer >/dev/null 2>&1; then
     redgres_fit_backup_timer "${current_link}/redgres" || true
@@ -1197,6 +1221,7 @@ UNCHANGED
     /usr/bin/mv -T -- "${dest}" "${REDGRES_UPDATE_REPAIR_BACKUP}"
     redgres_stage_release_dir "${dest}" "${binary_src}" "${version_src}" "${staging}"
   fi
+  redgres_fit_ports "${dest}/redgres" || redgres_die "${REDGRES_PORT_TAKEN:-the port of the console could not be taken}"
 
   /usr/bin/ln -sfn "${dest}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"
@@ -1334,6 +1359,7 @@ redgres_rollback_apply() {
     if ! redgres_restore_rollback_runtime "${dest}"; then
       redgres_die 'rollback target lacks a version-matched config and TLS-helper snapshot'
     fi
+    redgres_fit_ports "${dest}/redgres" || redgres_die "${REDGRES_PORT_TAKEN:-the port of the console could not be taken}"
   fi
   /usr/bin/ln -sfn "${dest}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"

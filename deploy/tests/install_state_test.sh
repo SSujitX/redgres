@@ -20,7 +20,7 @@ t() {
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
     script_dir="${REPO}/deploy"
-    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate limits swap app_install finish backup_units helper_units release; do
+    for lib in common ui progress pins state questions redis_acl platform platform_rhel mutate limits swap app_install finish backup_units helper_units port_units release; do
       [[ ! -f "${REPO}/deploy/lib/${lib}.sh" ]] || source "${REPO}/deploy/lib/${lib}.sh"
     done
     export REDGRES_INSTALL_STATE_DIR="${W}/state" REDGRES_ETC_DIR="${W}/etc" REDGRES_VAR_DIR="${W}/var" REDGRES_PG_ROOT="${W}/pg"

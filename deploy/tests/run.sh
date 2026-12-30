@@ -37,7 +37,7 @@ fail() {
 # that they are in different parts.
 all_suites=(uninstall_scope_test.sh one_command_test.sh install_state_test.sh ufw_helper_test.sh
   release_retry_test.sh upgrade_screen_test.sh progress_test.sh uninstall_question_test.sh uninstall_cloudflare_test.sh
-  certificate_job_test.sh)
+  certificate_job_test.sh ports_test.sh)
 run_suites() {
   local index suite suite_rc
   local -a suites=()

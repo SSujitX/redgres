@@ -86,7 +86,7 @@ helper_from() {
 }
 prepare() {
   sed -e "s#^PATH=.*#PATH=${work}/bin:/usr/bin:/bin#" \
-    -e "s#/var/lib/redgres#${work}/state#g" \
+    -e "s#/var/lib/redgres#${work}/state#g" -e "s#/etc/systemd/system#${work}/units#g" \
     -e 's#"${EUID}" -ne 0#"${TEST_UID:-0}" -ne 0#' <(helper_from "$1") >"${work}/helper.sh"
 }
 
@@ -101,6 +101,34 @@ for source in canonical install.sh upgrade.sh install-dev.sh scripts/install-sum
     bad "${source}: active ufw (rc=${rc} left='$(remaining)' state='$(state)')"
   fi
 done
+
+# Root holds the port, too (ADR-038), and lets go of it before the firewall closes.
+cat >"${work}/bin/systemctl" <<'FAKE'
+#!/bin/sh
+echo "systemctl $*" >>"${FAKE_UFW}/calls"
+case "$1" in disable) [ -e "${FAKE_UFW}/socket-stays" ] || rm -f "${FAKE_UFW}/listens" ;; is-active) [ -e "${FAKE_UFW}/listens" ] ;; esac
+FAKE
+chmod +x "${work}/bin/systemctl"
+for source in canonical install.sh uninstall.sh; do
+  prepare "${source}"
+  seed
+  mkdir -p "${work}/units"
+  : >"${FAKE_UFW}/listens"
+  : >"${work}/units/redgres-setup.socket"
+  bash "${work}/helper.sh" >/dev/null 2>&1 || true
+  check "${source}: the socket of root goes with the rules" test ! -e "${FAKE_UFW}/listens" -a ! -e "${work}/units/redgres-setup.socket" -a "$(remaining)" == "${kept}" \
+    -a "$(head -n 1 "${FAKE_UFW}/calls")" == 'systemctl disable --now redgres-setup.socket' -a -z "$(state)"
+done
+prepare canonical
+seed
+bash "${work}/helper.sh" >/dev/null 2>&1
+check 'a server where root holds nothing is not asked about it' test "$(grep -c systemctl "${FAKE_UFW}/calls")" -eq 0
+seed
+: | tee "${FAKE_UFW}/listens" "${FAKE_UFW}/socket-stays" >"${work}/units/redgres-setup.socket"
+rc=0
+bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
+check 'a socket that stays open is a failure, not success' test "${rc}:$(state)" == '1:bootstrap-ufw-remove.failed '
+rm -rf "${work}/units" "${work}/bin/systemctl"
 
 prepare canonical
 seed

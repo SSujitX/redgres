@@ -689,6 +689,8 @@ redgres_install_application() {
   redgres_write_app_unit "${OPT_ROOT}/current/redgres" "${UNIT_PATH}"
   redgres_install_bootstrap_firewall
   redgres_chown_app_state
+  redgres_install_console_ports "${WORKDIR}/extract/installer" "${OPT_ROOT}/current/redgres" ||
+    log '  Root does not hold the ports of the console, so another account of this server can take\n  them while it restarts. Run the same command with --force to try once more.'
 
   systemctl daemon-reload
   MISSING="$(redgres_missing_connections "${ETC_ROOT}/redgres.env")"

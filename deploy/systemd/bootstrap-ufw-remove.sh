@@ -1,7 +1,8 @@
 #!/bin/bash
-# Removes every UFW or firewalld rule for the first-run console port 8989, then proves
-# none remain. Root only: redgres-bootstrap-ufw-remove.path starts it when the app
-# writes the request file. Rules for other ports are never touched.
+# Closes the first-run console port 8989: the socket that root holds there, and every UFW or
+# firewalld rule for it. Then proves that none remain. Root only:
+# redgres-bootstrap-ufw-remove.path starts it when the app writes the request file. Rules for
+# other ports are never touched.
 set -euo pipefail
 umask 077
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -25,6 +26,15 @@ fail() {
   fi
   exit 1
 }
+
+# The console has let go of the port, and root still holds it (ADR-038).
+socket=/etc/systemd/system/redgres-setup.socket
+if [[ -e "${socket}" ]]; then
+  systemctl disable --now redgres-setup.socket >/dev/null 2>&1 || true
+  ! systemctl is-active --quiet redgres-setup.socket || fail 'systemd did not close the port'
+  rm -f -- "${socket}"
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
 
 # First matching rule number. Only the destination ("To") column counts, so
 # 18989, an address, a source port, or a comment containing 8989 is no match.
