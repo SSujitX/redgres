@@ -2,7 +2,7 @@
 
 | ID | Risk | Likelihood/impact | Mitigation | Exit evidence |
 |---|---|---|---|---|
-| R-001 | Copied production Fernet records not proven decryptable in Go | Medium/Critical | In-process fixture decrypt exists in `internal/secrets` (Python `cryptography==49.0.0`); Gate 4 copied-record dry run and immutable secret backup remain | 100% sampled production records decrypt read-only |
+| R-001 | Copied production Fernet records not proven decryptable in Go | Medium/Critical | In-process fixture decrypt exists in `internal/secrets` (Python `cryptography==49.0.0`), and `TestLiveOldVault` reads a whole vault that the older console made, without changing it; Gate 4 copied-record dry run and immutable secret backup remain | 100% sampled production records decrypt read-only |
 | R-002 | PostgreSQL destructive policy targets system/shared data | Medium/Critical | Central protected policy, re-read, confirmations, integration/fault tests | Protected matrix passes with flags enabled |
 | R-003 | Redis custom commands grant escalation or break apps | Medium/High | Explicit versioned allow-list + representative workloads | Supported Redis-series integration matrix |
 | R-004 | One owner/login increases blast radius | Medium/High | Access outer layer, Argon2id, server sessions, the password again for what changes data or the server, API keys with chosen capabilities, audit | Security test/review |
@@ -12,7 +12,7 @@
 | R-008 | Release rollback incompatible with migrated SQLite | Medium/High | Schema compatibility metadata, expand/contract migrations | Upgrade/rollback suite |
 | R-009 | Runtime artifacts/secrets enter public Git | Medium/Critical | Ignore rules, provenance review, secret scanning, clean import | History/diff scan |
 | R-010 | Legacy and Redgres port/route conflict | Medium/Medium | Stage on 8790, route inventory, listener checks | Coexistence verification |
-| R-011 | Cross-store PostgreSQL password rotation leaves unknown secret | Medium/High | Operation state, retry/compensation, block concurrent rotation, incident path | Fault-injection tests |
+| R-011 | Cross-store PostgreSQL password rotation leaves unknown secret | Medium/High | The role and its saved password change in one transaction, and Reveal shows only a password that the server takes (ADR-004, ADR-023) | `TestLivePasswordsSurviveKills`, `TestLiveVaultRefusesARolePassword`, `TestLiveVaultRefusesARedisPassword`, `TestLiveTwoPasswordChangesAtOnce` |
 | R-012 | Externally managed Redis ACL rewritten incorrectly | Medium/High | Detect unrepresentable rules, read-only/adoption gate | Import/adoption tests |
 | R-013 | One-host resource contention harms databases | Medium/High | Live sizing, Redis maxmemory, PG tuning, resource limits, capacity alerts | Load/capacity report |
 | R-014 | Documentation diverges from code | High/Medium | Traceability, generated config/API refs, PR checks | CI/doc review evidence |

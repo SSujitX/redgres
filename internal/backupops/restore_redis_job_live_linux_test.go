@@ -1,6 +1,7 @@
 package backupops
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,7 +45,7 @@ func (h *liveHost) redisBackup(live *liveRedis) string {
 	set, err := catalog.newSet()
 	must(err)
 	defer set.close()
-	artifact, err := set.add(h.t.Context(), backup.ArtifactKindRedisRDB, "redis", redisDumpName, func(to *os.File) error {
+	artifact, err := set.add(h.t.Context(), backup.ArtifactKindRedisRDB, "redis", redisDumpName, func(_ context.Context, to *os.File) error {
 		_, err := to.ReadFrom(dump)
 		return err
 	})

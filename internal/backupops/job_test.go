@@ -846,7 +846,7 @@ func placeSetBy(t *testing.T, r *runner, by backupwork.By, at time.Time, tested 
 	for _, name := range databases {
 		name, bad := strings.CutPrefix(name, "-")
 		kind := map[bool]string{false: backup.ArtifactKindPostgresDatabase, true: backup.ArtifactKindPostgresUnverified}[bad]
-		if _, err := set.add(t.Context(), kind, name, name+".dump", func(f *os.File) error { _, err := f.WriteString(name); return err }); err != nil {
+		if _, err := set.add(t.Context(), kind, name, name+".dump", func(_ context.Context, f *os.File) error { _, err := f.WriteString(name); return err }); err != nil {
 			t.Fatal(err)
 		}
 	}

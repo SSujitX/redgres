@@ -2,7 +2,7 @@ import type { Finding } from "../../api/status";
 import type { SectionId, SettingsPart, UpdatesPart } from "../../nav";
 import { formatMinute } from "../../text/auditText";
 import { duration } from "../server/words";
-import { placeOf, sentenceOf, type Place } from "./findings";
+import { holderOf, placeOf, sentenceOf, type Place } from "./findings";
 
 type FindingsListProps = {
   findings: Finding[];
@@ -66,11 +66,13 @@ export default function FindingsList({ findings, onNavigate, onOpenSettings, onO
         {findings.map((finding) => {
           const place = placeOf(finding);
           const since = sinceText(finding, now);
+          const holder = holderOf(finding);
           return (
             <li key={finding.id} className={`finding-${finding.level}`}>
               <span className="finding-mark" aria-hidden="true" />
               <p>
                 {sentenceOf(finding, now)}
+                {holder ? ` ${holder}` : null}
                 {since ? (
                   <>
                     {" "}

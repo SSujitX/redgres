@@ -167,8 +167,8 @@ func TestPostgresRowsDeleteFlagOffBeforeDecode(t *testing.T) {
 	if cat.DeleteRowsCalls != 0 || cat.LastPrimaryKeyKey != "" {
 		t.Fatalf("PostgreSQL on flag off: calls=%d pk=%q", cat.DeleteRowsCalls, cat.LastPrimaryKeyKey)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("flag off wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+1 {
+		t.Fatalf("flag off, audit events: %d -> %d", before, after)
 	}
 }
 
@@ -217,12 +217,12 @@ func TestPostgresRowsDeleteUnknownPrimaryKeyColumn(t *testing.T) {
 	if cat.DeleteRowsCalls != 0 {
 		t.Fatalf("DML on unknown field: %d", cat.DeleteRowsCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("unknown field wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+1 {
+		t.Fatalf("unknown field, audit events: %d -> %d", before, after)
 	}
 }
 
-func TestPostgresRowsDeleteConfirmationMismatchNoAudit(t *testing.T) {
+func TestPostgresRowsDeleteConfirmationMismatch(t *testing.T) {
 	cat := rowDeleteCatalog()
 	srv := rowDeleteServer(t, cat, true)
 	seedOwner(t, srv)
@@ -253,8 +253,8 @@ func TestPostgresRowsDeleteConfirmationMismatchNoAudit(t *testing.T) {
 	if cat.DeleteRowsCalls != 0 || cat.LastPrimaryKeyKey != "" {
 		t.Fatalf("PostgreSQL on confirmation fail: calls=%d pk=%q", cat.DeleteRowsCalls, cat.LastPrimaryKeyKey)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("confirmation wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+3 {
+		t.Fatalf("confirmation, audit events: %d -> %d", before, after)
 	}
 }
 
@@ -385,8 +385,8 @@ func TestPostgresRowsDelete500Cap(t *testing.T) {
 	if cat.DeleteRowsCalls != 0 || cat.LastPrimaryKeyKey != "" {
 		t.Fatalf("DML over cap: calls=%d pk=%q", cat.DeleteRowsCalls, cat.LastPrimaryKeyKey)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("over cap wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+1 {
+		t.Fatalf("over cap, audit events: %d -> %d", before, after)
 	}
 	atCap := make([]string, postgresadmin.MaxRowDeleteValues)
 	for i := range atCap {
@@ -419,8 +419,8 @@ func TestPostgresRowsDeleteRejectsNullObjectArrayValues(t *testing.T) {
 	if cat.DeleteRowsCalls != 0 {
 		t.Fatalf("DML on invalid values: %d", cat.DeleteRowsCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("invalid values wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+5 {
+		t.Fatalf("invalid values, audit events: %d -> %d", before, after)
 	}
 }
 

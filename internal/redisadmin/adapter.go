@@ -59,14 +59,24 @@ func (c goRedisClient) ACLSetUser(ctx context.Context, username string, rules ..
 	if c.inner == nil {
 		return ErrUnavailable
 	}
-	return c.inner.ACLSetUser(ctx, username, rules...).Err()
+	return orLost(c.inner.ACLSetUser(ctx, username, rules...).Err())
+}
+
+// orLost tells an answer that was lost from a refusal: Redis may have done it then.
+func orLost(err error) error {
+	var refused redis.Error
+	if err == nil || errors.As(err, &refused) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrOutcomeUnknown, err)
 }
 
 func (c goRedisClient) ACLDelUser(ctx context.Context, username string) (int64, error) {
 	if c.inner == nil {
 		return 0, ErrUnavailable
 	}
-	return c.inner.ACLDelUser(ctx, username).Result()
+	n, err := c.inner.ACLDelUser(ctx, username).Result()
+	return n, orLost(err)
 }
 
 func (c goRedisClient) ACLSave(ctx context.Context) error {

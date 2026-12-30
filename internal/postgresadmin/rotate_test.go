@@ -87,8 +87,8 @@ func TestServiceRotateEligibilityRejectsWithoutAlter(t *testing.T) {
 			if got.Password != "" {
 				t.Fatal("must not return password")
 			}
-			if cat.AlterRolePasswordCalls != 0 || cat.UpsertCalls != 0 {
-				t.Fatalf("must not ALTER/upsert: alter=%d upsert=%d", cat.AlterRolePasswordCalls, cat.UpsertCalls)
+			if cat.AlterRolePasswordCalls != 0 {
+				t.Fatalf("must not ALTER: %d", cat.AlterRolePasswordCalls)
 			}
 		})
 	}
@@ -101,25 +101,34 @@ func TestServiceRotateMissingVaultKeyNoAlter(t *testing.T) {
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
-	if cat.AlterRolePasswordCalls != 0 || cat.UpsertCalls != 0 {
+	if cat.AlterRolePasswordCalls != 0 {
 		t.Fatal("missing vault key must not ALTER")
 	}
 }
 
-func TestServiceRotateVaultProbeFailNoAlter(t *testing.T) {
-	// The vault needs a new connection, so a full server is noticed here first.
+// A rotation that fails has changed nothing, and a reason that the owner can do something
+// about is kept.
+func TestServiceRotateFailureSaysWhatHappened(t *testing.T) {
+	canary := "postgresql://canary-rotate-secret@10.0.0.1/db"
 	full := Unavailable{Reason: ReasonTooManyConnections, Message: serverFullMessage(100), Limit: 100}
-	for given, want := range map[error]error{ErrVaultUnavailable: ErrUnavailable, mapVaultError(full): full} {
+	failed := Unavailable{Message: rotateFailedMessage}
+	for given, want := range map[error]error{
+		errors.New(canary): failed,
+		ErrUnavailable:     failed,
+		full:               full,
+		errOutcomeUnknown:  OutcomeUnknown{Message: rotateUnknownMessage},
+		errPasswordEnded:   passwordEnded("app_project_a"),
+	} {
 		cat := &MemoryCatalog{
-			Rows:     []CatalogRow{eligibleRotateRow("project_a", "app_project_a")},
-			VaultErr: given,
+			Rows:                 []CatalogRow{eligibleRotateRow("project_a", "app_project_a")},
+			AlterRolePasswordErr: given,
 		}
-		svc := rotateService(t, cat, createVaultKey(t))
-		if _, err := svc.Rotate(context.Background(), "project_a"); err != want {
-			t.Fatalf("err = %v", err)
+		got, err := rotateService(t, cat, createVaultKey(t)).Rotate(context.Background(), "project_a")
+		if err != want || strings.Contains(err.Error(), "canary") {
+			t.Fatalf("err = %v, want %v", err, want)
 		}
-		if cat.AlterRolePasswordCalls != 0 || cat.UpsertCalls != 0 {
-			t.Fatal("vault probe fail must not ALTER")
+		if got.Password != "" || cat.AlterRolePasswordCalls != 1 || len(cat.Ciphertexts) != 0 {
+			t.Fatalf("calls = %d, saved = %d", cat.AlterRolePasswordCalls, len(cat.Ciphertexts))
 		}
 	}
 }
@@ -162,56 +171,7 @@ func TestServiceRotateLockConflictNoSecondAlter(t *testing.T) {
 	}
 }
 
-func TestServiceRotateVaultFailAfterAlterNoPasswordNoReAlter(t *testing.T) {
-	canary := "postgresql://canary-rotate-secret@10.0.0.1/db"
-	cat := &MemoryCatalog{
-		Rows:                []CatalogRow{eligibleRotateRow("project_a", "app_project_a")},
-		UpsertCredentialErr: errors.New(canary),
-	}
-	svc := rotateService(t, cat, createVaultKey(t))
-	got, err := svc.Rotate(context.Background(), "project_a")
-	if !errors.Is(err, ErrVaultUnsynced) {
-		t.Fatalf("err = %v", err)
-	}
-	if err != nil && (strings.Contains(err.Error(), canary) || strings.Contains(err.Error(), "canary-rotate-secret")) {
-		t.Fatalf("leaked canary: %v", err)
-	}
-	if got.Password != "" {
-		t.Fatal("must not return password after vault fail")
-	}
-	if cat.AlterRolePasswordCalls != 1 {
-		t.Fatalf("must not re-ALTER: %d", cat.AlterRolePasswordCalls)
-	}
-	if cat.UpsertCalls != vaultUpsertAttempts {
-		t.Fatalf("upsert attempts = %d want %d", cat.UpsertCalls, vaultUpsertAttempts)
-	}
-	if cat.InsertCalls != 0 {
-		t.Fatal("rotate must not use create INSERT")
-	}
-}
-
-func TestServiceRotateUpsertRetriesThenSucceeds(t *testing.T) {
-	cat := &MemoryCatalog{
-		Rows:            []CatalogRow{eligibleRotateRow("project_a", "app_project_a")},
-		UpsertFailTimes: 2,
-	}
-	svc := rotateService(t, cat, createVaultKey(t))
-	got, err := svc.Rotate(context.Background(), "project_a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Password == "" || got.Owner != "app_project_a" {
-		t.Fatalf("got = %#v", got)
-	}
-	if cat.AlterRolePasswordCalls != 1 {
-		t.Fatalf("re-ALTER: %d", cat.AlterRolePasswordCalls)
-	}
-	if cat.UpsertCalls != vaultUpsertAttempts {
-		t.Fatalf("upsert calls = %d", cat.UpsertCalls)
-	}
-}
-
-func TestServiceRotateSuccessEncryptsVaultWithoutInsert(t *testing.T) {
+func TestServiceRotateSavesThePasswordItSets(t *testing.T) {
 	cat := &MemoryCatalog{Rows: []CatalogRow{eligibleRotateRow("project_a", "app_project_a")}}
 	key := createVaultKey(t)
 	svc := rotateService(t, cat, key)
@@ -222,19 +182,13 @@ func TestServiceRotateSuccessEncryptsVaultWithoutInsert(t *testing.T) {
 	if got.Database != "project_a" || got.Owner != "app_project_a" || len(got.Password) != 32 {
 		t.Fatalf("got = %#v", got)
 	}
-	if cat.InsertCalls != 0 {
-		t.Fatal("create INSERT must not run")
-	}
-	if cat.UpsertCalls != 1 {
-		t.Fatalf("upsert calls = %d", cat.UpsertCalls)
-	}
 	if !strings.Contains(cat.LastAlterRoleSQL, `ALTER ROLE "app_project_a" WITH PASSWORD `) {
 		t.Fatalf("sql = %s", cat.LastAlterRoleSQL)
 	}
 	if strings.Contains(cat.LastAlterRoleSQL, got.Password) && !strings.Contains(cat.LastAlterRoleSQL, quoteStringLiteral(got.Password)) {
 		t.Fatal("password must be string-literal quoted")
 	}
-	plain, err := secrets.Decrypt(key, cat.LastUpsertToken)
+	plain, err := secrets.Decrypt(key, cat.Ciphertexts["app_project_a"])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,10 +199,7 @@ func TestServiceRotateSuccessEncryptsVaultWithoutInsert(t *testing.T) {
 
 func TestPoolCatalogRotateNilPoolIsUnavailable(t *testing.T) {
 	var c PoolCatalog
-	if err := c.AlterRolePassword(context.Background(), "app_project_a", "secret"); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("alter: %v", err)
-	}
-	if err := c.UpsertCredential(context.Background(), "app_project_a", "token"); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("upsert: %v", err)
+	if err := c.ChangeRolePassword(context.Background(), "app_project_a", "secret", "token"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("change: %v", err)
 	}
 }

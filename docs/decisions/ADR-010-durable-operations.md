@@ -36,7 +36,7 @@ This slice persists **only** `postgres.database.duplicate`. Other action names m
 
 Never `interrupted` → `running` to retry `CREATE DATABASE` (not idempotent).
 
-Phases of a running duplicate only move forward and are stored before the work they name: `cloning` (role, copy, CONNECT lock, source check) → `transferring_ownership` (object owners, final source check) → `vaulting` (vault row, the last step). A worker failure before `CREATE ROLE` goes `running` → `failed` directly.
+Phases of a running duplicate only move forward and are stored before the work they name: `cloning` (role with its vault row, copy, CONNECT lock, source check) → `transferring_ownership` (object owners, final source check) → `vaulting` (everything is done; up to 1.6.2 the vault row was written here). A worker failure before `CREATE ROLE` goes `running` → `failed` directly.
 
 Idempotent writes: same `(id, from, to)` is a no-op success. Illegal edges leave the row unchanged and return a typed error. Claim `queued`→`running` is one `UPDATE … WHERE status='queued'`.
 
@@ -52,7 +52,7 @@ Allow-list `resource_kind`: `postgres.database`, `postgres.role`, `redis.user`.
 
 ### Proof of origin
 
-`CREATE ROLE` and `COMMENT ON ROLE … IS 'redgres duplicate <operation id>'` commit together. The role is the operation's own only with that comment, and the clone only while that role owns it. Probe and Compensator ignore every other object with the same name.
+`CREATE ROLE`, `COMMENT ON ROLE … IS 'redgres duplicate <operation id>'` and the vault row commit together (since 1.6.3; before, the vault row came last). The role is the operation's own only with that comment, and the clone only while that role owns it. Probe and Compensator ignore every other object with the same name.
 
 ### Reconcile (before the first copy and every 30s)
 
@@ -78,3 +78,7 @@ Forbidden in SQLite `result_json` / `error_json` and in GET JSON: password, cred
 - Duplicate POST is 202 after enqueue. Crash during TEMPLATE cannot safely retry CREATE DATABASE; interrupted work is inspected, not blindly retried.
 - Multi-instance HA still requires a future ADR (leases/heartbeats).
 - Audit `postgres.database.duplicate` stays in the worker (backend-integration), fail-closed after cluster+vault. Optional metadata key `operation_id`. Audit failure after worker success keeps `succeeded` and does not compensate a complete clone.
+
+### Every end of a copy is in the audit log (2026-12-30, 1.6.3)
+
+The worker wrote an event only when a copy had succeeded, so a copy that failed was nowhere in the audit log. Now the store of the operations writes them: `started` in the transaction that accepts the copy, and one end (`success`, `failure`, or `no_answer` for `indeterminate`) in the transaction that ends it. The worker writes none any more. Nothing in the tables changed. A copy that 1.6.2 accepted has no `started` and gets its end all the same; one that 1.6.3 accepted and 1.6.2 ends after a rollback gets its end only when it succeeds.

@@ -43,7 +43,10 @@ Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `
 | POST | `/api/v1/auth/login/code` | Second step of the sign-in; issue session + CSRF |
 | POST | `/api/v1/auth/confirm` | Owner password again, to see saved passwords for 30 minutes |
 | GET | `/api/v1/auth/two-step` | Whether the second step is on |
-| POST | `/api/v1/auth/two-step/start`, `/on`, `/off`, `/recovery-codes` | Turn the second step on and off, new recovery codes |
+| POST | `/api/v1/auth/two-step/start` | Make a secret for the app; the second step is not on yet |
+| POST | `/api/v1/auth/two-step/on` | Turn the second step on, with a code of the app |
+| POST | `/api/v1/auth/two-step/off` | Turn it off |
+| POST | `/api/v1/auth/two-step/recovery-codes` | New recovery codes; the ones before end |
 | POST | `/api/v1/auth/logout` | Delete session |
 | POST | `/api/v1/auth/password` | Change owner password (verify current, invalidate all sessions) |
 | GET | `/api/v1/session` | Return owner identity, rotated CSRF, enabled capabilities/tool links |
@@ -178,7 +181,7 @@ Success `200`:
 }
 ```
 
-`components` is always an array of length 5 in this fixed order, never `null`. `state` is one of `ok`, `unavailable`, `not_configured`, and for `tool_links` also `set_up`. `reason` is omitted except when `state` is `unavailable`, in which case it is `"unreachable"`, or, when the service runs and has answered, `"too_many_connections"` (SQLSTATE 53300, or PgBouncer or Redis has no place left), `"starting"` (57P03, starting or stopping; `LOADING`, Redis reads its data), `"auth_failed"` or `"permission_denied"`, for `postgres_direct` and `redis` `"wrong_version"` (one that this release does not support, or another than the settings expect), and for `redis` `"busy"` (`BUSY`, the script of an application does not end). The payload never includes host, port, DSN, password, token, SQL, driver text, `err.Error()`, version, uptime, or URLs.
+`components` is always an array of length 5 in this fixed order, never `null`. `state` is one of `ok`, `unavailable`, `not_configured`, and for `tool_links` also `set_up`. `reason` is omitted except when `state` is `unavailable`, in which case it is `"unreachable"`, or, when the service runs and has answered, `"too_many_connections"` (SQLSTATE 53300, or PgBouncer or Redis has no place left), `"starting"` (57P03, starting or stopping; `LOADING`, Redis reads its data), `"auth_failed"` or `"permission_denied"`, for `postgres_direct` `"locks_full"` (SQLSTATE 53200 where PostgreSQL takes a lock: it has no room for one more, so nobody can sign in), for `postgres_direct` and `redis` `"wrong_version"` (one that this release does not support, or another than the settings expect), and for `redis` `"busy"` (`BUSY`, the script of an application does not end). The payload never includes host, port, DSN, password, token, SQL, driver text, `err.Error()`, version, uptime, or URLs.
 
 Independent checks, all at the same time, each with a limit of 2s:
 
@@ -194,12 +197,12 @@ Independent checks, all at the same time, each with a limit of 2s:
 
 | Field | Meaning |
 |---|---|
-| `id` | `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down`, `disk_databases`, `disk_backups`, `disk_system`, `redis_save`, `redis_full`, `connections`, `memory`, `backup`, `backup_outside`, `copy`, `certificate`, `domain_token`, `console_open`, `restart`, `updates`, `pgadmin_down`, `redis_insight_down`, `messages`, `password_known`, `sign_ins_refused` or `new_address`. There can be more in a later version |
+| `id` | `records_down`, `postgres_down`, `pgbouncer_down`, `redis_down`, `disk_databases`, `disk_backups`, `disk_system`, `redis_save`, `redis_full`, `connections`, `locks`, `memory`, `backup`, `backup_outside`, `copy`, `certificate`, `domain_token`, `console_open`, `restart`, `updates`, `pgadmin_down`, `redis_insight_down`, `messages`, `password_known`, `sign_ins_refused` or `new_address`. There can be more in a later version |
 | `level` | `serious` does not work or stops soon, `look` can wait a day, `note` is good to know and no fault: a sign-in from a new address, or what the owner may have chosen |
 | `since` | When it began |
-| `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk; of a backup that is incomplete `redis` and `records`, which it lacks), `used` and `most` (connections), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`, `test_failed`, `untested`; of a copy `failed`, `late`, `none`; of `messages` `settings`, when the file with the settings cannot be read), `address` (of a sign-in; for a key only with `audit.read`), `days` (so far back nobody signed in from it), `at` (of the last backup, copy or sign-in, or the end of the certificate), `ways` (the kinds of ways that messages do not arrive on) |
+| `params` | Only what the check has: `percent` (free on a disk, used of the rest), `bytes` (free), `holds` (what is on the disk; of a backup that is incomplete `redis` and `records`, which it lacks), `used` and `most` (connections), `database` and `user` (who holds the most locks, when that is known; for a key only with `postgres.read`), `count`, `security`, `reason` (of a backup `none`, `late`, `failed`, `incomplete`, `test_failed`, `untested`; of a copy `failed`, `late`, `none`; of `messages` `settings`, when the file with the settings cannot be read), `address` (of a sign-in; for a key only with `audit.read`), `days` (so far back nobody signed in from it), `at` (of the last backup, copy or sign-in, or the end of the certificate), `ways` (the kinds of ways that messages do not arrive on) |
 
-`params.reason` of `postgres_down`, `pgbouncer_down` and `redis_down` is that of the component, and is there only when the service runs and refuses: `too_many_connections`, `starting`, `auth_failed`, `permission_denied`, `wrong_version` or `busy`. That of `certificate` is there when programs refuse the certificate now: `other` or `no_tls`. `used` and `most` count the connections that websites can have, without the reserved ones.
+`params.reason` of `postgres_down`, `pgbouncer_down` and `redis_down` is that of the component, and is there only when the service runs and refuses: `too_many_connections`, `locks_full`, `starting`, `auth_failed`, `permission_denied`, `wrong_version` or `busy`. That of `certificate` is there when programs refuse the certificate now: `other` or `no_tls`. `used` and `most` count the connections that websites can have, without the reserved ones.
 
 This GET is not a mutation and does not write an audit event.
 
@@ -323,6 +326,13 @@ Success `200`:
 
 Events are newest first. `events` is always an array; an empty page is `[]`, never `null`. `next_cursor` is present only when `has_more` is true, so `has_more` and a non-empty `next_cursor` always agree.
 
+<a id="every-change-leaves-an-event"></a>**Every call that is no GET leaves an event**, also one that is refused, with the actor, the action, the target, the outcome, the request ID and the address. So does a call of an MCP tool that changes something, also one with an argument that the tool does not know. What the routes below say about refusals leaves that out, unless there is more to say. An event of a refusal names a target only when it is a valid name: a password that somebody typed into the wrong field is not kept. The outcomes are `success`, `failure`, `started` (its end follows with the same request ID, where there is one), `rate_limited` and `no_answer`: PostgreSQL, Redis or a job of root did not say how it ended, so the change may have been made. The exceptions:
+
+- Nothing is written for a request that never reaches the route: without a session, a CSRF token or the right `Origin`, or for a password that has to be typed again first (`password_needed`). What an API key may not do is `apikey.refused`, once an hour for each capability.
+- Looks and pieces have none, because they change nothing or are part of something that has one: `POST /api/v1/server/care/check`, `POST /api/v1/setup/check`, `PUT /api/v1/backups/file/{id}`, and `POST` and `PUT /api/v1/setup/file`, where nobody has an account yet.
+- `POST /api/v1/setup` writes one only for its success and for a lockout. Anybody can send a wrong link, and must not fill the log.
+- `POST /api/v1/backups/{id}/download` writes one when it is refused. Its success is a ticket for one minute, and the file that is taken with it has the events.
+
 The audit `metadata` column is **never returned and never selected**. At write time, every known action has an explicit metadata-key allow-list; nested secret-like keys, credential URLs, unsupported/nested values, oversized input, unknown actions, and action-specific unknown keys are rejected before insert. Excluding the column from the query remains defense in depth for historical rows.
 
 `cursor` is opaque and must be treated as such by clients: it is base64url (unpadded) of a versioned `a1:<id>` payload. Paging orders by `id`, the SQLite rowid alias, because it is unique and assigned during the insert. `created_at` is not an ordering key: it is `TEXT` in RFC3339Nano form whose fractional second drops trailing zeros, so SQLite's string comparison is not chronological (`…05Z` sorts above `…05.5Z` while being earlier), and it is sampled before the insert. `id` is exposed as a stable per-event identifier for client keying only, not for ordering or arithmetic; ordering position is carried solely by `next_cursor`.
@@ -374,13 +384,13 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 |---|---|
 | `no_connections` | The database accepts no connections (`ALLOW_CONNECTIONS false`), so it cannot be dumped |
 | `interrupted_drop` | A `DROP DATABASE` was interrupted; PostgreSQL lets nobody in, and it can only be dropped again |
-| `dump_failed` | Its dump failed or took too long |
+| `dump_failed` | Its dump failed, took too long, or had no room on the disk |
 | `restore_failed` | Its dump did not pass the restore test |
 
 | `failure_code` | Meaning |
 |---|---|
 | `not_supported` | PostgreSQL or Redis does not run on this host, its version has no tools here, or the configured port is not the installed cluster's |
-| `disk_full` | Not enough free space before the start, or the disk was about to fill up |
+| `disk_full` | Not enough free space before the start, or the disk was about to fill up. When that was during the backup, the new set has what did fit, and `failed_databases` and `without` name the rest |
 | `postgres_unavailable` | The local PostgreSQL socket did not answer |
 | `postgres_backup_failed` | The dump of the roles failed, or at least one database has no dump. When others have one, they are in a new set and `failed_databases` names the rest |
 | `redis_unavailable` | Redis or its container did not answer |
@@ -445,7 +455,7 @@ Everything here is for the signed-in owner only; an API key gets `403` `console_
     "step": "", "done": 0, "total": 0, "started_at": "…", "ended_at": "…",
     "failed": "", "detail": "", "missing_extensions": [], "need_bytes": 0, "free_bytes": 0,
     "name": "storefront", "kept_name": "storefront_before_20261225", "kept_state": "", "keys": 0, "new_password": false,
-    "left_out": [ { "kind": "EVENT TRIGGER", "name": "audit_ddl" } ], "left_count": 1, "databases": []
+    "left_out": [ { "kind": "EVENT TRIGGER", "name": "audit_ddl" } ], "left_count": 1, "databases": [], "parts": []
   },
   "moved": null,
   "file": { "id": "…", "name": "redgres-db1-2026-12-25.age", "size_bytes": 1288490188, "received_bytes": 432013312, "state": "sending", "done_bytes": 0, "failed": "", "need_bytes": 0, "free_bytes": 0 },
@@ -551,9 +561,9 @@ Lists are always there and never `null`; an object that does not exist is `null`
 | `not_there` | The file is not at the place |
 | `backup_unreadable`, `backup_date`, `interrupted`, `internal` | The backup on this server cannot be read; its date lies in the future, so it is not sent; the server or the helper stopped meanwhile, and it goes on by itself within half an hour; everything else, with the reason in the journal |
 
-The audit log has `backup.copies` (`kind`, `keep_days`, `after_own`, `new_lock`, or `off`), `backup.copies.test` and `backup.copies.send`, with the place as the target and the code as `reason`.
+The audit log has `backup.copies` (`kind`, `keep_days`, `after_own`, `new_lock`, or `off`), `backup.copies.test` and `backup.copies.send`, with the place as the target and the code as `reason`. `backup.copies.key` says that somebody asked for the public key.
 
-**POST restore** takes `{"backup_id":"…","what":"database","database":"storefront","way":"beside","owner_password":"…"}`; `way` is `beside`, `replace` or `back` (for a deleted database), and for `"what":"redis"` always `replace`, without `database`. **POST exchange** takes `{"owner_password":"…"}`, **POST kept delete** `{"name_confirmation":"…","owner_password":"…"}`; the name of kept Redis data is `redis`. All three answer `202` `{"id":"…","request_id":"…"}`. What cannot work is refused at once with `409` `conflict` and the code of the table above in `fields.reason`.
+**POST restore** takes `{"backup_id":"…","what":"database","database":"storefront","way":"beside","owner_password":"…"}`; `way` is `beside`, `replace` or `back` (for a deleted database), and for `"what":"redis"` always `replace`, without `database`. **POST exchange** takes `{"owner_password":"…"}`, **POST kept delete** `{"name_confirmation":"…","owner_password":"…"}`; the name of kept Redis data is `redis`. All three answer `202` `{"id":"…","request_id":"…"}`. A database of the server or of the console is `403` `protected_resource` (until 1.6.2 it was `409` with `not_allowed`). What cannot work is refused at once with `409` `conflict` and the code of the table above in `fields.reason`.
 
 **POST backup delete** takes `{"owner_password":"…","last_of":["shop_old"]}` and answers `200`. `last_of` repeats what the list said; when it differs, `409` `conflict` with `fields.reason` `changed`. The newest good one is `409` with `fields.reason` `newest_good`, and any while a backup or restore runs `409` `operation_in_progress`.
 
@@ -573,7 +583,7 @@ The audit log has `backup.copies` (`kind`, `keep_days`, `after_own`, `new_lock`,
 
 The key is 256 random bits, comes in the header `X-Redgres-Upload` of the other two, and is good for a day, also when the link is over or used up. It allows nothing else. Only its hash is stored, and a new one ends the one before. A wrong key counts like a wrong setup link (five in 15 minutes for each address, then `429`); a request without the header gets the same `403` and does not count. One that did not come from an address of the console is `403` `csrf_invalid` before the key is looked at, as on POST; for GET, where a browser names no origin, the `Host` decides. GET answers `{"state":"sending","received_bytes":…,"size_bytes":…,"step":"","done":0,"total":0,"failed":"","databases":[],"parts":[],"left_count":0,"account":false,"request_id":"…"}`; `state` is `sending`, `complete` (root has not typed the password yet), `restoring`, `done` or `failed`, and `account` says whether this server has an owner. It is that of the old server only when `parts` does not name `account`; `parts` is as in `restore`, always without `detail`, because this answer needs no sign-in, and `left_count` too. When `state` is `done`, `databases`, `parts` and `left_count` are over all restores from that file, as in `moved`. Where there are no backups, POST is `503` with `app_only` or `off` in `fields.reason`. While a restore of everything runs or was cut off, `POST /api/v1/setup`, `/setup/check` and these routes, except GET, answer `409` `operation_in_progress`.
 
-Audit events: `backup.schedule`, `backup.run`, `backup.stop`, `backup.restore`, `backup.exchange`, `backup.kept.delete`, `backup.delete`, `backup.download`, `backup.file.open`, each with its outcome, the ones that a job does when they begin and when they end. The target of `backup.schedule` is the choice in words, such as `Mon, Wed, Fri at 14:00, kept for 30 days`, `every day every 6 hours, counted from 02:30, kept for 7 days` or `off, kept for 7 days`. For `backup.run`, `remove` in the metadata is how many backups were allowed to go. A restore of everything writes `backup.restore.everything` into the log of the new server.
+Audit events: `backup.schedule`, `backup.run`, `backup.stop`, `backup.restore`, `backup.exchange`, `backup.kept.delete`, `backup.delete`, `backup.download`, `backup.file.send` (`started`, with the name of the file; not again when it goes on after a break), `backup.file.forget`, `backup.file.open`, each with its outcome, the ones that a job does when they begin and when they end. The target of `backup.schedule` is the choice in words, such as `Mon, Wed, Fri at 14:00, kept for 30 days`, `every day every 6 hours, counted from 02:30, kept for 7 days` or `off, kept for 7 days`. For `backup.run`, `remove` in the metadata is how many backups were allowed to go. A restore of everything writes `backup.restore.everything` into the log of the new server.
 
 ### Change switches ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md))
 
@@ -1224,7 +1234,7 @@ Database/role names in URL segments are decoded then validated. Transport valida
 - `pooled` comes from `SHOW VERSION`, `SHOW CONFIG`, `SHOW POOLS` and `SHOW STATS`. The console of PgBouncer itself is not counted. `clients` includes `waiting_clients`; `queries_per_second` is the average of the last period of its statistics (`stats_period`, one minute).
 - `latency_ms` is the time of one empty question on a connection that is already open.
 
-List and table list are unpaginated and hard-capped at 500 (`truncated: true` if more rows exist). Details include owner, size, collation/ctype, locale fields, connection count, and security flags. Details `saved_credential` is a vault **existence** result for the database owner (`present` / `missing` / `not_available` with reason `vault_unavailable`). Ciphertext is never selected or returned. `vault_not_implemented` is not used. Table list returns `{schema,name,owner,readable,estimated_rows,size_bytes}` for the ordinary and partitioned tables of the catalog outside `pg_catalog` and `information_schema`, also those of another user ([more](#reading-and-changing-rows-adr-015)). Schema/table names on the table list are result columns. Row browse quotes schema, table, and column names with `pgx.Identifier` and parameterizes values. Query `q` is optional (no minimum); more than 128 Unicode code points returns `400` `validation_error` with `fields.q` and does not query. `q` is plain text and is searched in every column except `bytea`. Default `limit` is 50; `limit<=0` or `limit>500` clamps to 50; `offset<0` clamps to 0; non-integer `limit`/`offset` is `400`. Response is `{columns,column_details,rows,refs,cut,total,total_exact,offset,limit,request_id}`. A missing or non-`BASE TABLE` schema/table, `pg_catalog`/`information_schema`, or a table with no columns is `404` `not_found` (same message as a missing database). An existing table with columns and zero matching rows is `200` with `rows: []` and `total: 0`. Cell values use JSON-safe encoding: `null`, booleans and finite numbers as such, `bytea` as `\x` hex text, `timestamp with time zone` as RFC 3339 in UTC, `timestamp without time zone` in the same shape without a `Z`, `json`/`jsonb` as their exact text. Integers outside ±(2^53−1), `-0`, `NaN`, `Infinity` and `-Infinity` are strings. Dates outside the years 1 to 9999 and every other type (`numeric`, `uuid`, `date`, `time`, `interval`, enums, arrays, network types, …) are PostgreSQL's own text. A shown key can be sent back unchanged to row delete and matches exactly that value. Without `sort`, rows are ordered by the first column that has a default ordering; equal values follow the place of the row. Reads are bounded at 20 seconds and wait at most 3 seconds for a lock; connecting has its own 5 second bound. Encode/connect/query failure is `503` `dependency_unavailable` and never a healthy empty page. Protected names, protected owners, templates of a superuser, and `datallowconn=false` are omitted from the list and return the same `404` `not_found` as a missing database (not `protected_resource`); table list and rows do not open a per-database connection for those names. A project database that its owner marked as a template stays in the list and can be used like any other: the mark must not hide it. Invalid identifiers return `400` `validation_error` without querying. `GET /api/v1/healthz` does not ping PostgreSQL.
+List and table list are unpaginated and hard-capped at 500 (`truncated: true` if more rows exist). Details include owner, size, `collation`, `ctype`, `locale_provider` (the letter of PostgreSQL: `c` libc, `i` ICU, `b` builtin) and `locale`, connection count, and security flags. Details `saved_credential` is a vault **existence** result for the database owner (`present` / `missing` / `not_available` with reason `vault_unavailable`). Ciphertext is never selected or returned. `vault_not_implemented` is not used. Table list returns `{schema,name,owner,readable,estimated_rows,size_bytes}` for the ordinary and partitioned tables of the catalog outside `pg_catalog` and `information_schema`, also those of another user ([more](#reading-and-changing-rows-adr-015)). Schema/table names on the table list are result columns. Row browse quotes schema, table, and column names with `pgx.Identifier` and parameterizes values. Query `q` is optional (no minimum); more than 128 Unicode code points returns `400` `validation_error` with `fields.q` and does not query. `q` is plain text and is searched in every column except `bytea`. Default `limit` is 50; `limit<=0` or `limit>500` clamps to 50; `offset<0` clamps to 0; non-integer `limit`/`offset` is `400`. Response is `{columns,column_details,rows,refs,cut,total,total_exact,offset,limit,request_id}`. A missing or non-`BASE TABLE` schema/table, `pg_catalog`/`information_schema`, or a table with no columns is `404` `not_found` (same message as a missing database). An existing table with columns and zero matching rows is `200` with `rows: []` and `total: 0`. Cell values use JSON-safe encoding: `null`, booleans and finite numbers as such, `bytea` as `\x` hex text, `timestamp with time zone` as RFC 3339 in UTC, `timestamp without time zone` in the same shape without a `Z`, `json`/`jsonb` as their exact text. Integers outside ±(2^53−1), `-0`, `NaN`, `Infinity` and `-Infinity` are strings. Dates outside the years 1 to 9999 and every other type (`numeric`, `uuid`, `date`, `time`, `interval`, enums, arrays, network types, …) are PostgreSQL's own text. A shown key can be sent back unchanged to row delete and matches exactly that value. Without `sort`, rows are ordered by the first column that has a default ordering; equal values follow the place of the row. Reads are bounded at 20 seconds and wait at most 3 seconds for a lock; connecting has its own 5 second bound. Encode/connect/query failure is `503` `dependency_unavailable` and never a healthy empty page. Protected names, protected owners, templates of a superuser, and `datallowconn=false` are omitted from the list and return the same `404` `not_found` as a missing database (not `protected_resource`); table list and rows do not open a per-database connection for those names. A project database that its owner marked as a template stays in the list and can be used like any other: the mark must not hide it. Invalid identifiers return `400` `validation_error` without querying. `GET /api/v1/healthz` does not ping PostgreSQL.
 
 **GET `/api/v1/postgres/databases/{db}/tables/{schema}/{table}/primary-key` (PG-008).** Session cookie and `postgres.read` (not `postgres.destructive`). No CSRF. No feature flag.
 
@@ -1244,7 +1254,7 @@ Success `200`:
 
 PUT on `/rows` stays `405` `method_not_allowed`; POST and PATCH are described under [Reading and changing rows](#reading-and-changing-rows-adr-015). There is no `POST /api/v1/auth/reauth` and no short-lived reauth grant (that needs a future ADR). Handler timeout is **75s**. It shares the in-process database lock with other row deletes and a rotation; drop, truncate, create, and duplicate on that database exclude it (`409` `operation_in_progress`). No `202`: the answer comes in the request. It reads the locks of queued operations and writes none. Responses are `Cache-Control: no-store`. The switch is `postgres_row_delete`: `REDGRES_FEATURE_POSTGRES_ROW_DELETE` decides it when set, otherwise the owner does in the console (default off). There is no `ENABLE_DESTRUCTIVE_ACTIONS` and no `REDGRES_FEATURE_POSTGRES_DELETE`.
 
-`DisallowUnknownFields` applies. Unknown fields (including `primary_key_column`, `password`, `confirmation`, `database_confirmation`) → `400` `validation_error` (`Unknown field`), no audit, no PostgreSQL.
+`DisallowUnknownFields` applies. Unknown fields (including `primary_key_column`, `password`, `confirmation`, `database_confirmation`) → `400` `validation_error` (`Unknown field`), no PostgreSQL.
 
 Body only:
 
@@ -1261,11 +1271,11 @@ Body only:
 **Check order:**
 
 1. Middleware: session, `postgres.destructive`, CSRF.
-2. Flag unset or false → `403` `forbidden`, copy **Row delete is turned off.**, **no JSON decode**, no audit, no PostgreSQL. Invalid flag value fails `config.Load` (names the env var; never echoes the value).
+2. Flag unset or false → `403` `forbidden`, copy **Row delete is turned off.**, **no JSON decode**, no PostgreSQL. Invalid flag value fails `config.Load` (names the env var; never echoes the value).
 3. Path `decodePathIdentifier` for `{db}`, `{schema}`, `{table}`. Invalid → `400`, no catalog.
-4. JSON decode. Invalid JSON / unknown field → `400`, no audit, no PostgreSQL.
-5. `table_confirmation` **exact** match to path `{table}`. Mismatch or empty → `400` `validation_error` with `fields.table_confirmation`, copy **Type the exact table name to confirm deletion**, no audit, no PostgreSQL. Do not also require the database name.
-6. `primary_key_values` length 1–500; every element a JSON string, number, or bool. Empty, `>500`, `null` elements, objects, arrays → `400` `validation_error` with `fields.primary_key_values`, copy **Select between 1 and 500 primary key values.**, no audit, no PostgreSQL.
+4. JSON decode. Invalid JSON / unknown field → `400`, no PostgreSQL.
+5. `table_confirmation` **exact** match to path `{table}`. Mismatch or empty → `400` `validation_error` with `fields.table_confirmation`, copy **Type the exact table name to confirm deletion**, no PostgreSQL. Do not also require the database name.
+6. `primary_key_values` length 1–500; every element a JSON string, number, or bool. Empty, `>500`, `null` elements, objects, arrays → `400` `validation_error` with `fields.primary_key_values`, copy **Select between 1 and 500 primary key values.**, no PostgreSQL.
 7. AUTH-006: `auth.Reauthenticate` looks up the owner, then atomically reserves a reauth failure for the effective client IP before `Verify` / `VerifyUnknown` on `owner_password`. If the reserved count would exceed the threshold, it returns `rate_limited` without hashing. Wrong password and missing owner both perform password-cost work (after a successful reserve), persist that reserved failure, and return the same `403` `reauth_required`, **Owner password is incorrect**, with failure audit `postgres.rows.delete` metadata `database` + `schema` + `table` only and **no SQL**. Five recent failures use the same exponential lockout parameters as login but do not contribute to login or IP-spray counts; the next attempt returns `429` `rate_limited`, **Too many wrong passwords. Try again later.**, plus `Retry-After`. Success clears reauth failures and records success in one transaction. SQLite lookup or attempt-persistence failure → `503` `dependency_unavailable`. Never log, audit, or return `owner_password`.
 8. `Service.DeleteRows`: manageability like GET rows (protected, superuser-owned template, `datallowconn=false`, missing DB, missing/non-`BASE TABLE` → `404` `not_found`, same operator copy; failure audit allowed; **no DML**). Confirm BASE TABLE. Discover PK with the GET primary-key SQL. Width ≠ 1 (none or composite) → `400` `validation_error` with `fields.primary_key`, copy **This table does not have a single-column primary key.**, no `DELETE`. A key of a composite type is the same `400` with the copy **The primary key of this table is a composite type, so rows cannot be deleted by its value. No rows were deleted.**: PostgreSQL cannot read such a value on its own. Deleting by `refs`, which the console uses, works for these tables. Quoted `DELETE FROM {schema}.{table} WHERE {pk} IN ($1…$n)` (`pgx.Identifier{schema,table}.Sanitize()`; PK column `QuoteCatalogIdentifier`; values parameterized only). Return `RowsAffected`. A table owned by an extension → `403` `protected_resource`. A value that does not fit the key type → `400` `validation_error` with `fields.primary_key_values`, copy **A primary key value does not match the column type. No rows were deleted.** A foreign key that still references a row → `409` `conflict`, copy **Other rows reference the selected rows. No rows were deleted.** Rows another session holds for more than 3 seconds → `409` `conflict`, copy **Another session is using these rows. No rows were deleted. Try again.**
 9. Success audit then **200**. Audit-fail after DML → `503` `dependency_unavailable` (rows stay deleted; same fail-closed family as Redis DELETE).
@@ -1295,15 +1305,15 @@ Body **only**:
 }
 ```
 
-`database_confirmation` is the path `{db}`. Do not require a typed table list. `DisallowUnknownFields`. Unknown fields (including `confirmation`, `table_confirmation`, `password`, `tables`, `cascade`) → `400` `validation_error` (`Unknown field`), no audit, no PostgreSQL.
+`database_confirmation` is the path `{db}`. Do not require a typed table list. `DisallowUnknownFields`. Unknown fields (including `confirmation`, `table_confirmation`, `password`, `tables`, `cascade`) → `400` `validation_error` (`Unknown field`), no PostgreSQL.
 
 **Check order:**
 
 1. Middleware: session, `postgres.destructive`, CSRF.
-2. Flag unset or false → `403` `forbidden`, copy **Emptying tables is turned off.**, **no JSON decode**, no audit, no PostgreSQL. Invalid flag value fails `config.Load` (names the env var; never echoes the value).
+2. Flag unset or false → `403` `forbidden`, copy **Emptying tables is turned off.**, **no JSON decode**, no PostgreSQL. Invalid flag value fails `config.Load` (names the env var; never echoes the value).
 3. Path `decodePathIdentifier` `{db}`. Invalid → `400`, no catalog.
 4. JSON decode.
-5. `database_confirmation` **exact** match to path `{db}`. Mismatch or empty → `400` `validation_error` with `fields.database_confirmation`, copy **Type the exact database name to confirm**, no audit, no PostgreSQL.
+5. `database_confirmation` **exact** match to path `{db}`. Mismatch or empty → `400` `validation_error` with `fields.database_confirmation`, copy **Type the exact database name to confirm**, no PostgreSQL.
 6. AUTH-006: `auth.Reauthenticate` uses the separate persistent reauth throttle defined by the row-delete contract above. Wrong password and missing owner return the same `403` `reauth_required`, persist a reauth failure, and write failure audit `postgres.database.truncate` with metadata **`database` only** and **no SQL**. Five recent failures cause subsequent attempts to return `429` `rate_limited` plus `Retry-After`; SQLite lookup or attempt-persistence failure returns `503` `dependency_unavailable`. Never log, audit, or return `owner_password`.
 7. TryLock. Then `Service.Truncate`.
 8. Success audit then **200**. Audit-fail after `TRUNCATE` → `503` `dependency_unavailable` (tables stay truncated; same fail-closed family as Redis DELETE / PG-008).
@@ -1368,15 +1378,15 @@ Body **only**:
 
 `have_file` can be left out. It is how the owner confirms having the downloaded file of the newest backup ([ADR-025](decisions/ADR-025-backups-to-take-away-and-bring-back.md)). A copy at another place, by Redgres itself or by the owner's command, is not needed then; every other condition stays. It counts when a download of exactly the backup in `current.json` was finished from the page Backup and restore and that file holds this database; the server keeps and checks that itself. An API key cannot say it: `400` `validation_error` with `fields.have_file` `not_with_key`.
 
-`database_confirmation` is the path `{db}`. `DisallowUnknownFields`. Unknown fields (including `confirmation`, `backup_confirmed`, `drop_role`, `force`, `cascade`, `password`) → `400` `validation_error` (`Unknown field`), no audit, no PostgreSQL.
+`database_confirmation` is the path `{db}`. `DisallowUnknownFields`. Unknown fields (including `confirmation`, `backup_confirmed`, `drop_role`, `force`, `cascade`, `password`) → `400` `validation_error` (`Unknown field`), no PostgreSQL.
 
 **Check order:**
 
 1. Middleware: session, `postgres.destructive`, CSRF.
-2. Flag unset or false → `403` `forbidden`, copy **Deleting databases is turned off.**, **no JSON decode**, no audit, no PostgreSQL. Invalid flag value fails `config.Load` (names the env var; never echoes the value).
+2. Flag unset or false → `403` `forbidden`, copy **Deleting databases is turned off.**, **no JSON decode**, no PostgreSQL. Invalid flag value fails `config.Load` (names the env var; never echoes the value).
 3. Path `decodePathIdentifier` `{db}`. Invalid → `400`, no catalog.
 4. JSON decode.
-5. `database_confirmation` **exact** match to path `{db}`. Mismatch or empty → `400` `validation_error` with `fields.database_confirmation`, copy **Type the exact database name to confirm**, no audit, no PostgreSQL.
+5. `database_confirmation` **exact** match to path `{db}`. Mismatch or empty → `400` `validation_error` with `fields.database_confirmation`, copy **Type the exact database name to confirm**, no PostgreSQL.
 6. AUTH-006: `auth.Reauthenticate` uses the separate persistent reauth throttle defined by the row-delete contract above. Wrong password and missing owner return the same `403` `reauth_required`, persist a reauth failure, and write failure audit `postgres.database.drop` with metadata **`database` only** and **no SQL**. Five recent failures cause subsequent attempts to return `429` `rate_limited` plus `Retry-After`; SQLite lookup or attempt-persistence failure returns `503` `dependency_unavailable`. Never log, audit, or return `owner_password`.
 7. `Service.DropAfterValidation` acquires the per-database drop lock and reads current target policy. Protected, missing, superuser-owned template, `datallowconn=false`, protected-owner, or denied targets collapse to `404` before backup-catalog or artifact I/O. A database owned by a PostgreSQL superuser returns `403` `protected_resource`, as it does for rotate and duplicate.
 8. Backup gate under that held lock and after AUTH-006: empty/unset `cfg.BackupCatalogDir` → `503` `dependency_unavailable`, copy **Redgres found no usable backup. The database was not deleted.** (never echo the path; no DROP SQL). Load jail-root `current.json` only (`backup.LoadCurrent` / `ParseManifest`; no client path). Missing/unreadable catalog → same 503. Live identity is `Catalog.SystemIdentifier` (`SELECT system_identifier FROM pg_control_system()`, bigint decimal string). `EvaluateDropGate` with `time.Now().UTC()` and path `{db}`. Deny → `403` `forbidden` with the evaluator reason exactly. When the backup has the database and nobody tried to restore it ([ADR-034](decisions/ADR-034-what-one-failure-costs-and-several-backups-a-day.md)), the reason is **Restore evidence is missing or stale.** with `fields` `reason` `not_tested` and `why` `no_room`, `once_a_day` or `turned_off`. Otherwise only **Off-host copy is incomplete.** says how to go on and has `fields`: `backup_id` is the newest backup, and `reason` is `not_downloaded` (it has to be downloaded on the page Backup and restore first), `no_download` (it cannot be downloaded, as one from before 1.4.0, so a new one has to be made first) or `confirm_file` (it was downloaded, and `have_file` is missing). A key gets the same reasons and the sentence that only the owner can confirm a download. On allow, `backup.VerifyPostgresDatabaseArtifact` requires exactly one matching artifact and verifies its existing regular-file bytes, identity, size, and lowercase SHA-256 under the same jail. Verification failure is the same secret-safe 503 and failure audit metadata remains `database` only. Parse/identity/Evaluate/verification failures that are not evaluator deny reasons never echo paths, hashes, content, database canaries, or `err.Error()`.
@@ -1496,7 +1506,7 @@ Capability and manageability match details: invalid identifier is `400` `validat
 
 Always on **200:** `database`, `owner`, `saved_credential` `{status, reason}`, `request_id`.
 
-With `saved_credential.status` `present` the answer also has `masked_direct_url`, `masked_pooled_url` (only with PgBouncer) and `reach`; otherwise these keys are **omitted**. The mask token `********` appears only inside a URL. Project URLs hardcode `sslmode=require` and do not copy `REDGRES_POSTGRES_SSLMODE`. No `sslrootcert` query parameter.
+With `saved_credential.status` `present` the answer also has `masked_direct_url`, `masked_pooled_url` with [`pooled_unsafe_for`](#pooled-unsafe-for) (both only with PgBouncer) and `reach`; otherwise these keys are **omitted**. The mask token `********` appears only inside a URL. Project URLs hardcode `sslmode=require` and do not copy `REDGRES_POSTGRES_SSLMODE`. No `sslrootcert` query parameter.
 
 <a id="connection-addresses"></a>**What a URL names** ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)), the first that applies:
 
@@ -1517,6 +1527,7 @@ URL shape: `postgresql://{enc_owner}:********@{JoinHostPort(host,port)}/{enc_dat
   "saved_credential": { "status": "present", "reason": "" },
   "masked_direct_url": "postgresql://project_a_role:********@db.example.com:5432/project_a?sslmode=require",
   "masked_pooled_url": "postgresql://project_a_role:********@db.example.com:6432/project_a?sslmode=require",
+  "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
   "reach": "network",
   "request_id": "<opaque>"
 }
@@ -1531,9 +1542,13 @@ How the URLs are shown and copied: [UX.md, Connection URLs](UX.md#connection-url
 **Check order:**
 
 1. Middleware: session, `postgres.credentials`, CSRF.
-2. Path database parse. Invalid → `400` `validation_error`, no catalog, no vault, no audit, raw param not echoed.
+2. Path database parse. Invalid → `400` `validation_error`, no catalog, no vault, raw param not echoed.
 3. `Service.Reveal`: manageability matches GET connection (protected/superuser-owned template/`datallowconn=false`/missing → `404` `not_found`, same operator copy as details; nil adapter → `503` `dependency_unavailable`). Empty owner → `404` `not_found`. Then SELECT ciphertext for that owner. Missing vault row → `404` `not_found`, **no decrypt**. Vault DB/table/CONNECT/timeout → `503` `dependency_unavailable` (no `ensure_vault` DDL; this is not GET’s 200 `not_available`). Secret file unset/unreadable/empty, or derived key missing → `503`. Invalid/wrong-key/tampered token or empty plaintext after decrypt → `503` `dependency_unavailable`. Operator copy is “PostgreSQL is unavailable”, or the reason when PostgreSQL gave one (**When PostgreSQL refuses**, below); never echo path, env var value, secret, token, ciphertext, or plaintext. Never `err.Error()`.
-4. Success audit `postgres.credential.reveal` with metadata `database` and `owner` only (never password, URL, token, ciphertext). Then `200`. Audit insert fail after decrypt → `503` and **do not** return the credential (fail-closed).
+4. **Does it still work?** Redgres signs in to the database as the owner with this password, over its own direct connection, and closes at once. The console may not read `pg_authid`, so nothing else can tell.
+   - PostgreSQL takes it → go on. A limit of connections, a missing CONNECT right or a role that may not sign in counts as taken as well, because PostgreSQL looks at them after the password.
+   - PostgreSQL refuses it (`28P01`) → the vault is read again, because a rotation may just have ended. The same row again → `409` `conflict`, no password, copy **The password that Redgres saved for {owner} is no longer the one that PostgreSQL has, so it is not shown. Rotate the password to get one that works.** For a user that was made by hand the end is **Redgres has no rights on this user, so it cannot set a new one.** PostgreSQL gives the same answer to a role past its `VALID UNTIL`, which a new password does not change. Then the copy is **PostgreSQL refuses every password of {owner}, because the date that was set as its end (VALID UNTIL) has passed. A new password does not change the date, so set another one in psql.**
+   - Nobody can tell, because PostgreSQL is full, `pg_hba.conf` refuses the console or lets everybody in without a password → the password is shown with `credential.unchecked: true`.
+5. Success audit `postgres.credential.reveal` with metadata `database` and `owner` only (never password, URL, token, ciphertext). Then `200`. Audit insert fail after decrypt → `503`, **do not** return the credential (fail-closed), and name the storage of the console, not PostgreSQL.
 
 **Config:** `REDGRES_LEGACY_VAULT_SECRET_FILE` is an optional path on `config.Config`. It is **not** part of `PostgresConfigured` / `postgresAnySet`. When set, fail-closed file rules match `REDGRES_POSTGRES_PASSWORD_FILE` (`TrimRight` `\r\n`; production rejects group/world-readable source files; empty rejected; errors name `REDGRES_LEGACY_VAULT_SECRET_FILE` and never echo contents). The only group-readable exception is systemd's exact `root:root 0440` runtime credential at `$CREDENTIALS_DIRECTORY/legacy-vault-secret` under `/run/credentials`; ordinary `0440`/`0640` files remain rejected. `postgresadmin.Open` reads the file when PostgreSQL is configured and the path is non-empty, calls `secrets.DeriveVaultKey`, wipes the raw secret, and stores **only the derived Fernet key** on the service (not on `httpapi.Server`). Unset file → Open succeeds; Reveal `503`. Production `serve` starts without the vault secret file.
 
@@ -1553,6 +1568,7 @@ Success `200`:
     "urls": {
       "direct": "postgresql://project_a_role:<enc>@db.example.com:5432/project_a?sslmode=require",
       "pooled": "postgresql://project_a_role:<enc>@db.example.com:6432/project_a?sslmode=require",
+      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
       "reach": "network"
     }
   },
@@ -1560,7 +1576,17 @@ Success `200`:
 }
 ```
 
-Always on 200: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. `urls` holds `direct`, `pooled` (only with PgBouncer) and `reach`.
+Always on 200: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. `credential.unchecked` is there only as `true` (step 4). `urls` holds `direct`, `pooled` with `pooled_unsafe_for` (both only with PgBouncer) and `reach`.
+
+<a id="pooled-unsafe-for"></a>**`pooled_unsafe_for`** stands beside every pooled URL (GET connection, reveal, rotate, create). It names the drivers that, as they are, lose rows or mix up answers behind PgBouncer, often without an error ([ADR-033](decisions/ADR-033-limits-for-many-websites.md)). The words stay the same; a new one can come.
+
+| Word | Programs | What they need at the pooled address |
+|---|---|---|
+| `php_pdo` | PHP with PDO, so Laravel too, when PHP is older than 8.4 or its libpq older than 17 | `PDO::ATTR_EMULATE_PREPARES` on; in Laravel `PDO::PGSQL_ATTR_DISABLE_PREPARES` (`Pdo\Pgsql::ATTR_DISABLE_PREPARES` from PHP 8.5 on) |
+| `go_lib_pq` | Go with `lib/pq`, such as Gitea | `binary_parameters=yes` in the URL |
+| `python_pg8000` | Python with `pg8000` | There is no setting. It needs the direct URL |
+
+A program whose settings nobody can change gets the direct URL. The descriptions of the MCP tools say the same.
 
 Reveal in the interface: [UX.md, Reveal and rotate](UX.md#reveal-and-rotate) and [Credential tickets](UX.md#credential-tickets).
 
@@ -1574,32 +1600,31 @@ GET/PUT/PATCH/DELETE on this path are `405` `method_not_allowed`. There is no `P
 { "confirmation": "project_a" }
 ```
 
-`confirmation` must equal the decoded path `{db}` exactly. Mismatch or empty → `400` `validation_error` with `fields.confirmation`, copy **Type the database name exactly to confirm rotation**. No audit, no catalog, no ALTER. Unknown fields (`password`, `owner_password`, `role_password`) → `400` `validation_error` (`Unknown field`), no audit, no ALTER. Client password is never accepted.
+`confirmation` must equal the decoded path `{db}` exactly. Mismatch or empty → `400` `validation_error` with `fields.confirmation`, copy **Type the database name exactly to confirm rotation**. No catalog, no ALTER. Unknown fields (`password`, `owner_password`, `role_password`) → `400` `validation_error` (`Unknown field`), no ALTER. Client password is never accepted.
 
 **Check order:**
 
 1. Middleware: session, `postgres.credentials`, CSRF.
-2. JSON decode. Invalid JSON / unknown field → `400`, no audit, no ALTER.
+2. JSON decode. Invalid JSON / unknown field → `400`, no ALTER.
 3. Confirmation match. Mismatch/empty → `400` as above.
 4. Nil adapter / PostgreSQL not configured → `503` `dependency_unavailable`. Failure audit if names are valid.
 5. Catalog lookup (re-read immediately before mutation). Protected, superuser-owned template, `datallowconn=false`, missing name, or empty owner → `404` `not_found` (same operator copy as details/reveal). Superuser owner, non-login owner, `OwnerDenied`, or `pg_*` on a looked-up database → `403` `protected_resource`, message **This PostgreSQL name is protected**. Eligibility is the PG-012 formula: owner ≠ `""` && `policy.Manageable` && `rolcanlogin` && `!rolsuper`. Vault `present` / `missing` / `not_available` does **not** gate rotate (upsert INSERT is allowed when the row is missing). A user that was made by hand → `409` `conflict`, copy **The user {owner} was made by hand, and Redgres has no rights on it. The page of the database shows the command that hands it over.**
 6. Missing/unreadable vault key (`Open` stored none) → **503 before ALTER**.
-7. Vault reachability probe (`SavedRoleNames` / connect to `database_console_vault`; **no ciphertext**) → **503 before ALTER** if the vault DB/table is unreachable. Do not `ensure_vault`.
-8. Generate password with existing `postgresadmin.GeneratePassword()` (24-byte `crypto/rand` + `RawURLEncoding`). Encrypt in memory with `secrets.Encrypt`.
-9. In-process **per-owner TryLock**. Fail → `409` `operation_in_progress`, copy **A password rotation is already in progress for this role.** No second ALTER. The lock is request-scoped process memory (no SQLite `operations` row). A drop, truncate, create, or duplicate on the same database or role also returns `409` `operation_in_progress`.
-10. `ALTER ROLE {owner} WITH PASSWORD {literal}` (`QuoteIdentifier` + existing `quoteStringLiteral`; simple-protocol `Exec`). It changes the password and nothing else: up to 1.5.1 it also set the connection limit back to 20.
-11. Parameterized vault upsert (retries **3**, no re-ALTER). It keeps its own 25s bound, so a canceled request cannot separate the vault from the changed password. If it cannot be established whether `ALTER ROLE` committed, the same incident copy is returned. If upsert still fails after ALTER → **503** `dependency_unavailable`, copy **The PostgreSQL password was changed but the vault could not be saved. Rotate again.** Failure audit. **Do not return the credential.** The next POST rotate is allowed (new password) — that is recovery. Password stays in process memory only.
-12. Success audit then **200**. Audit-fail after cluster+vault success → **503** fail-closed, **do not** return the credential (operator can Reveal).
-
-```sql
-ALTER ROLE {owner} WITH PASSWORD {literal}
-```
+7. Generate password with existing `postgresadmin.GeneratePassword()` (24-byte `crypto/rand` + `RawURLEncoding`). Encrypt in memory with `secrets.Encrypt`.
+8. In-process **per-owner TryLock**. Fail → `409` `operation_in_progress`, copy **A password rotation is already in progress for this role.** No second ALTER. The lock is request-scoped process memory (no SQLite `operations` row). A drop, truncate, create, or duplicate on the same database or role also returns `409` `operation_in_progress`.
+9. A role past its `VALID UNTIL` → `409` `conflict` with the copy of reveal, and nothing is changed: PostgreSQL would refuse the new password as well. Then **one transaction in `database_console_vault`**: the parameterized vault upsert, then `ALTER ROLE {owner} WITH PASSWORD {literal}` (`QuoteIdentifier` + existing `quoteStringLiteral`). A role belongs to the whole server, so both can be changed from there, and both change or neither does, whatever stops the console or PostgreSQL in between ([ADR-004](decisions/ADR-004-fernet-vault-compatibility.md#addition-of-2026-12-30-one-transaction-and-a-check)). `ALTER ROLE` changes the password and nothing else: up to 1.5.1 it also set the connection limit back to 20. Do not `ensure_vault`.
+10. Any failure of that transaction → **503** `dependency_unavailable`, copy **PostgreSQL did not save a new password, so nothing was changed. Try again.**, or the reason when PostgreSQL gave one. When the answer to `COMMIT` was lost, Redgres asks `pg_xact_status` for up to 10 seconds. If that brings nothing either → **503** `outcome_unknown`, copy **PostgreSQL did not answer in time, so the password may have been changed. Reveal it to see the one that works.**, and the audit outcome `no_answer`. **Do not return the credential.** Up to 1.6.2 the two steps were apart, and a console that stopped between them left the old password in the vault.
+11. Success audit then **200**. Audit-fail after cluster+vault success → **503** fail-closed, **do not** return the credential, copy **The password was changed. The new password is saved, but not shown, because Redgres could not write its audit log. Most often the disk is full: make room, then use Reveal.**
 
 ```sql
 INSERT INTO public.project_credentials (role_name, encrypted_password, updated_at)
 VALUES ($1, $2, now())
 ON CONFLICT (role_name)
 DO UPDATE SET encrypted_password = EXCLUDED.encrypted_password, updated_at = now()
+```
+
+```sql
+ALTER ROLE {owner} WITH PASSWORD {literal}
 ```
 
 Create INSERT stays **without** `ON CONFLICT`. **No `ensure_vault` DDL.** Never `CREATE DATABASE database_console_vault`. Identifiers via `QuoteIdentifier`. Password is interpolated only after PostgreSQL string-literal quoting (wrap in `'…'`, `'` → `''`). Never concatenate unquoted identifiers or password. Never `err.Error()`. Never echo password, token, ciphertext, SQL, or env contents.
@@ -1618,6 +1643,7 @@ Success **200** (not 201; same envelope as create/reveal; `one_time` JSON **fals
     "urls": {
       "direct": "postgresql://app_project_a:<enc>@db.example.com:5432/project_a?sslmode=require",
       "pooled": "postgresql://app_project_a:<enc>@db.example.com:6432/project_a?sslmode=require",
+      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
       "reach": "network"
     }
   },
@@ -1645,30 +1671,30 @@ GET/PUT/PATCH/DELETE on this path are `405` `method_not_allowed`. `POST /api/v1/
 { "database": "project_a_copy", "owner": "app_project_a_copy" }
 ```
 
-`database` is the **new** name. `owner` is the **new** unique project role. No client password. No `create_owner_role`. No `confirmation`. Unknown fields (`new_owner_password`, `create_owner_role`, `password`, `confirmation`, `owner_password`) → `400` `validation_error` (`Unknown field`), no audit, no DDL.
+`database` is the **new** name. `owner` is the **new** unique project role. No client password. No `create_owner_role`. No `confirmation`. Unknown fields (`new_owner_password`, `create_owner_role`, `password`, `confirmation`, `owner_password`) → `400` `validation_error` (`Unknown field`), no DDL.
 
 **Check order:**
 
 1. Middleware: session, `postgres.provision`, CSRF.
 2. Path `{db}` decode. Invalid identifier → `400` `validation_error`, no catalog.
-3. JSON decode. Invalid JSON / unknown field → `400`, no audit, no DDL.
+3. JSON decode. Invalid JSON / unknown field → `400`, no DDL.
 4. Validate new `database` and `owner` with existing `ValidateIdentifier`. Invalid → `400` with `fields.database` and/or `fields.owner`. Copy: **Invalid database name** / **Invalid role name.**
 5. Source equals new `database` → `400` `validation_error` with `fields.database`, copy **The copy must use a new database name.** No catalog mutation.
-6. Protected **new** names (`Policy.DatabaseDenied` / `OwnerDenied`) → `403` `protected_resource`, **This PostgreSQL name is protected**, no DDL.
+6. Protected **new** names (`Policy.NewDatabaseDenied` / `NewOwnerDenied`, also in capitals) → `403` `protected_resource`, **This PostgreSQL name is protected**, no DDL.
 7. Nil adapter / PostgreSQL not configured → `503` `dependency_unavailable`. Failure audit if names are valid.
 8. Missing/unreadable vault key (`Open` stored none) → **503 before any DDL**.
 9. `Service.Duplicate`: source lookup like details. Protected, superuser-owned template, `datallowconn=false`, missing name, or empty owner → `404` `not_found` (same operator copy as details). Source owner superuser, non-login, or `OwnerDenied` → `403` `protected_resource`. New owner equals source owner → `400` `validation_error` with `fields.owner`, copy **Choose a different project user than the source database owner.** New database or role already exists → `409` `conflict` with the same fields/messages as create. Existing vault `role_name` for the new owner (existence only, **no decrypt**) → `409` `conflict` with `fields.owner` **before enqueue**. Vault unreachability (`SavedRoleNames` error / connect to `database_console_vault`; **no ciphertext**; **no `ensure_vault`**) → **503 before enqueue**.
 10. SQLite `operation_locks` in the same `InsertQueued` transaction: `postgres.database/<source>`, `postgres.database/<new>`, `postgres.role/<new_owner>`. Unique violation → `409` `operation_in_progress`, copy **A database duplicate is already in progress.** No second TEMPLATE clone. HTTP does not wait for DDL. `writePostgresError` must not reuse the rotate 409 sentence for this error. `Service.EnqueueDuplicate` inserts them under the same in-process mutex every other mutation takes, so neither side can start between the other's check and its lock.
 11. Snapshot source `pg_get_userbyid(datdba)` and `COALESCE(datacl::text, '')`.
-12. `CREATE ROLE` plus `COMMENT ON ROLE … IS 'redgres duplicate <operation id>'` in one transaction, using the same role SQL as create (`GeneratePassword`, `CONNECTION LIMIT 20`, `QuoteIdentifier` + `quoteStringLiteral`). `GRANT {owner} TO {admin} WITH INHERIT TRUE, SET TRUE` when `cfg.PostgresUser` is not `postgres` and is not the new role.
+12. `CREATE ROLE`, `COMMENT ON ROLE … IS 'redgres duplicate <operation id>'` and the encrypted parameterized vault **INSERT** (create SQL; **no** `ON CONFLICT`; **no** `ensure_vault`) in one transaction in the vault, using the same role SQL as create (`GeneratePassword`, `CONNECTION LIMIT 20`, `QuoteIdentifier` + `quoteStringLiteral`). `GRANT {owner} TO {admin} WITH INHERIT TRUE, SET TRUE` when `cfg.PostgresUser` is not `postgres` and is not the new role.
 13. `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid() AND backend_type = 'client backend'` — **source `datname` only**, parameterized.
 14. `CREATE DATABASE {new} TEMPLATE {source} OWNER {new_owner}` (quoted identifiers; simple-protocol `Exec`; **not** inside a transaction). Official PostgreSQL 17, 18 and 19: `CREATE DATABASE` cannot be executed inside a transaction block; no other sessions may be connected to the template database while it is copied ([CREATE DATABASE](https://www.postgresql.org/docs/17/sql-createdatabase.html), [18](https://www.postgresql.org/docs/18/sql-createdatabase.html), [19](https://www.postgresql.org/docs/19/sql-createdatabase.html)). When a program comes back between steps 13 and 14, or a session stays that the console may not end (a backup, psql or pgAdmin as administrator, a user made by hand), PostgreSQL refuses (SQLSTATE 55006): the new role is removed, and the operation fails with **The original is still in use, so nothing was copied. An application came back, a backup is running, or somebody has it open in psql or pgAdmin. End that, then try again.**
 15. `REVOKE CONNECT ON DATABASE {new} FROM PUBLIC` and `GRANT CONNECT ON DATABASE {new} TO {new_owner}` on the **new** database only.
 16. Assert source fingerprint unchanged. Mismatch → compensate (clone + new role + vault row only) then `503` `dependency_unavailable`, copy **The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back.** Never drop or terminate the source as cleanup.
 17. Phase `transferring_ownership`. Per-object `ALTER … OWNER TO` on the **clone only**. Never `REASSIGN OWNED` (official PostgreSQL: that command also reassigns **shared** objects including databases and tablespaces — [REASSIGN OWNED](https://www.postgresql.org/docs/17/sql-reassign-owned.html)). Never `SET ROLE` to the old owner. Skip protected / `OwnerDenied` / `pg_*` / **superuser** current owners, objects whose own catalog row has direct extension membership (`pg_depend.deptype = 'e'`), and `SECURITY DEFINER` routines; objects matched by those predicates retain their cloned owner and ACL (`SECURITY DEFINER` executes as its owner: [17](https://www.postgresql.org/docs/17/sql-alterfunction.html), [18](https://www.postgresql.org/docs/18/sql-alterfunction.html)). The current SQL does **not** prove that subsidiary/internal extension objects lacking their own direct `deptype = 'e'` row are skipped; that behavior requires live PostgreSQL 17/18 evidence. Sequences linked to a column (serial, identity) and indexes are not altered on their own: they follow `ALTER TABLE … OWNER`, and PostgreSQL rejects changing a linked sequence. Schemas, tables, partitions, views, materialized views, foreign tables, unlinked sequences, types, domains, routines, aggregates, collations, conversions, operators, statistics objects, text search configurations and dictionaries, publications, and large objects are transferred. Extensions themselves (PostgreSQL has no `ALTER EXTENSION … OWNER`), default privileges, foreign servers, user mappings, event triggers, and operator classes keep the source owner; while such a copy exists, PostgreSQL refuses to drop the source's role. Do not issue blanket `GRANT ALL` or `ALTER DEFAULT PRIVILEGES`: transferred objects obtain the new owner through PostgreSQL ownership semantics ([17](https://www.postgresql.org/docs/17/ddl-priv.html), [18](https://www.postgresql.org/docs/18/ddl-priv.html)), while objects actually skipped by the predicates and source default ACLs are preserved. If an unowned old role must be inherited to execute `ALTER … OWNER`, use PostgreSQL 17/18 `pg_has_role(..., 'MEMBER'|'USAGE')` ([17](https://www.postgresql.org/docs/17/functions-info.html), [18](https://www.postgresql.org/docs/18/functions-info.html)), grant only temporary `INHERIT TRUE, SET FALSE` membership inside the clone-transfer transaction, and revoke it before commit. PostgreSQL refuses that for an owner that was made by hand: the copy is removed, and the operation fails with `conflict` and **A part of this database belongs to the user {role}, on which Redgres has no rights, so nothing was copied. The documentation has the command for that: Give everything in a database to its user.** Otherwise preserve usable pre-existing membership and fail closed rather than rewrite non-inheriting membership. Catalog schema/relation/type/routine names are quoted with `pgx.Identifier.Sanitize` **without** the HTTP `ValidateIdentifier` allow-list; empty and NUL fail closed (compensate clone/role/vault). Do not `continue` past an unquotable catalog name. HTTP path/body names stay on `ValidateIdentifier` + `QuoteIdentifier`. Catalog-derived `pg_get_function_identity_arguments` may be interpolated; user input must not.
 18. Assert source fingerprint again (same mismatch handling as step 16).
-19. Phase `vaulting`. Encrypted parameterized vault **INSERT** (create SQL; **no** `ON CONFLICT`; **no** `ensure_vault`) as the last step, so the row proves that everything before it finished. Unique violation → **409** + compensate.
-20. HTTP returns **202** after enqueue (no success audit). Worker success audit `postgres.database.duplicate` with `database`, `owner`, `source`, and `operation_id`. Audit-fail after worker cluster+vault success keeps `succeeded` and does **not** compensate a complete clone (operator can Reveal).
+19. Phase `vaulting`, stored as the last step, so it proves that everything before it finished. The name is from before 1.6.3, when the vault row was written here.
+20. HTTP returns **202** after enqueue, with the audit event `postgres.database.duplicate` `started`. Its end, `success`, `failure` or `no_answer`, is written in the same SQLite transaction that ends the operation.
 
 ```sql
 SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid() AND backend_type = 'client backend'
@@ -1685,9 +1711,9 @@ VALUES ($1, $2, now())
 
 Create INSERT stays **without** `ON CONFLICT`. Rotate upsert is unchanged. Identifiers via `QuoteIdentifier`. Never concatenate unquoted identifiers or password. Never `err.Error()`. Never echo password, token, ciphertext, SQL, or env contents.
 
-**Compensation:** only what this operation provably created. The role must carry this operation's comment; the clone must be owned by that role. Drop the leftover **clone** first (never the source), then the vault row, then the role if it owns **zero** databases. Same-named objects of another origin and a vault-only row are left untouched. A failure before `CREATE ROLE` ends as `failed` without compensation. Reuse create’s terminate+`DROP DATABASE IF EXISTS` **on the clone name only**. **Never** drop, alter, or `pg_terminate_backend` the source as cleanup.
+**Compensation:** only what this operation provably created. The role must carry this operation's comment, which then also proves the vault row; the clone must be owned by that role. Drop the leftover **clone** first (never the source), then the vault row, then the role if it owns **zero** databases. Same-named objects of another origin and a vault-only row are left untouched. A failure before `CREATE ROLE` ends as `failed` without compensation. Reuse create’s terminate+`DROP DATABASE IF EXISTS` **on the clone name only**. **Never** drop, alter, or `pg_terminate_backend` the source as cleanup.
 
-**Audit:** worker success `postgres.database.duplicate` with metadata `database` (new name), `owner` (new role), `source` (path `{db}`), and `operation_id` (32 lowercase hex). HTTP POST enqueue does not success-audit. Unknown keys remain rejected.
+**Audit:** `postgres.database.duplicate` with metadata `database` (new name), `owner` (new role), `source` (path `{db}`), and `operation_id` (32 lowercase hex). `started` is written together with the operation, so that none is without it, and exactly one end with the same request ID, actor and address. `no_answer` stands for `indeterminate`; `success` or `failure` can still follow. Up to 1.6.2 only a success was written.
 
 Success **202** (no credential; poll GET `/api/v1/operations/{id}`):
 
@@ -1715,17 +1741,17 @@ PUT/PATCH/DELETE on the collection are `405` `method_not_allowed`. POST `/api/v1
 { "database": "project_a", "owner": "app_project_a" }
 ```
 
-No client password. No `create_role`. No `role_password`. Unknown fields (`role_password`, `create_role`, `password`) → `400` `validation_error` (`Unknown field`), no audit, no DDL.
+No client password. No `create_role`. No `role_password`. Unknown fields (`role_password`, `create_role`, `password`) → `400` `validation_error` (`Unknown field`), no DDL.
 
 **Check order:**
 
 1. Middleware: session, `postgres.provision`, CSRF.
-2. JSON decode. Invalid JSON / unknown field → `400`, no audit, no DDL.
+2. JSON decode. Invalid JSON / unknown field → `400`, no DDL.
 3. Validate `database` and `owner` with existing `ValidateIdentifier` (`^[A-Za-z_][A-Za-z0-9_]*$`, max 63). Invalid → `400` `validation_error` with `fields.database` and/or `fields.owner`. Copy: **Invalid database name** / **Invalid role name.** Raw values not echoed.
-4. Protected database or role (`Policy.DatabaseDenied` / `OwnerDenied`, including `pg_*` prefix, admin DB/user, `database_console_vault`, templates as database names) → `403` `protected_resource`, message **This PostgreSQL name is protected**, no DDL, no secret audit.
+4. Protected database or role (`Policy.NewDatabaseDenied` / `NewOwnerDenied`, including `pg_*` prefix, admin DB/user, `database_console_vault`, templates as database names; also in capitals, because PostgreSQL reads `Postgres` without quotes as `postgres`) → `403` `protected_resource`, message **This PostgreSQL name is protected**, no DDL.
 5. Nil adapter / PostgreSQL not configured → `503` `dependency_unavailable`. Failure audit if names are valid.
 6. Missing/unreadable vault key (`Open` stored none) → **503 before any DDL**.
-7. `Service.Create`: lock database and role name (`409` `operation_in_progress`); existence checks; `CREATE ROLE` plus `COMMENT ON ROLE … IS 'redgres create <id>'` in one transaction; `GRANT` SET if needed; `CREATE DATABASE`; revoke/grant CONNECT; `secrets.Encrypt`; parameterized vault INSERT; success audit; **201**.
+7. `Service.Create`: lock database and role name (`409` `operation_in_progress`); existence checks; `secrets.Encrypt`; `CREATE ROLE`, `COMMENT ON ROLE … IS 'redgres create <id>'` and the parameterized vault INSERT in one transaction in the vault; `GRANT` SET if needed; `CREATE DATABASE`; revoke/grant CONNECT; success audit; **201**. So a role of Redgres never exists without its saved password, whatever stops the console.
 8. Any failure after `CREATE ROLE` → compensate, then typed error. Never `err.Error()`. Operator copy for dependency failure is the “PostgreSQL is unavailable” family; never echo password, token, ciphertext, SQL, or env contents.
 
 **Role/database SQL** (no PgBouncer role). Identifiers via `QuoteIdentifier` (`pgx.Identifier.Sanitize`). Password is interpolated only after PostgreSQL string-literal quoting (wrap in `'…'`, `'` → `''`). Never concatenate unquoted identifiers or password. `CREATE DATABASE` is not run inside a transaction (PostgreSQL forbids it); use `Acquire` + `Exec` (simple protocol if the extended protocol cannot run this DDL).
@@ -1740,27 +1766,27 @@ Then `CREATE DATABASE {db} OWNER {owner}`, `REVOKE CONNECT ON DATABASE {db} FROM
 
 Password: 24-byte `crypto/rand` then `base64.RawURLEncoding` (`postgresadmin.GeneratePassword`).
 
-**Encrypt / vault.** `secrets.Encrypt` is the Fernet inverse of `Decrypt` (no TTL). **No request-time `ensure_vault` DDL.** The root fresh installer initializes the vault before application startup; this endpoint never creates `database_console_vault`. Missing vault DB/table/CONNECT after cluster objects exist → compensate then **503**.
+**Encrypt / vault.** `secrets.Encrypt` is the Fernet inverse of `Decrypt` (no TTL). **No request-time `ensure_vault` DDL.** The root fresh installer initializes the vault before application startup; this endpoint never creates `database_console_vault`. Missing vault DB/table/CONNECT → **503**, and nothing was created.
 
 ```sql
 INSERT INTO public.project_credentials (role_name, encrypted_password, updated_at)
 VALUES ($1, $2, now())
 ```
 
-No `ON CONFLICT` (that is rotate). Unique violation → **409** + compensate.
+No `ON CONFLICT` (that is rotate). Unique violation → **409**.
 
 **Compensation** (only resources this call created):
 
 1. The role must carry this call's comment; otherwise nothing is removed.
 2. If the database exists **and** that role owns it: `pg_terminate_backend` for its client sessions; `DROP DATABASE IF EXISTS` quoted name.
-3. If the vault insert may have been applied: `DELETE FROM public.project_credentials WHERE role_name = $1`. Then, if the role owns **0** databases and is not `OwnerDenied`: `DROP ROLE IF EXISTS`.
+3. If the role owns **0** databases and is not `OwnerDenied`: `DELETE FROM public.project_credentials WHERE role_name = $1`, then `DROP ROLE IF EXISTS`.
 4. Never drop pre-existing databases/roles. Never drop `postgres` / templates / vault DB.
 
 A lost reply is not guessed at: for transactions Redgres asks `pg_xact_status`, and for `CREATE`/`DROP DATABASE` it waits until the server process is done and inspects the result.
 
 **409 `conflict`:** existing database → message **A PostgreSQL database with this name already exists**, `fields.database`. Existing role → **A PostgreSQL role with this name already exists**, `fields.owner`. No DDL. Exception: a leftover of an interrupted drop or create is removed first and the create continues. A role counts as leftover only if Redgres manages it (its comment or a vault row), it is an ordinary login role without databases, sessions, or memberships other than the administrator's, and PostgreSQL accepts `DROP ROLE` (it refuses while the role owns or has privileges on anything). A vault row without a role is leftover as well.
 
-**Audit:** success `postgres.database.create` with metadata `database` and `owner` only. Audit-fail after success → **503** and **do not** return the credential (leave cluster+vault; operator can Reveal).
+**Audit:** success `postgres.database.create` with metadata `database` and `owner` only. Audit-fail after success → **503** and **do not** return the credential. Cluster and vault stay; the copy is that of rotate, with **The database was made.** in front.
 
 Success **201** (same envelope as reveal; `one_time` JSON **false** because the password is vaulted):
 
@@ -1774,6 +1800,7 @@ Success **201** (same envelope as reveal; `one_time` JSON **false** because the 
     "urls": {
       "direct": "postgresql://app_project_a:<enc>@db.example.com:5432/project_a?sslmode=require",
       "pooled": "postgresql://app_project_a:<enc>@db.example.com:6432/project_a?sslmode=require",
+      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
       "reach": "network"
     }
   },
@@ -1891,7 +1918,7 @@ Refusals of a change:
 - `409` `conflict` when another session holds the rows for more than 3 seconds, when the change runs for more than 60 seconds, or when a trigger holds it back.
 - `400` `validation_error` with a sentence that names the column and `fields` such as `{"0.email":"unique"}` (index of the change, column; an inserted row has index 0). Reasons: `invalid`, `required`, `unique`, `foreign_key`, `check`, `too_long`, `not_editable`. A rule on several columns lists each of them. An unknown column is `not_editable`. When PostgreSQL names no column, for example for an error raised by a trigger, `fields` is missing.
 - `403` `forbidden` while the switch is off, before the body is read. `403` `protected_resource` for a table an extension owns.
-- `503` `outcome_unknown` when the connection was lost while PostgreSQL finished the change and it did not say within 10 seconds how that ended: **PostgreSQL did not answer in time. The change may have been saved. Load the rows again before you repeat it.** (a delete says **The rows may have been deleted.**, a truncate of one table or of a database **The rows may have been removed.**). The audit outcome is `failure`, because nothing confirmed the change. `503` `dependency_unavailable` without such a sentence means that nothing was saved.
+- `503` `outcome_unknown` when the connection was lost while PostgreSQL finished the change and it did not say within 10 seconds how that ended: **PostgreSQL did not answer in time. The change may have been saved. Load the rows again before you repeat it.** (a delete says **The rows may have been deleted.**, a truncate of one table or of a database **The rows may have been removed.**). The audit outcome is `no_answer`. `503` `dependency_unavailable` without such a sentence means that nothing was saved.
 - `503` `dependency_unavailable` **The change was saved, but the audit log could not be written.**
 
 The 64 KiB body limit applies, so a longer value can be read here but not saved.
@@ -1961,7 +1988,7 @@ PostgreSQL is asked for what it offers (`pg_available_extensions`) over the conn
 
 What PostgreSQL does right now, what takes the most time and room, and the two ways to stop something. The three reads need a session or a key with `postgres.read` and no CSRF, have the MCP tools `redgres_postgres_activity`, `redgres_postgres_slow_queries` and `redgres_postgres_largest_tables`, answer with `Cache-Control: no-store` and write no audit event. The two actions are for the console only.
 
-**GET `/api/v1/postgres/activity`** has every query that runs for longer than a second, every transaction in which nothing has run for longer than a minute, and every session that keeps another one waiting. A page that stays open adds `?live=1`.
+**GET `/api/v1/postgres/activity`** has every query that runs for longer than a second, every transaction in which nothing has run for longer than a minute, every session that keeps another one waiting, and the ones that hold many locks once half of the room for them is taken. A page that stays open adds `?live=1`.
 
 ```json
 {
@@ -1971,12 +1998,13 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
     "used": 34, "max": 100, "kept": 3,
     "databases": [ { "database": "shop", "used": 21, "running": 2, "open": 1, "project": true } ]
   },
+  "locks": { "percent": 12 },
   "sessions": [
     {
       "id": "4242-1766916600000000-1766917039000000-1766917810000000", "pid": 4242, "who": "project",
       "database": "shop", "user": "shop_app", "program": "psql", "client": "10.20.0.7",
       "state": "open", "seconds": 742, "transaction_seconds": 771, "waits": "",
-      "blocked_by": [], "blocks": true,
+      "blocked_by": [], "blocks": true, "locks": 0,
       "query": "UPDATE products SET label = '…' WHERE id = 1207", "cut": false, "may_end": true
     }
   ],
@@ -1989,14 +2017,17 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 |---|---|
 | `sees_all` | False when PostgreSQL hides the sessions of the roles that `redgres_admin` is no member of. It has not been given `pg_read_all_stats` then |
 | `connections` | `used` counts the connections of programs. Of `max`, `kept` are for Redgres and for root. `databases` has the ones of each database: all, those that run a query, and those with an open transaction in which nothing runs. `project` says that the console manages it |
-| `sessions` | At most 200. Those that keep others waiting come first. `more` says that there are more |
-| `sessions[].id` | Names this connection, its transaction and its query: the process ID, then when each began, in microseconds, and 0 without a transaction. The two actions take it |
+| `locks` | `percent` is how much is taken of the room that PostgreSQL has for the locks of all databases together |
+| `sessions` | At most 200: those that keep others waiting, then from half of that room on those that hold more than `max_locks_per_transaction`, then what runs for longer than a second or was left open. `more` says that there are more |
+| `sessions[].id` | Names this connection, its transaction and its query: the process ID, then when each began, in microseconds, and 0 without a transaction. It is also 0 where `locks` is not 0, because such a lock can outlive the transaction. The two actions take it |
 | `sessions[].who` | `project`, or what it is instead: `redgres` (the console itself), `administrator`, `vacuum`, `restore` (a backup or a restore), `replication`, `system`, `by_hand` (a program whose user was made by hand, so `redgres_admin` has no rights on it) or `other` |
+| `sessions[].database`, `sessions[].user` | The names. `?` is one that was made after the last look, while PostgreSQL has no room for the locks that a look at the names needs. `who` is `other` then |
 | `sessions[].client` | An address, or `local` |
 | `sessions[].state` | `running`, `open` (a transaction in which nothing runs), `idle` or `unknown` |
 | `sessions[].seconds` | For how long that has been so. `transaction_seconds` is for how long its transaction has been open, `null` without one |
 | `sessions[].waits` | `lock` (another session), `disk`, `client` (its program does not take the answer), `timer` (`pg_sleep`), `internal`, or empty |
 | `sessions[].blocked_by` | The process IDs it waits for. 0 is a prepared transaction that nobody finished |
+| `sessions[].locks` | How many locks it holds, while half of the room or more is taken and these are more than `max_locks_per_transaction`, for which PostgreSQL makes room with each connection. Otherwise 0 |
 | `sessions[].query` | The start of the query that runs, or of the last one, in one line of at most 600 characters. Everything in quotes is `'…'`, and comments are left out. `cut` says that it goes on. A request with a key gets it only where `who` is `project` and the console manages the database, and an empty text elsewhere |
 | `sessions[].may_end` | It belongs to a project, so the owner can stop it |
 
@@ -2034,8 +2065,8 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 |---|---|
 | `400 validation_error` | The ID has another form |
 | `403 protected_resource` | The session does not belong to a project, or its user was made by hand |
-| `409 conflict` | With `cancel`: the query is over, or none runs. With `end`: the connection is over, or it does something else now: neither its transaction nor its query is the one of the ID. The message says which. Nothing was stopped |
-| `503 dependency_unavailable` | PostgreSQL did not answer. When all its connections are in use, the message says so, and `fields.reason` is `too_many_connections`. That is so for the three reads, too |
+| `409 conflict` | With `cancel`: the query is over, or none runs. With `end`: the connection is over, or it does something else now: neither its transaction nor its query is the one of the ID, others do not wait for it, and it does not hold many locks. The message says which. Nothing was stopped |
+| `503 dependency_unavailable` | PostgreSQL did not answer. When all its connections are in use, the message says so, and `fields.reason` is `too_many_connections`. It is `locks_full` when PostgreSQL has no room for locks and the console no connection from before. That is so for the three reads, too |
 
 Each of the two is an audit event, also when it was refused: the database, the user, for how many seconds, and whether it stopped. The text of the query is in none.
 
@@ -2086,6 +2117,7 @@ Success `200` when Redis is reachable:
     "used_memory_bytes": 1048576,
     "max_memory_bytes": 0,
     "max_memory_policy": "noeviction",
+    "cannot_save": false,
     "ops_per_sec": 12,
     "db_size": 50,
     "latency_ms": 1.25
@@ -2099,7 +2131,7 @@ Success `200` when Redis is reachable:
 |---|---|
 | `not_configured` | `state`, `request_id` only (nil adapter or `ErrNotConfigured`) |
 | `unavailable` | `state`, `reason`, `request_id`. No `metrics`. |
-| `ok` | `state`, `metrics` (`max_memory_policy` only when Redis names one, the other eight keys always), `acl_persistence`, `request_id`. No `reason`. |
+| `ok` | `state`, `metrics` (`max_memory_policy` only when Redis names one, the other nine keys always), `acl_persistence`, `request_id`. No `reason`. |
 
 `reason` is present only when `state` is `unavailable`, and is exactly `unreachable`, `too_many_connections` (`ERR max number of clients`), `starting` (`LOADING`), `busy` (`BUSY`), `auth_failed`, `permission_denied`, or `wrong_version`. Metrics mapping: `version` ← `redis_version`; `uptime_seconds` ← `uptime_in_seconds`; `connected_clients` ← `connected_clients`; `used_memory_bytes` ← `used_memory`; `max_memory_bytes` ← `maxmemory` (`0` means unlimited and is still present); `max_memory_policy` ← `maxmemory_policy`, what a full Redis does: `noeviction` refuses to store more, every other one deletes keys; `cannot_save` is `true` when the last snapshot or the last write of the append-only file failed; `ops_per_sec` ← `instantaneous_ops_per_sec`; `db_size` ← `DBSIZE` of the URL-selected database; `latency_ms` ← Ping wall-clock RTT as float64 microseconds/1000 (not the Redis `LATENCY` command). Ping OK but `INFO` or `DBSIZE` failing is `unavailable` with no metrics; missing or unparseable required INFO keys are `unreachable` with no zero-filled `version`. Redis errors are classified on tokens `NOAUTH`, `WRONGPASS`, and `NOPERM`; responses never include `err.Error()`. The payload never includes host, port, DSN, password, token, URL, or `skip_verify`. This GET is not a mutation and does not write an audit event.
 
@@ -2174,7 +2206,7 @@ Detail includes `commands`, `categories`, `channels` and `by_hand` (empty arrays
 
 **POST `/api/v1/redis/users`** requires a session cookie, the `redis.provision` capability, and CSRF (`requireMutation`). The probe uses a 2s timeout. `DisallowUnknownFields` applies. The body may contain `username`, `key_pattern`, optional `preset`, optional `queue_kind`, and optional `commands`. Missing or empty `preset` is `cache-read-write` (existing `{username,key_pattern}` still `201`). `queue_kind` must be `lists`, `streams`, or `sorted-sets` when `preset` is `queue-worker`, and is forbidden otherwise (`400` `validation_error` with `fields.queue_kind`). Named presets (`app`, `cache-read-write`, `read-only`, `queue-worker`, including defaulted empty `preset`) omit `commands` or send `[]`; a non-empty `commands` array on a named/defaulted preset is `400` with `fields.commands` before Redis. Custom bodies are `{ "username", "key_pattern", "preset": "custom", "commands": ["echo", "get", "ping"] }` with no `queue_kind`. Empty or omitted `commands` on `custom` is `400` with `fields.commands` (not `fields.preset`). `queue_kind` on `custom` is `400` with `fields.queue_kind`. Custom command validation matches PATCH: lowercase/trim/unique-sort; a name, or a name and one part of it such as `client|setname`; ⊆ `AllowedCommands()`, the allow-list of [ADR-029](decisions/ADR-029-redis-for-applications-and-containers.md). `@…`, `+`, `-`, `~`, `>`, spaces, `reset`, `flushall`, `keys`, `acl`, `config`, `client|kill`, and unknown names are `400` `fields.commands` before Redis. Raw `commands` length above `maxACLCommands` (256) is rejected before unique-sort; after unique-sort the count must be at least 1 and at most 256. Any other `preset` is `400` with `fields.preset`. `categories`, `enabled`, and `password` remain unknown fields (`400`). The server always creates the user `on`. Valid named presets are `app`, `cache-read-write`, `read-only`, and `queue-worker`.
 
-Create username validation is `^[a-z0-9][a-z0-9_-]{2,47}$` (3–48 lowercase). Inspect GET usernames stay 1–64 `[A-Za-z0-9_-]`. `key_pattern` is normalized as redis-ui `NormalizePrefix`: trim `:*` / `:`; reject whitespace, controls, and wildcards `*?[]`; 2–80 characters; `^[a-z0-9][a-z0-9_:-]{0,78}[a-z0-9]$` or `^[a-z0-9]{2}$`; applied as `prefix:*`. Protected names (`default`, `admin`, `redact_admin`, and the configured Redis administrator compared with `EqualFold`) return `403` `protected_resource`. The password is 192-bit URL-safe (`crypto/rand` + `base64.RawURLEncoding`, 24 bytes → 32 characters) and is never client-supplied.
+Create username validation is `^[a-z0-9][a-z0-9_-]{2,47}$` (3–48 lowercase). Inspect GET usernames stay 1–64 `[A-Za-z0-9_-]`. `key_pattern` is normalized as redis-ui `NormalizePrefix`: trim `:*` / `:`; reject whitespace, controls, and wildcards `*?[]`; 2–80 characters; `^[a-z0-9][a-z0-9_:-]{0,78}[a-z0-9]$` or `^[a-z0-9]{2}$`; applied as `prefix:*`. Protected names (`default`, `admin`, `redact_admin`, and the configured Redis administrator compared with `EqualFold`) return `403` `protected_resource`, and so do `redis-admin` and `redis-insight` for a new user: the documents call parts of Redgres so. The name is checked before the prefix and the commands. The password is 192-bit URL-safe (`crypto/rand` + `base64.RawURLEncoding`, 24 bytes → 32 characters) and is never client-supplied.
 
 The adapter issues one Redis `ACL LIST` to detect an exact username match (`409` `conflict` because `ACL SETUSER` upserts), then one go-redis `ACLSetUser` with `reset`, `on`, `>password`, one `~prefix:*`, `resetchannels`, `-@all`, and `+CMD` (uppercase) for the resolved command set (named inspect set, or custom through `AllowedCommands()`). When one of these commands names a channel, `&prefix:*` and the known patterns below it follow (ADR-029, point 7). There is no `+@all` and no `nocommands` (PATCH-only). It does not call `ACL GETUSER`, `ACL USERS`, `ACLGenPass`, generic `Do`, or `CLIENT KILL`. Create is `CreateUser(ctx, username, keyPattern, preset, queueKind string, commands []string)`; empty `preset` means `cache-read-write`. Named/empty-preset create does not use `resolveUpdateGrants` (that rejects empty `preset`). `preset` `custom` uses `resolveCustomCommands` with empty `queueKind`. If a custom command set equals a named inspect set, `user.preset` may be that named preset (`inferPreset`); the handler does not force `preset: custom`. The password is generated in the service and is never taken from the POST body.
 
@@ -2199,13 +2231,14 @@ Success `201` when `SETUSER` succeeded:
 | 401 | `unauthorized` | Missing session. No `credential`, `user`, or `state`. |
 | 403 | `csrf_invalid` | Origin or CSRF failure. |
 | 400 | `validation_error` | Unknown field, invalid JSON, or `fields.username` / `fields.key_pattern` / `fields.preset` / `fields.queue_kind` / `fields.commands` (raw illegal values are not echoed). |
-| 403 | `protected_resource` | Reserved or configured administrator username. No SETUSER. |
+| 403 | `protected_resource` | Reserved or configured administrator username. Redis is not asked. |
 | 409 | `conflict` | Exact username already present in `ACL LIST`. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, public-URL build failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
+| 503 | `outcome_unknown` | The answer of Redis got lost: **Redis did not answer in time. The change may have been made. Load the users again before you repeat it.** Audit outcome `no_answer`. |
 
-The action is `redis.user.create`; target is the username; outcome is success or failure; metadata is `username`, `preset` (the actual/inferred preset), and `key_pattern`, plus `queue_kind` only when the actual preset is `queue-worker`. Passwords, URLs, CSRF values, `>` modifiers, and the command list are never audited. If `SETUSER` succeeds but the audit insert fails, the handler returns `503` and does not return the credential; when it was saved, reveal shows it. If `SETUSER` fails, a failure audit is written and the client receives typed `503` `dependency_unavailable` only — never Redis `ERR` text, `err.Error()`, or a `>password` modifier.
+The action is `redis.user.create`; target is the username; metadata is `username`, `preset` (the actual/inferred preset), and `key_pattern`, plus `queue_kind` only when the actual preset is `queue-worker`. Passwords, URLs, CSRF values, `>` modifiers, and the command list are never audited. If `SETUSER` succeeds but the audit insert fails, the handler returns `503` and does not return the credential. The copy is **The user was made. The new password is saved, but not shown, because Redgres could not write its audit log. Most often the disk is full: make room, then use Reveal.** When the vault did not take the password either, it is **neither saved nor shown**, and the end is **then use Rotate.** If `SETUSER` fails, a failure audit is written and the client receives typed `503` `dependency_unavailable` only — never Redis `ERR` text, `err.Error()`, or a `>password` modifier.
 
-**PATCH `/api/v1/redis/users/{username}`** requires a session cookie, the `redis.provision` capability, and CSRF (`requireMutation`). It is not `redis.destructive` and does not require owner reauthentication. Username path validation matches GET inspect (`parseRedisUsernameParam`: 1–64 `[A-Za-z0-9_-]`), not the create regex. Invalid usernames return `400` `validation_error` without querying Redis, without writing audit, and without echoing the raw parameter. The probe uses a 2s timeout. `DisallowUnknownFields` applies. The body always requires `key_pattern` (`NormalizePrefix`) and `preset`. Named presets are `app` | `cache-read-write` | `read-only` | `queue-worker`; `queue_kind` is required iff `preset` is `queue-worker` and forbidden otherwise. Named bodies omit `commands` or send an empty array; a non-empty `commands` array on a named preset is `400` with `fields.commands`. Custom bodies are `{ "key_pattern", "preset": "custom", "commands": ["echo", "get", "ping"] }` with no `queue_kind`. Empty or omitted `commands` on `custom` is `400` with `fields.commands`. Every custom command is lowercased, trimmed, and unique-sorted; it must be in `AllowedCommands()`, as on create. Everything else is `400` `fields.commands` before Redis. Raw `commands` length above `maxACLCommands` (256) is rejected before unique-sort; after unique-sort the count must be at least 1 and at most 256. Omitted, empty, or any other `preset` is `400` with `fields.preset`; empty `preset` does not default to `cache-read-write`. `categories`, `username`, `enabled`, and `password` remain unknown fields (`400`). `PUT` on this path and `PATCH` on the collection are `405`.
+**PATCH `/api/v1/redis/users/{username}`** requires a session cookie, the `redis.provision` capability, and CSRF (`requireMutation`). It is not `redis.destructive` and does not require owner reauthentication. Username path validation matches GET inspect (`parseRedisUsernameParam`: 1–64 `[A-Za-z0-9_-]`), not the create regex. Invalid usernames return `400` `validation_error` without querying Redis and without echoing the raw parameter. The probe uses a 2s timeout. `DisallowUnknownFields` applies. The body always requires `key_pattern` (`NormalizePrefix`) and `preset`. Named presets are `app` | `cache-read-write` | `read-only` | `queue-worker`; `queue_kind` is required iff `preset` is `queue-worker` and forbidden otherwise. Named bodies omit `commands` or send an empty array; a non-empty `commands` array on a named preset is `400` with `fields.commands`. Custom bodies are `{ "key_pattern", "preset": "custom", "commands": ["echo", "get", "ping"] }` with no `queue_kind`. Empty or omitted `commands` on `custom` is `400` with `fields.commands`. Every custom command is lowercased, trimmed, and unique-sorted; it must be in `AllowedCommands()`, as on create. Everything else is `400` `fields.commands` before Redis. Raw `commands` length above `maxACLCommands` (256) is rejected before unique-sort; after unique-sort the count must be at least 1 and at most 256. Omitted, empty, or any other `preset` is `400` with `fields.preset`; empty `preset` does not default to `cache-read-write`. `categories`, `username`, `enabled`, and `password` remain unknown fields (`400`). `PUT` on this path and `PATCH` on the collection are `405`.
 
 **Rules added by hand.** When `by_hand` of the user is not empty, the request names in `drop_rules` those that may go. One that is missing there is `409` `conflict` with `fields.drop_rules` `required`; the message names it, and nothing was changed.
 
@@ -2227,11 +2260,12 @@ Success `200` when SETUSER and the success audit both succeed:
 |---|---|---|
 | 401 | `unauthorized` | Missing session. No `user`. |
 | 403 | `csrf_invalid` | Origin or CSRF failure. |
-| 400 | `validation_error` | Invalid username path (no Redis, no audit, raw param not echoed), unknown field, invalid JSON, or `fields.key_pattern` / `fields.preset` / `fields.queue_kind` / `fields.commands`. |
+| 400 | `validation_error` | Invalid username path (no Redis, raw param not echoed), unknown field, invalid JSON, or `fields.key_pattern` / `fields.preset` / `fields.queue_kind` / `fields.commands`. |
 | 403 | `protected_resource` | Reserved or configured administrator. No SETUSER. Failure audit. |
 | 404 | `not_found` | Username absent from `ACL LIST`. Message `Not found`. No SETUSER. Failure audit. |
 | 409 | `conflict` | Rules added by hand that `drop_rules` does not name. No SETUSER. Failure audit. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
+| 503 | `outcome_unknown` | The answer of Redis got lost: **Redis did not answer in time. The change may have been made. Load the users again before you repeat it.** Audit outcome `no_answer`. |
 
 The action is `redis.user.update`; target is the username; metadata is `username`, `preset`, and `key_pattern`, plus `queue_kind` only when the actual preset is `queue-worker`. Passwords, URLs, CSRF values, `>` modifiers, and the command list are never audited. If SETUSER succeeds but the audit insert fails, the handler returns `503` and does not return `user`.
 
@@ -2247,10 +2281,11 @@ Success `200` is inspect detail (same `user` fields as GET detail) plus `request
 |---|---|---|
 | 401 | `unauthorized` | Missing session. No `user`. |
 | 403 | `csrf_invalid` | Origin or CSRF failure. |
-| 400 | `validation_error` | Invalid username path. No Redis. No audit. Raw param not echoed. |
+| 400 | `validation_error` | Invalid username path. No Redis. Raw param not echoed. |
 | 403 | `protected_resource` | Reserved or configured administrator. No SETUSER. Failure audit. |
 | 404 | `not_found` | Username absent from `ACL LIST`. Message `Not found`. No SETUSER. Failure audit. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
+| 503 | `outcome_unknown` | The answer of Redis got lost: **Redis did not answer in time. The change may have been made. Load the users again before you repeat it.** Audit outcome `no_answer`. |
 
 Actions are `redis.user.enable` / `redis.user.disable`; target is the username; metadata is `username` and `persisted`, for disable also `connections_ended`. If SETUSER succeeds but the audit insert fails, the handler returns `503` and does not return `user`.
 
@@ -2289,7 +2324,7 @@ Success `200` when SETUSER and the success audit both succeed:
 ```json
 {
   "resource": { "type": "redis_user", "name": "project_a" },
-  "user": { "username": "project_a", "enabled": true, "key_pattern": "project_a:*", "preset": "cache-read-write", "protected": false, "rule_fidelity": "exact", "commands": ["echo", "get", "ping"], "categories": [] },
+  "user": { "username": "project_a", "enabled": true, "key_pattern": "project_a:*", "preset": "cache-read-write", "protected": false, "rule_fidelity": "exact", "commands": ["echo", "get", "ping"], "categories": [], "channels": [], "by_hand": [] },
   "credential": { "username": "project_a", "password": "<plaintext>", "one_time": false, "urls": { "primary": "redis://project_a:<plaintext>@127.0.0.1:6380/0", "reach": "server" } },
   "acl_persisted": true,
   "request_id": "<32 hex>"
@@ -2302,12 +2337,13 @@ Success `200` when SETUSER and the success audit both succeed:
 |---|---|---|
 | 401 | `unauthorized` | Missing session. No `credential`, `user`, or `state`. |
 | 403 | `csrf_invalid` | Origin or CSRF failure. |
-| 400 | `validation_error` | Invalid username path. No Redis. No audit. Raw param not echoed. |
+| 400 | `validation_error` | Invalid username path. No Redis. Raw param not echoed. |
 | 403 | `protected_resource` | Reserved or configured administrator. No SETUSER. Failure audit. |
 | 404 | `not_found` | Username absent from `ACL LIST`. Message `Not found`. No SETUSER. Failure audit. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, public-URL build failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
+| 503 | `outcome_unknown` | The answer to SETUSER was lost, and `ACL LIST` does not have the new password or did not answer either. Redis may still set it. Audit outcome `no_answer`. |
 
-The action is `redis.user.rotate`; target is the username; metadata is `username` and `persisted`, and `connections_ended` when it ended some. Passwords, URLs, and CSRF values are never audited. If SETUSER succeeds but the audit insert fails, the handler returns `503` and does not return `credential`, `password`, or `user`. Rotation invalidates the previous password immediately. If the response is lost, reveal shows the new password; when it was not saved, rotate again.
+The action is `redis.user.rotate`; target is the username; metadata is `username` and `persisted`, and `connections_ended` when it ended some. Passwords, URLs, and CSRF values are never audited. If SETUSER succeeds but the audit insert fails, the handler returns `503` and does not return `credential`, `password`, or `user`; the copy is that of create, with **The password was changed.** in front. Rotation invalidates the previous password immediately. When the answer of Redis to SETUSER is lost, the service looks for the hash of the new password in `ACL LIST` for up to 2 seconds more, and goes on when it is there. If the response is lost, reveal shows the new password; when it was not saved, rotate again.
 
 **GET `/api/v1/redis/users/{username}/connection` (REDIS-011).** Session cookie and `redis.read` (not `redis.credentials`). No CSRF. No query parameters. Other methods on `/connection` (no `/reveal`) are `405` `method_not_allowed`. The username is checked as on GET inspect. It decrypts nothing and writes no audit event. Responses are `Cache-Control: no-store`.
 
@@ -2339,12 +2375,10 @@ Unlike the list and the details, this route has no `state`: Redis that is not se
 
 1. Middleware: session, `redis.credentials`, CSRF.
 2. Path username parse. Invalid → `400` `validation_error`, no Redis, no vault.
-3. `ACL LIST`: a protected user → `403` `protected_resource`; an unknown one → `404` `not_found`, **Not found**; no Redis → `503` `dependency_unavailable`.
+3. A protected user → `403` `protected_resource`, no Redis. `ACL LIST`: an unknown one → `404` `not_found`, **Not found**; no Redis → `503` `dependency_unavailable`.
 4. The vault. No row for this user → `404` `not_found`, **Redgres has no password for this user that works. Rotate makes a new one**. No vault, no key, no answer, or a row that cannot be decrypted → `503` `dependency_unavailable`, **The saved passwords are unavailable**.
 5. `ACL LIST` again: the SHA-256 of the saved password is compared with the hashes of this user. None fits → the same `404` as in step 4. So a password that somebody changed with `redis-cli`, or that came back with an old backup, is never shown. A user that is turned off still has its password.
 6. Audit `redis.user.reveal` with metadata `username`. When it cannot be written → `503`, and the password is **not** returned. Then `200`.
-
-What ends before step 6 writes no audit event.
 
 Success `200`:
 
@@ -2397,7 +2431,7 @@ Success `200`:
 }
 ```
 
-**DELETE `/api/v1/redis/users/{username}` (REDIS-008 / AUTH-006).** Session cookie, `redis.destructive` capability, and CSRF (`requireMutation`). It is not `redis.provision` or `redis.credentials`. Username path validation matches GET inspect (`parseRedisUsernameParam`: 1–64 `[A-Za-z0-9_-]`). Invalid usernames return `400` `validation_error` without querying Redis, without writing audit, and without echoing the raw parameter. The probe uses a 2s timeout (`redisUsersTimeout`). Responses are `Cache-Control: no-store`. There is no `REDGRES_FEATURE_REDIS_USER_DELETE` flag. There is no `POST /api/v1/auth/reauth` and no short-lived reauth grant (that needs a future ADR). Collection `DELETE /api/v1/redis/users` stays `405`. Item `POST` and `PUT` (no suffix) stay `405`. Enable/disable/rotate suffixes are unchanged.
+**DELETE `/api/v1/redis/users/{username}` (REDIS-008 / AUTH-006).** Session cookie, `redis.destructive` capability, and CSRF (`requireMutation`). It is not `redis.provision` or `redis.credentials`. Username path validation matches GET inspect (`parseRedisUsernameParam`: 1–64 `[A-Za-z0-9_-]`). Invalid usernames return `400` `validation_error` without querying Redis and without echoing the raw parameter. The probe uses a 2s timeout (`redisUsersTimeout`). Responses are `Cache-Control: no-store`. There is no `REDGRES_FEATURE_REDIS_USER_DELETE` flag. There is no `POST /api/v1/auth/reauth` and no short-lived reauth grant (that needs a future ADR). Collection `DELETE /api/v1/redis/users` stays `405`. Item `POST` and `PUT` (no suffix) stay `405`. Enable/disable/rotate suffixes are unchanged.
 
 `DisallowUnknownFields` applies. Unknown fields (including `password`, `username`, `reason`) return `400` `validation_error` with message `Unknown field`.
 
@@ -2412,9 +2446,9 @@ Body:
 1. Middleware: session, capability, CSRF.
 2. Path username parse.
 3. JSON decode.
-4. `username_confirmation` **exact** match to the parsed path username. Mismatch or empty → `400` `validation_error` with `fields.username_confirmation`, message `Type the exact Redis username to confirm deletion`, no Redis, **no audit**.
+4. `username_confirmation` **exact** match to the parsed path username. Mismatch or empty → `400` `validation_error` with `fields.username_confirmation`, message `Type the exact Redis username to confirm deletion`, no Redis.
 5. AUTH-006: the separate persistent username + effective-client-IP reauth throttle atomically reserves a failure before `Verify` / `VerifyUnknown`. Wrong password and missing owner both perform password-cost work (after a successful reserve), persist a reauth failure, and return the same `403` `reauth_required`, message `Owner password is incorrect`, with failure audit action `redis.user.delete` metadata `username` only (never `reason: reauth`, never the password) and **no Redis**. Five recent failures cause subsequent attempts to return `429` `rate_limited` plus `Retry-After` without hashing; SQLite lookup or attempt-persistence failure returns `503` `dependency_unavailable`. Reauth rows are separate from login and IP-spray counts.
-6. `Service.DeleteUser`: protected (`default`, `admin`, `redact_admin`, configured admin `EqualFold`) → `403` `protected_resource`, message `This Redis user is protected`, failure audit, **no** `ACL DELUSER`. Then `GetUser` (`ACL LIST`); missing → `404` `not_found`, message `Not found`, failure audit, no DELUSER. Then one `ACLDelUser` (go-redis `ACLDelUser(ctx, username) *IntCmd` → `(int64, error)`). `n == 0` → `404` `Not found`, failure audit. Redis/adapter errors → `503` `dependency_unavailable` (same operator copy as other Redis mutations), never `err.Error()`, never `owner_password`.
+6. `Service.DeleteUser`: protected (`default`, `admin`, `redact_admin`, configured admin `EqualFold`) → `403` `protected_resource`, message `This Redis user is protected`, failure audit, **no** `ACL DELUSER`. Then `GetUser` (`ACL LIST`); missing → `404` `not_found`, message `Not found`, failure audit, no DELUSER. Then one `ACLDelUser` (go-redis `ACLDelUser(ctx, username) *IntCmd` → `(int64, error)`). `n == 0` → `404` `Not found`, failure audit. Redis/adapter errors → `503` `dependency_unavailable` (same operator copy as other Redis mutations), or `outcome_unknown` as in the tables above when the answer got lost, never `err.Error()`, never `owner_password`.
 7. The saved password of the user is deleted from the vault (`DELETE FROM public.redis_credentials WHERE username = $1`), with 5 seconds at most. When that fails, the log says so and the answer stays the same; reveal never shows what is left, because Redis no longer knows the user, or a new one of that name has another password.
 8. Success audit (`redis.user.delete`, metadata `username` and `persisted`) then `200`. Audit insert fail after DELUSER → `503` `dependency_unavailable` (user already gone; same fail-closed pattern as create/rotate).
 
@@ -2490,13 +2524,18 @@ postgres.rows.insert, postgres.rows.update, postgres.rows.delete
 postgres.credential.reveal, postgres.credential.rotate, postgres.role.limit
 postgres.access
 postgres.extension.install, postgres.extension.on, postgres.extension.off, postgres.extension.load
+postgres.extension.update
 postgres.activity.cancel, postgres.activity.end
 redis.user.create, redis.user.update, redis.user.enable, redis.user.disable
 redis.user.reveal, redis.user.rotate, redis.user.delete
 redis.keys.update, redis.keys.expire, redis.keys.delete, redis.keys.clear
+backup.run, backup.schedule, backup.stop, backup.delete, backup.download
+backup.restore, backup.restore.everything, backup.exchange, backup.kept.delete
+backup.file.send, backup.file.forget, backup.file.open
+backup.copies, backup.copies.key, backup.copies.test, backup.copies.send, backup.copies.password
 domain.token.set, domain.oauth.client, domain.oauth.connect
 domain.apply, domain.access.allow, domain.tls.issue, domain.confirm_reachable, domain.disconnect
-domain.manual.apply, domain.manual.access
+domain.manual.apply, domain.manual.verify, domain.manual.access
 tools.launch, tools.pgadmin.reveal
 terminal.open, terminal.end, terminal.password
 server.update, server.clean, server.restart, server.reboot, server.upgrade

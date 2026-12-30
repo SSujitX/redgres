@@ -62,6 +62,44 @@ func revealInventory(t *testing.T, cat *postgresadmin.MemoryCatalog, fx python49
 	}), secrets.DeriveVaultKey(fx.SessionSecret))
 }
 
+func TestPostgresRevealAsksPostgreSQLFirst(t *testing.T) {
+	fx := loadPython49(t)
+	for name, tc := range map[string]struct {
+		change  func(*postgresadmin.MemoryCatalog)
+		status  int
+		has     string
+		outcome string
+	}{
+		"works":             {func(*postgresadmin.MemoryCatalog) {}, http.StatusOK, `"one_time":false}`, "success"},
+		"changed by hand":   {func(m *postgresadmin.MemoryCatalog) { m.Password = "another" }, http.StatusConflict, "no longer the one that PostgreSQL has", "failure"},
+		"cannot be checked": {func(m *postgresadmin.MemoryCatalog) { m.TryPasswordErr = postgresadmin.ErrUnavailable }, http.StatusOK, `"unchecked":true`, "success"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cat := revealMemory(t, fx)
+			tc.change(cat)
+			srv := testServerWithPostgres(t, revealInventory(t, cat, fx))
+			seedOwner(t, srv)
+			h := srv.Handler()
+			cookie, csrf := login(t, h)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, authed(http.MethodPost, postgresRevealPath, cookie, csrf, `{}`))
+			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.has) {
+				t.Fatalf("status = %d, body without %q", rec.Code, tc.has)
+			}
+			if shown := strings.Contains(rec.Body.String(), fx.ASCII.Plaintext); shown != (tc.status == http.StatusOK) {
+				t.Fatalf("password shown = %v", shown)
+			}
+			var outcomes string
+			if err := srv.db.QueryRow(`SELECT group_concat(outcome) FROM audit_events WHERE action = 'postgres.credential.reveal'`).Scan(&outcomes); err != nil {
+				t.Fatal(err)
+			}
+			if outcomes != tc.outcome {
+				t.Fatalf("audit = %s", outcomes)
+			}
+		})
+	}
+}
+
 func TestPostgresRevealRequiresSession(t *testing.T) {
 	fx := loadPython49(t)
 	srv := testServerWithPostgres(t, revealInventory(t, revealMemory(t, fx), fx))
@@ -121,7 +159,7 @@ func TestPostgresRevealCapabilityIsCredentials(t *testing.T) {
 	}
 }
 
-func TestPostgresRevealRejectsInvalidNameWithoutAudit(t *testing.T) {
+func TestPostgresRevealInvalidNameIsNotKept(t *testing.T) {
 	fx := loadPython49(t)
 	cat := revealMemory(t, fx)
 	srv := testServerWithPostgres(t, revealInventory(t, cat, fx))
@@ -147,11 +185,11 @@ func TestPostgresRevealRejectsInvalidNameWithoutAudit(t *testing.T) {
 		t.Fatalf("invalid name must not SELECT: %#v", cat.EncryptedPasswordCalls)
 	}
 	var n int
-	if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.credential.reveal'`).Scan(&n); err != nil {
+	if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.credential.reveal' AND outcome = 'failure' AND target IS NULL`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Fatalf("invalid name must not audit: %d", n)
+	if n != 1 {
+		t.Fatalf("events without the name: %d", n)
 	}
 }
 
@@ -290,6 +328,9 @@ func TestPostgresRevealAuditFailClosed(t *testing.T) {
 	h.ServeHTTP(rec, authed(http.MethodPost, postgresRevealPath, cookie, csrf, `{}`))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), storageUnavailable) {
+		t.Fatalf("body = %s", rec.Body.String())
 	}
 	if strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), fx.ASCII.Plaintext) || strings.Contains(rec.Body.String(), `"password"`) {
 		t.Fatalf("audit failure returned credential: %s", rec.Body.String())

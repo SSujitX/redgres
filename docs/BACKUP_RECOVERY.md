@@ -33,7 +33,7 @@ One run:
 
 1. Takes the lock that backups and restores share, `/var/lib/redgres-backup/private/lock`. An automatic run waits up to 6 hours for a restore, one by hand 1 minute; a second backup stops at once. Then clears up after a run that a crash or a power cut ended: half a set is removed, a complete one goes to the console as not tested, and old sets go (section 6), because their room may be what this run needs.
 2. Checks that PostgreSQL and enough free disk space are there: about the size of all databases plus Redis memory, and 256 MiB that must stay free. The log and the console name what is needed and what is free. A run asks for this room only. When there is less, or less than what the restore test in `/var/tmp` needs besides (twice the largest database plus 512 MiB and Redis memory), older sets go first (section 6, "When the disk is nearly full"). When only the test does not fit after that, the set is made and says so (section 4). The PostgreSQL cluster is the one that the installer recorded in `/etc/redgres/tls-targets` (hosts installed before 1.1.6 get that file with their next update); a `REDGRES_POSTGRES_PORT` that points elsewhere stops the run.
-3. Writes every artifact into a hidden directory, with a SHA-256 checksum and size for each file, and the inventory (section 3). The directory is flushed to disk and renamed into place only when it is complete.
+3. Writes every artifact into a hidden directory, with a SHA-256 checksum and size for each file, and the inventory (section 3). The directory is flushed to disk and renamed into place only when it is complete. When something else fills the disk meanwhile, the file that is being written stops as soon as less than 256 MiB are free, and is removed: PostgreSQL would stop with the last byte. Redis is asked for its dump only when that fits. The run ends with `disk_full`, and what did fit is a set that names what is missing (since 1.6.3; before, a run could write until nothing was free).
 4. Restores every part of the set into throwaway copies (section 4).
 5. Runs the optional off-host command (section 5), publishes `current.json` and prunes old sets (section 6). A run that was stopped does the last as well, for at most a minute.
 
@@ -55,7 +55,7 @@ An automatic run that was due while such a backup was made or refused is not los
 |---|---|
 | `no_connections` | The owner closed the database (`ALLOW_CONNECTIONS false`). Not even the superuser can read it |
 | `interrupted_drop` | A `DROP DATABASE` was interrupted. PostgreSQL lets nobody in; the database can only be dropped again |
-| `dump_failed` | The dump failed. Usual causes: a session holds a lock on a table for more than a minute, the database has more tables than `max_locks_per_transaction` allows to lock at once, or its time was up |
+| `dump_failed` | The dump failed. Usual causes: a session holds a lock on a table for more than a minute, the database has more tables than `max_locks_per_transaction` allows to lock at once, its time was up, or the disk ran full |
 | `restore_failed` | The dump did not restore, or not to the same tables and row counts. The dump stays in the set under the kind `postgres.database.unverified` (section 9), so that it can be looked at |
 
 Only when no database at all could be dumped or restored does the whole run count as failed, as it does when the roles fail.
@@ -70,6 +70,8 @@ Only when no database at all could be dumped or restored does the whole run coun
 | either | `disk_full` | It did not fit |
 
 **Time limits.** A dump waits at most 1 minute for a lock. One database may take 30 minutes plus 1 second for each 2 MiB for its dump and the same again for its restore, without an upper limit: 100 GB get 14 hours. Saving, loading and copying Redis and the off-host copy get more time in the same way. A whole run ends after 12 hours, or, from about 25 GB on, after 2 hours plus 3 seconds for each 2 MiB. Many databases that each use up their time can therefore still fill a run; the status then names the run as `timed_out`. The limit of a run that may last longer than 12 hours stands as `limit_seconds` in `status.json` while it is under way.
+
+**Measured** on virtual machines with 4 processors and 11 GB of memory, with one database of 5.4 GB and 1.9 GB in Redis ([TESTING.md](TESTING.md#rehearsal-of-a-system), step 10): a backup with its restore test took 2.5 to 4 minutes and at most 8.5 GB of the disk, while the console asks for 21 GB to be sure. The file to download had 2.4 GB. The database came back in 1.5 to 2 minutes, and everything on a new server in 4 to 4.5 minutes, with two power cuts on the way. A slower disk needs longer.
 
 ## 3. What a set contains
 

@@ -33,7 +33,9 @@ const (
 	auditBackupForget   = "backup.kept.delete"
 	auditBackupDelete   = "backup.delete"
 	auditBackupDownload = "backup.download"
+	auditBackupFile     = "backup.file.send"
 	auditBackupOpen     = "backup.file.open"
+	auditBackupUnsend   = "backup.file.forget"
 
 	keptRedisName = "redis"
 
@@ -255,7 +257,7 @@ func (s *Server) handleBackupStop(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("backup stop not written", slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 		outcome = "failure"
 	}
-	auditErr := s.audit.Record(sessionFrom(r).Username, auditBackupStop, target, outcome, requestID(r), requestClientIP(r), map[string]any{})
+	auditErr := s.recordCall(r, auditBackupStop, target, outcome, map[string]any{})
 	switch {
 	case err != nil:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, backupsUnwritten)
@@ -291,6 +293,10 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 			field = "database"
 		}
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, "Say what should be restored, and how", map[string]string{field: "invalid"})
+		return
+	}
+	if postgresadmin.NewPolicy(s.liveConfig()).DatabaseDenied(request.Database) {
+		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 		return
 	}
 	if !s.backupsReady(w, r, true) {
@@ -349,9 +355,6 @@ func (s *Server) whyNoRestore(ctx context.Context, from *storedBackup, request b
 			return backupwork.FailedTooMany
 		}
 		return ""
-	}
-	if postgresadmin.NewPolicy(s.cfg).DatabaseDenied(request.Database) {
-		return backupwork.FailedNotAllowed
 	}
 	if from.database(request.Database) == nil {
 		return backupwork.FailedMissing
@@ -507,7 +510,7 @@ func (s *Server) handleBackupDelete(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("backup not deleted", slog.String("backup", one.id), slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 		outcome = "failure"
 	}
-	auditErr := s.audit.Record(sessionFrom(r).Username, auditBackupDelete, target, outcome, requestID(r), requestClientIP(r), meta)
+	auditErr := s.recordCall(r, auditBackupDelete, target, outcome, meta)
 	switch {
 	case err != nil:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, backupNotDeleted)

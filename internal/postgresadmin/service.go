@@ -194,6 +194,8 @@ func (s *Service) Connection(ctx context.Context, name string) (Connection, erro
 	}, nil
 }
 
+// Reveal shows a password only while PostgreSQL takes it: somebody may have changed it by
+// hand, and a backup can bring back a role and its saved password from two moments.
 func (s *Service) Reveal(ctx context.Context, name string) (RevealedConnection, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
@@ -216,21 +218,36 @@ func (s *Service) Reveal(ctx context.Context, name string) (RevealedConnection, 
 	if row.Owner == "" {
 		return RevealedConnection{}, ErrNotFound
 	}
-	token, err := s.catalog.EncryptedPassword(ctx, row.Owner)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
-			return RevealedConnection{}, ErrNotFound
+	for refused := ""; ; {
+		token, err := s.catalog.EncryptedPassword(ctx, row.Owner)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return RevealedConnection{}, ErrNotFound
+			}
+			return RevealedConnection{}, unavailable(err)
 		}
-		return RevealedConnection{}, unavailable(err)
+		if token == refused {
+			return RevealedConnection{}, passwordOutdated(row)
+		}
+		if s.vaultKey == "" {
+			return RevealedConnection{}, ErrUnavailable
+		}
+		plain, err := secrets.Decrypt(s.vaultKey, token)
+		if err != nil || len(plain) == 0 {
+			return RevealedConnection{}, ErrUnavailable
+		}
+		login := ProjectLogin{Database: row.Name, Role: row.Owner, Password: string(plain)}
+		err = s.catalog.TryPassword(ctx, login)
+		if errors.Is(err, errPasswordEnded) {
+			return RevealedConnection{}, passwordEnded(row.Owner)
+		}
+		if errors.Is(err, errPasswordRefused) {
+			// A rotation may have ended since the vault was read, so look again.
+			refused = token
+			continue
+		}
+		return RevealedConnection{Database: row.Name, Owner: row.Owner, Password: login.Password, Unchecked: err != nil}, nil
 	}
-	if s.vaultKey == "" {
-		return RevealedConnection{}, ErrUnavailable
-	}
-	plain, err := secrets.Decrypt(s.vaultKey, token)
-	if err != nil || len(plain) == 0 {
-		return RevealedConnection{}, ErrUnavailable
-	}
-	return RevealedConnection{Database: row.Name, Owner: row.Owner, Password: string(plain)}, nil
 }
 
 func (s *Service) Tables(ctx context.Context, name string) (TableListResult, error) {
@@ -624,7 +641,7 @@ func mapCatalogError(err error) error {
 	if errors.As(err, &field) || errors.As(err, &refused) {
 		return err
 	}
-	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidIdentifier) || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrNotConfigured) || errors.Is(err, ErrVaultUnavailable) || errors.Is(err, ErrProtected) || errors.Is(err, ErrConflict) || errors.Is(err, ErrOperationInProgress) || errors.Is(err, ErrVaultUnsynced) {
+	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrInvalidIdentifier) || errors.Is(err, ErrUnavailable) || errors.Is(err, ErrNotConfigured) || errors.Is(err, ErrVaultUnavailable) || errors.Is(err, ErrProtected) || errors.Is(err, ErrConflict) || errors.Is(err, ErrOperationInProgress) {
 		return err
 	}
 	return ErrUnavailable

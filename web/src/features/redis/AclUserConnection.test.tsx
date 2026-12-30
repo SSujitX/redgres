@@ -22,11 +22,12 @@ type Answers = {
   reason?: string;
   reveal?: () => Response | Promise<Response>;
   connection?: () => Response | Promise<Response>;
+  rotate?: () => Response;
   oneTime?: boolean;
   enabled?: boolean;
 };
 
-function stubApi({ saved = "present", reason = "", reveal, connection, oneTime = false, enabled = true }: Answers = {}) {
+function stubApi({ saved = "present", reason = "", reveal, connection, rotate, oneTime = false, enabled = true }: Answers = {}) {
   asked = [];
   let has = saved;
   vi.stubGlobal(
@@ -57,6 +58,9 @@ function stubApi({ saved = "present", reason = "", reveal, connection, oneTime =
         return Response.json({ switches: [] });
       }
       if (path.endsWith("/credentials/rotate")) {
+        if (rotate) {
+          return rotate();
+        }
         has = oneTime ? has : "present";
         return Response.json({ credential, acl_persisted: true });
       }
@@ -202,6 +206,22 @@ describe("the connection URL of a Redis user", () => {
     expect(clipboard).toEqual([]);
     expect(screen.queryByText("URL copied.")).not.toBeInTheDocument();
     expect(screen.queryByText("Copied")).not.toBeInTheDocument();
+  });
+
+  it("says that the password may be a new one when Redgres did not answer the rotation", async () => {
+    stubApi({
+      rotate: () => {
+        throw new TypeError("Failed to fetch");
+      },
+    });
+    render(<AclUsersPage csrf="c" />);
+    const details = await openUser();
+    fireEvent.click(details.getByRole("button", { name: "Rotate" }));
+    fireEvent.change(screen.getByLabelText("Confirm username"), { target: { value: "app_a" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rotate now" }));
+    expect(await within(screen.getByRole("dialog")).findByRole("alert")).toHaveTextContent(
+      "Redgres did not answer, so the password may have been changed. Reveal shows the one that works.",
+    );
   });
 
   it("does not say that there is no password when that answer is older than the new one", async () => {

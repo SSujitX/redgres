@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ type fakePart struct {
 	files                           [][2]string // kind and name
 	need                            space
 	prepareErr, captureErr, testErr error
-	tested                          int
+	captured, tested                int
 }
 
 func fakeRedis() *fakePart {
@@ -42,8 +43,9 @@ func (f *fakePart) prepare(context.Context) (space, error) { return f.need, f.pr
 
 // capture fails after its first file, as when Redis ends in the middle.
 func (f *fakePart) capture(ctx context.Context, set *backupSet, _ string) error {
+	f.captured++
 	for _, file := range f.files {
-		if _, err := set.add(ctx, file[0], f.name, file[1], func(to *os.File) error { _, err := to.WriteString(f.name); return err }); err != nil {
+		if _, err := set.add(ctx, file[0], f.name, file[1], func(_ context.Context, to *os.File) error { _, err := to.WriteString(f.name); return err }); err != nil {
 			return err
 		}
 		if f.captureErr != nil {
@@ -124,6 +126,21 @@ func TestWhatRedisOrTheRecordsCostTheDatabases(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Redis writes its own dump first, and nothing could stop it before the disk is full.
+func TestRedisIsNotAskedToSaveWithoutRoom(t *testing.T) {
+	const free = 1 << 30
+	redis, records, taken := fakeRedis(), fakeRecords(), int64(0)
+	redis.need, records.need = space{set: free / 2}, space{set: 1 << 20}
+	r := testRunner(t, &fakeSource{onCapture: func() { atomic.StoreInt64(&taken, free/2) }}) // by something else, during the dumps
+	r.sources = append(r.sources, redis, records)
+	r.free = func(string) (int64, uint64, error) { return free - atomic.LoadInt64(&taken), 1, nil }
+	wantFailure(t, r, r.run(t.Context()), backup.FailureDiskFull)
+	last := loadStatus(t, r).LastBackup
+	if want := (backup.Gap{Part: backup.PartRedis, Reason: backup.FailureDiskFull}); redis.captured != 0 || records.captured != 1 || !slices.Equal(last.Without, []backup.Gap{want}) {
+		t.Errorf("Redis was asked %d times, the records %d times, without %+v", redis.captured, records.captured, last.Without)
 	}
 }
 

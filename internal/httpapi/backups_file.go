@@ -475,6 +475,12 @@ func (s *Server) handleBackupFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if received == 0 { // going on after a break is no new file
+		if err := s.recordCall(r, auditBackupFile, body.Name, "started", nil); err != nil {
+			s.writeStorageError(w, r)
+			return
+		}
+	}
 	s.writeJSON(w, r, http.StatusOK, beganFile(r, file, received))
 }
 
@@ -515,6 +521,9 @@ func (s *Server) handleBackupFileForget(w http.ResponseWriter, r *http.Request) 
 			err = s.forgetIncoming(file)
 		}
 		in.mu.Unlock()
+		if err == nil {
+			err = s.recordCall(r, auditBackupUnsend, file.Name, "success", nil)
+		}
 		if err != nil {
 			s.writeIncomingError(w, r, err)
 			return

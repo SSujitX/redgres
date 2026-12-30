@@ -67,6 +67,7 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"domain.tls.issue":            keySet("hostname_count", "renewed"),
 	"domain.manual.apply":         keySet("instruction_count"),
 	"domain.manual.access":        keySet("confirmed"),
+	"domain.manual.verify":        keySet(),
 	"settings.change":             keySet("allowed"),
 	"settings.storage":            keySet("from", "to"),
 	"server.update":               keySet("databases", "updated", "failed"),
@@ -83,8 +84,11 @@ var allowedMetadataKeys = map[string]map[string]struct{}{
 	"backup.kept.delete":          keySet("of", "made_at", "state", "name", "kept", "failed"),
 	"backup.delete":               keySet("backup", "last_of"),
 	"backup.download":             keySet("backup", "sent", "size"),
+	"backup.file.send":            keySet(),
+	"backup.file.forget":          keySet(),
 	"backup.file.open":            keySet("backup", "failed"),
 	"backup.copies":               keySet("kind", "keep_days", "after_own", "new_lock", "off", "reason"),
+	"backup.copies.key":           keySet(),
 	"backup.copies.test":          keySet("kind", "reason"),
 	"backup.copies.send":          keySet("reason"),
 	"backup.copies.password":      keySet(),
@@ -140,6 +144,13 @@ func (s Store) RecordOnce(actor, action, target, outcome, requestID, clientIP st
 		return err
 	}
 	return s.Record(actor, action, target, outcome, requestID, clientIP, metadata)
+}
+
+// Recorded reports whether what a request did is in the log. That a key was used does not
+// count, because that is written before anything is done.
+func (s Store) Recorded(requestID string) (known bool, err error) {
+	err = s.DB.QueryRow(`SELECT EXISTS (SELECT 1 FROM audit_events WHERE request_id = ? AND action NOT IN ('apikey.use', 'apikey.many_addresses'))`, requestID).Scan(&known)
+	return known, err
 }
 
 // NoAnswer is the outcome of work that a job of root does and that nobody knows the

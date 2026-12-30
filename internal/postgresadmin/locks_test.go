@@ -76,7 +76,7 @@ func TestMutationsRespectDurableOperationLocks(t *testing.T) {
 func TestDuplicateWorkerIsNotBlockedByItsOwnLocks(t *testing.T) {
 	_, svc, store := lockedFixture(t)
 	op := insertQueuedDuplicateOp(t, store, "project_a", "project_a_copy", "app_project_a_copy")
-	if err := RunQueuedDuplicates(context.Background(), store, svc, nil); err != nil {
+	if err := RunQueuedDuplicates(context.Background(), store, svc); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.Get(context.Background(), op.ID)

@@ -26,6 +26,7 @@ type livePG struct {
 	port  string
 	admin string
 	pass  string
+	cfg   config.Config
 }
 
 func liveSuffix(t *testing.T) string {
@@ -98,7 +99,7 @@ func openLiveAdminVia(t *testing.T, restricted bool, via func(host, port string)
 	if via != nil {
 		serviceHost, servicePort = via(host, port)
 	}
-	svc, closer, err := postgresadmin.Open(ctx, config.Config{
+	out.cfg = config.Config{
 		Environment:           config.EnvironmentDevelopment,
 		PostgresHost:          serviceHost,
 		PostgresPort:          servicePort,
@@ -108,13 +109,20 @@ func openLiveAdminVia(t *testing.T, restricted bool, via func(host, port string)
 		PostgresSSLMode:       "prefer",
 		PostgresExpectedMajor: livePostgresExpectedMajor(t),
 		LegacyVaultSecretFile: secretFile,
-	})
+	}
+	out.svc = out.openAgain(t)
+	return out
+}
+
+// openAgain is another console for the same PostgreSQL.
+func (l livePG) openAgain(t *testing.T) *postgresadmin.Service {
+	t.Helper()
+	svc, closer, err := postgresadmin.Open(context.Background(), l.cfg)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 	t.Cleanup(closer)
-	out.svc = svc
-	return out
+	return svc
 }
 
 // dropLater removes databases and then roles with the superuser, including the
@@ -187,10 +195,6 @@ func enqueueLiveDuplicate(t *testing.T, store operations.Store, source, database
 	}
 	return op
 }
-
-type discardAuditor struct{}
-
-func (discardAuditor) Record(_, _, _, _, _, _ string, _ map[string]any) error { return nil }
 
 func queryStrings(t *testing.T, conn *pgx.Conn, sql string, args ...any) []string {
 	t.Helper()

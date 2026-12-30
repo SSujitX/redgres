@@ -189,6 +189,8 @@ export async function apiRequest<T>(path: string, init: InternalApiRequestInit =
 
 /** Nobody answered, or something did that is not Redgres. */
 export const noAnswer = "Redgres did not answer.";
+/** The same to a rotation, which goes on without the page. */
+export const rotationUnanswered = "Redgres did not answer, so the password may have been changed. Reveal shows the one that works.";
 export const sessionExpired = "Your session has expired. Sign in again to continue.";
 
 /** What the server says about a part it cannot reach, and what the owner would say. */

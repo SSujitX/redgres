@@ -98,13 +98,13 @@ func (r *redisSource) capture(ctx context.Context, set *backupSet, _ string) err
 	if r.snapshot, err = client.Save(ctx); err != nil {
 		return failuref(backup.FailureRedisBackup, "save Redis: %w", err)
 	}
-	_, err = set.add(ctx, backup.ArtifactKindRedisRDB, "rdb", "redis.rdb", func(file *os.File) error {
+	_, err = set.add(ctx, backup.ArtifactKindRedisRDB, "rdb", "redis.rdb", func(ctx context.Context, file *os.File) error {
 		return r.copyRDB(ctx, file)
 	})
 	if err != nil {
 		return failuref(backup.FailureRedisBackup, "copy the Redis dump: %w", err)
 	}
-	_, err = set.add(ctx, backup.ArtifactKindRedisACL, "acl", "redis-users.acl", func(file *os.File) error {
+	_, err = set.add(ctx, backup.ArtifactKindRedisACL, "acl", "redis-users.acl", func(_ context.Context, file *os.File) error {
 		_, err := file.WriteString(strings.Join(r.snapshot.ACL, "\n") + "\n")
 		return err
 	})

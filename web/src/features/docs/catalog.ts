@@ -248,7 +248,7 @@ export const docArticles: readonly DocArticle[] = [
       "If it does not connect",
     ],
     below: {
-      "Direct or pooled": ["Umami", "DIRECT_DATABASE_URL"],
+      "Direct or pooled": ["Umami", "DIRECT_DATABASE_URL", "SET LOCAL", "temporary table", "pg_advisory_xact_lock"],
       "PHP, Laravel and Go with lib/pq": [
         "Gitea",
         "Grafana",
@@ -304,6 +304,7 @@ export const docArticles: readonly DocArticle[] = [
         "Too many clients already",
         "Idle-in-transaction timeout",
         "Temporary file size exceeds temp_file_limit",
+        "Out of shared memory",
       ],
     },
   },
@@ -431,6 +432,8 @@ export const docArticles: readonly DocArticle[] = [
       "blocked",
       "waiting",
       "deadlock",
+      "max_locks_per_transaction",
+      "pg_advisory_lock",
       "too many connections",
       "idle in transaction",
       "cancel",
@@ -449,6 +452,7 @@ export const docArticles: readonly DocArticle[] = [
       "A transaction was left open",
       "One query takes long",
       "All connections are used",
+      "The room for locks is used up",
       "What takes the most time",
       "Deleted rows take room",
       "The page does not show everything",

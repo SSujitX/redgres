@@ -428,7 +428,7 @@ func TestTwoStepSettings(t *testing.T) {
 		action, outcome string
 		n               int
 	}{
-		{"owner.two_step.on", "success", 1}, {"owner.two_step.on", "failure", 1}, {"owner.two_step.off", "success", 1}, {"owner.two_step.off", "failure", 3}, {"owner.recovery_codes.new", "success", 1}, {"owner.recovery_codes.new", "failure", 3},
+		{"owner.two_step.on", "started", 1}, {"owner.two_step.on", "success", 1}, {"owner.two_step.on", "failure", 5}, {"owner.two_step.off", "success", 1}, {"owner.two_step.off", "failure", 4}, {"owner.recovery_codes.new", "success", 1}, {"owner.recovery_codes.new", "failure", 3},
 	} {
 		if got := f.audited(want.action, want.outcome); got != want.n {
 			t.Errorf("%s %s audited %d times, want %d", want.action, want.outcome, got, want.n)
