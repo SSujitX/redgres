@@ -6,7 +6,7 @@
 # restore test, of the restore of the large database, and of the restore of everything. The disk
 # runs full before and in the middle of a backup and a restore.
 # Every comparison is one of checksums over the rows and the values (data.py).
-# shellcheck shell=bash disable=SC2034,SC2154
+# shellcheck shell=bash disable=SC2016,SC2034,SC2154
 
 # Redis takes a quarter of the memory, and its restore test needs as much once more. The disk
 # holds the data, a copy of them during a restore, three backups and the file; the runner has

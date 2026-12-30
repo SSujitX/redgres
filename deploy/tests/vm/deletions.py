@@ -182,7 +182,7 @@ def extension():
 
 # --- the logs ---
 
-JOURNAL = "/var/log/journal/" + c.read("/etc/machine-id")
+JOURNALS = ("/var/log/journal", "/run/log/journal")  # AlmaLinux keeps its own in memory
 SYSLOG = "/var/log/messages" if ALMALINUX else "/var/log/syslog"
 SETTINGS = "/etc/systemd/journald.conf /etc/systemd/journald.conf.d /usr/lib/systemd/journald.conf.d /etc/logrotate.conf /etc/logrotate.d /etc/rsyslog.conf /etc/rsyslog.d /etc/docker /usr/lib/systemd/system/docker.service /etc/systemd/system/docker.service.d"
 
@@ -202,7 +202,7 @@ def taken():
     """In MB: the journals, the files of rsyslog, the logs of PostgreSQL and PgBouncer."""
     of = lambda where: sum(int(x) for x in c.run(["sh", "-c", "find %s -type f -printf '%%b\\n' 2>/dev/null; true" % where]).split() or ["0"]) * 512 >> 20
     system = "messages secure cron maillog" if ALMALINUX else "syslog auth.log kern.log"
-    return {"journal": of("/var/log/journal"), "system": of("/var/log -maxdepth 1 \\( %s \\)" % " -o ".join("-name '%s*'" % n for n in system.split())), "database": of("/var/log/postgresql")}
+    return {"journal": of(" ".join(JOURNALS)), "system": of("/var/log -maxdepth 1 \\( %s \\)" % " -o ".join("-name '%s*'" % n for n in system.split())), "database": of("/var/log/postgresql")}
 
 
 def logs():
@@ -243,20 +243,19 @@ def logs():
     if os.path.exists(SYSLOG):
         ok("so do the files of the system", before["system"] > 64 >= after["system"], (before, after))
     # journald removes whole files only, of up to 128 MB, and the newest finished one always stays (ADR-018).
-    on_disk = os.path.isdir(JOURNAL)
-    if on_disk:
-        ok("the journals are smaller, and no more than 128 MB over their share", after["journal"] < before["journal"] and after["journal"] <= 96 + 128, (before, after))
-        files = {n: os.stat("%s/%s" % (JOURNAL, n)).st_blocks * 512 >> 20 for n in os.listdir(JOURNAL)}
-        ok("and the newest finished one is still there, or enough is in use", sum(v for n, v in files.items() if "@" not in n) >= 48 or any(n.startswith("system@") for n in files), files)
-    else:
-        note("this system keeps its journal in memory only, where journald itself limits it")
+    # One in memory has a limit of its own and can be below its half of 256 MB already.
+    long = before["journal"] > 128
+    ok("the journals are within their share, or no more than 128 MB over it", after["journal"] < before["journal"] and after["journal"] <= 96 + 128 if long else after["journal"] <= 128, (before, after))
+    own = next(one for one in (place + "/" + c.read("/etc/machine-id") for place in JOURNALS) if os.path.isdir(one))
+    files = {n: os.stat("%s/%s" % (own, n)).st_blocks * 512 >> 20 for n in os.listdir(own)}
+    ok("and the newest finished one is still there, or enough is in use", sum(v for n, v in files.items() if "@" not in n) >= 48 or any(n.startswith("system@") for n in files), files)
     status, data, _ = call("GET", "/storage")
     said = (data["logs"]["used"]["system_bytes"] + data["logs"]["used"]["database_bytes"]) >> 20
     ok("the page says so, too", abs(said - sum(after.values())) <= 40, (said, sum(after.values())))
     for source in ("system", "postgres"):
         status, data, _ = call("GET", "/logs/%s?q=%slast" % (source, mark))
         ok("the newest line is still there, in the log %s of the page" % source, status == 200 and any(mark + "last" in e["text"] for e in data["entries"]), why(status, data))
-    if on_disk:
+    if long:
         old = c.run(["sh", "-c", "journalctl --no-pager -o cat -t shop | grep -c '^%sfirst$'; true" % mark])
         ok("the oldest ones went", old == "0", old)
     now = settings()

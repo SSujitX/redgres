@@ -3,7 +3,7 @@
 # reads this file. A database, a table, rows, a Redis user with its keys, an extension, the older
 # logs; and the commands of the documentation about backups, typed as they stand there.
 # "The same" is a checksum over the dump of each other database and over every key (deletions.py).
-# shellcheck shell=bash disable=SC2154
+# shellcheck shell=bash disable=SC2016,SC2154
 
 rehearse_deletions() {
   machine || return 1
