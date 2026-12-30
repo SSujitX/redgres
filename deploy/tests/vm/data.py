@@ -18,6 +18,7 @@ SETS = "/var/lib/redgres/backups/sets"
 LARGE, LARGE_USER = "archive", "archive_cache"  # the ones with gigabytes
 BUSY = "busy"  # the project that writes during the backup
 FILLER = "/var/tmp/filler"
+RESTORE = "/var/lib/redgres-backup/restore.json"  # what the restore job does right now
 GB = 1 << 30
 
 
@@ -212,6 +213,7 @@ select line from (
   union all select 'enum ' || enumtypid::regtype || ' ' || string_agg(enumlabel, ',' order by enumsortorder) from pg_enum group by enumtypid
   union all select 'sequence ' || schemaname || '.' || sequencename || ' ' || coalesce(last_value::text, 'unused') from pg_sequences
   union all select 'owner ' || oid::regclass || ' ' || relkind::text || ' ' || relowner::regrole || ' ' || coalesce(array(select a::text from unnest(relacl) a order by 1)::text, '') from pg_class where relkind in ('r', 'p', 'v', 'm', 'S') and relnamespace in (select oid from project)
+  union all select 'large objects of ' || lomowner::regrole || ' ' || count(*) || coalesce(' ' || lomacl::text, '') from pg_largeobject_metadata group by lomowner, lomacl::text
   union all select 'extension ' || extname || ' ' || extversion || ' ' || extnamespace::regnamespace from pg_extension
   union all select 'database ' || datdba::regrole || ' ' || pg_encoding_to_char(encoding) || ' ' || datcollate || ' ' || datconnlimit || ' ' || coalesce(array(select a::text from unnest(datacl) a order by 1)::text, '') from pg_database where datname = current_database()
 ) x order by 1
@@ -685,6 +687,54 @@ def after_restore():
     ok("and the project reaches it through PgBouncer", out.isdigit(), out)
 
 
+# --- the power goes at a chosen moment ---
+
+def power_goes(mine, step, ms):
+    """Resets this machine from inside, so many ms after a restore came to a step: what counts there takes
+    less time than the reset button of run.sh. Nothing is written to the disk before, as with that one."""
+    button, end = os.open("/proc/sysrq-trigger", os.O_WRONLY), time.time() + 300
+    while time.time() < end:
+        now = json.loads(c.read(RESTORE)) if os.path.exists(RESTORE) else {}
+        if mine(now) and (now.get("step") == step or now.get("ended_at")):
+            break
+        time.sleep(0.001)
+    time.sleep(int(ms) / 1000)
+    os.write(button, b"b")
+    time.sleep(60)
+
+
+def exchange(what, step, ms):
+    """What is there and what was brought change places, the shortest part of a restore, and the power goes in it."""
+    out = as_owner("blog", "insert into visits values ('2026-12-01', '/after/the/backup', 1); delete from orders where id = (select min(id) from orders)")
+    ok("blog and Redis are not what they are in the backup", out == "", out)
+    Redis().all([("SET", "blog_cache:after", step + ms), ("DEL", "blog_cache:0")])
+    time.sleep(1.5)  # Redis writes to the disk once a second
+    remember("changed")
+    status, data, _ = call("POST", "/backups/restore", {"backup_id": c.backups()["backups"][0]["id"], "what": what, "way": "replace", "owner_password": owner(), **({"database": "blog"} if what == "database" else {})})
+    ok("restore %s: the page takes it" % ("blog" if what == "database" else "Redis"), status == 202, why(status, data))
+    keep(MADE, {**made(), "cut": {"id": data.get("id"), "what": what}})
+    power_goes(lambda now: now.get("id") == data.get("id"), step, ms)
+
+
+def after_exchange():
+    """It has one or the other, and the page says which."""
+    came_back()
+    cut = made()["cut"]
+    wait_for(lambda: not any(c.backups()["restore"][k] for k in ("running", "waiting")), 300)
+    page = c.backups()
+    run, kept, one = page["restore"], page["kept"], "blog" if cut["what"] == "database" else "redis"
+    done = run["failed"] == ""
+    ok("the page says that the restore was " + ("finished all the same" if done else "interrupted"), run["id"] == cut["id"] and run["failed"] in ("", "interrupted"), {k: run.get(k) for k in ("id", "failed", "detail")})
+    same("first" if done else "changed", one, said="is what it is in the backup" if done else "is what it was before that restore")
+    same("changed", *(n for n in ("shop", "blog", "forum", "tickets", "redis") if n != one), said="was not touched by it")
+    ok("what was there before is kept beside it" if done else "nothing is kept beside it", len(kept) == done, [k["name"] for k in kept])
+    if done and one == "blog":
+        ok("and is whole", database_sum(kept[0]["name"])["rows"] == json.loads(c.read(SUMS % "changed"))["databases"]["blog"]["rows"])
+    ok("nothing half is left", halves() == [], halves())
+    for k in kept:
+        c.job("delete the kept one", "restore", "kept/%s/delete" % k["id"], {"name_confirmation": k["name"] or "redis", "owner_password": owner()})
+
+
 def wait_for(what, limit):
     end = time.time() + limit
     while time.time() < end:
@@ -752,6 +802,11 @@ def full_disk():
     ok("and all %d files in them are whole" % number, number > 0 and not bad, bad)
     out = as_owner("blog", "create table later (n int); insert into later values (1); drop table later;", way="pooled")
     ok("the projects still write", out == "", out)
+    try:  # one that could not save refuses every write
+        out = Redis().do("SET", "blog_cache:after", "the backup")
+    except RuntimeError as e:
+        out = e
+    ok("and Redis still takes a key", out == b"OK", out)
     same("mistake", said="is what it was before the disk was full")
 
 
@@ -892,17 +947,54 @@ def upload(path):
     note("on the disk: %s free" % size(free()))
 
 
+def bad_files(path):
+    """Files that are no whole backup, before the right one. The page takes them; root types the command and is told."""
+    token, whole, photo = sys.stdin.read().strip(), os.path.getsize(path), HERE + "/photo.jpg"
+    with open(photo, "wb") as f:
+        f.write(b"\xff\xd8\xff\xe0" + os.urandom(3 << 20))
+    here = lambda: (sql("select string_agg(datname, ' ' order by datname) from pg_database"), sql("select string_agg(rolname, ' ' order by rolname) from pg_roles"), keys_sum(), users_sum())
+    before = here()
+    for number, (name, source, size, bit, says) in enumerate((
+            ("a file with one changed bit near its end", path, whole, int(whole * 0.97), "The file is damaged"),
+            ("the first part of a file", path, 200 << 20, None, "The file is cut off"),
+            ("a photo", photo, os.path.getsize(photo), None, "This is not a backup file of Redgres"))):
+        status, data = page("POST", "/setup/file", {"token": token, "name": "bad-%d.age" % number, "size_bytes": size})
+        if not ok("the first page takes " + name, status == 200, why(status, data)):
+            continue
+        key, got, piece = data["key"], data["received_bytes"], data["piece_bytes"]
+        with open(source, "rb") as f:
+            while status == 200 and got < size:
+                f.seek(got)
+                block = bytearray(f.read(min(piece, size - got)))
+                if bit is not None and got <= bit < got + len(block):
+                    block[bit - got] ^= 1
+                status, data = page("PUT", "/setup/file?offset=%d" % got, key=key, raw=bytes(block))
+                got = data.get("received_bytes", got)
+        r = subprocess.run(["bash", "-c", "cat file.pass owner.pass | %s restore --yes" % BINARY], cwd=HERE, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        said = " ".join((r.stdout + r.stderr).split())
+        ok("the command refuses it: " + says, r.returncode != 0 and says in said, (r.returncode, said[-200:]))
+        now = here()
+        ok("and nothing of it is on the server", now == before, [i for i in range(4) if now[i] != before[i]])
+    os.remove(photo)
+
+
 def setup_file():
     status, data = page("GET", "/setup/file", key=json.loads(c.read(PAGE))["key"])
     return data if status == 200 else {"state": "no answer", "why": why(status, data)}
 
 
-def restore_all(wanted="1024"):
-    """Root types the command of the page. Its window may be closed: the job goes on. Returns in the middle."""
+def restore_all(ms):
+    """Root types the command of the page. Its window may be closed: the job goes on. The power goes while Redis
+    gets its data, which come first."""
     with open(HERE + "/restore.log", "w") as log:
         subprocess.Popen(["bash", "-c", "cat file.pass owner.pass | %s restore --yes" % BINARY], cwd=HERE, stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+    power_goes(lambda now: now.get("what") == "everything", "redis", ms)
+
+
+def goes_on(wanted="1024"):
+    """By itself, after the reset. Returns in the middle of the large database."""
     if not middle(largest_new, int(wanted) << 20, 900):
-        c.note("the page: %s" % {k: setup_file().get(k) for k in ("state", "step", "done", "total", "failed")})
+        note("the page: %s" % {k: setup_file().get(k) for k in ("state", "step", "done", "total", "failed")})
         return
     now = setup_file()
     ok("the page of the new server says what is done", now["state"] == "restoring" and now["step"] == "databases", {k: now.get(k) for k in ("state", "step", "done", "total")})
@@ -973,13 +1065,13 @@ def when(text):
 if __name__ == "__main__":
     command, rest = sys.argv[1], sys.argv[2:]
     steps = {f.__name__.replace("_", "-"): f for f in (
-        small, large, remember, same, begin, after_backup, after_test, large_backup, download_cut, download, records, mistake, after_restore, full_disk, restore_large, moved)}
-    alone = {f.__name__.replace("_", "-"): f for f in (upload, restore_all, restored)}  # on a server without an account
+        small, large, remember, same, exchange, after_exchange, begin, after_backup, after_test, large_backup, download_cut, download, records, mistake, after_restore, full_disk, restore_large, moved)}
+    alone = {f.__name__.replace("_", "-"): f for f in (bad_files, upload, restore_all, goes_on, restored)}  # on a server without an account
     if command in alone:
         alone[command](*rest)
         sys.exit()
-    c.care() if command in ("after-backup", "after-test", "after-restore", "moved") else c.sign_in()
+    c.care() if command in ("after-backup", "after-test", "after-restore", "after-exchange", "moved") else c.sign_in()
     if command == "first-backup":
-        back_up("a backup before the gigabytes", whole=False)
+        back_up("the first backup", whole=False)
     else:
         steps[command](*rest)

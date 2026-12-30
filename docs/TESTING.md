@@ -126,9 +126,9 @@ The installer accepts a system only after this cycle passed on a host with syste
    `data` runs on Ubuntu 24.04, which most servers have, and on AlmaLinux 10, which has XFS, SELinux and the newest kernel. One database has 4 million rows, indexes and 200 large objects, 5.4 GB in all, and Redis has 1.9 GB. The cycle
 
    - makes a backup and downloads the file whole and cut, and checks the checksums of what is in it;
-   - resets the machine in the middle of a backup, of its restore test, of the restore of the large database and of the restore of everything. After each the services answer, no row is missing, nothing half made is left, the page says what happened, and the next try succeeds;
+   - resets the machine in the middle of a backup, of its restore test, of the restore of the large database and, twice, of the restore of everything; and just when old and new data change places, for a database and for Redis. After each the services answer, every database and Redis have all of the old data or all of the new, nothing half made is left, the page says which it is, and the next try succeeds;
    - fills the disk before and in the middle of a backup and of a restore. PostgreSQL goes on, and some of the disk stays free;
-   - removes everything, installs again, and sends the file to the first page in pieces, once with a break. The restore of everything goes on by itself after the reset. Rows, large objects, keys, expiry times, passwords, users and audit events are those of before.
+   - removes everything and installs again. The first page gets a file with one changed bit, one that was cut off and a photo, which `redgres restore` refuses, and then the right file in pieces, once with a break. The restore of everything goes on by itself after each reset. Rows, large objects, keys, expiry times, passwords, users and audit events are those of before.
 
    Each step prints how long it took, the room it needed and what the page said about both.
 
