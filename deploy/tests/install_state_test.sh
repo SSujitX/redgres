@@ -149,6 +149,42 @@ t 'its script and the folder of its socket are made before it starts' '
   redgres_write_redisinsight_files; [[ "$(stat -c %a "${W}/etc/redisinsight/door.js")" == 644 ]]
   cmp <(redgres_redisinsight_door) "${W}/etc/redisinsight/door.js"
   [[ "$(<"${W}/made")" == "/var/lib/redgres redisinsight-door 5540 $(/usr/bin/getent group redgres | cut -d: -f3) 750" ]]'
+t 'its script hands on every byte, also to a console that reads slowly' '
+  # Redis Insight runs with Node, and most computers do not have it. The runners of GitHub do.
+  command -v node >/dev/null || { [[ -z "${GITHUB_ACTIONS:-}" ]]; exit; }
+  port="$(python3 -c "import socket; print(socket.create_server((\"127.0.0.1\", 0)).getsockname()[1])")"
+  redgres_redisinsight_door | sed "s#/run/redgres/http.sock#${W}/http.sock#; s/5540/${port}/" >"${W}/door.js"; echo "of the last start" >"${W}/http.sock"
+  node --require="${W}/door.js" -e "setInterval(() => {}, 1000)" & trap "kill $!" EXIT
+  python3 - "${W}/http.sock" "${port}" <<\PY
+import os, socket, sys, threading, time
+tool = socket.create_server(("127.0.0.1", int(sys.argv[2])))
+def serve():
+    while True:
+        c, _ = tool.accept()
+        c.sendall(b"x" * int(c.recv(99)))
+        c.close()
+threading.Thread(target=serve, daemon=True).start()
+def ask(size):
+    for _ in range(100):
+        s = socket.socket(socket.AF_UNIX)
+        try:
+            s.connect(sys.argv[1])
+            break
+        except OSError:
+            time.sleep(0.1)
+    s.sendall(b"%d" % size)
+    # Until then it has sent everything and closed. The end of some sizes waits in the script.
+    time.sleep(0.3)
+    got = 0
+    while part := s.recv(65536):
+        got += len(part)
+    return got
+sizes = [n * 30000 for n in range(1, 25)]
+got = [ask(size) for size in sizes]
+assert got == sizes, got
+# The console is in no group of the container. The folder keeps everybody else out.
+assert os.stat(sys.argv[1]).st_mode & 0o006 == 0o006, "the console cannot open it"
+PY'
 t 'its data goes to its account, and no link leads out of it' '
   top="${W}/var/redisinsight"; mkdir -p "${top}/logs/old" "${W}/outside"; echo x >"${top}/redisinsight.db"; echo x >"${top}/logs/old/a"; echo x >"${W}/outside/file"; echo x >"${W}/outside/named"
   chmod 640 "${top}/redisinsight.db"; chmod 4755 "${top}/logs/old/a"; chmod 700 "${top}" "${top}/logs"; chmod 600 "${W}/outside/"*; chmod 755 "${W}/outside"

@@ -1155,17 +1155,20 @@ const { isMainThread } = require('worker_threads');
 const socket = '/run/redgres/http.sock';
 
 if (isMainThread) {
+  // Its files are for its group, too, which is the account of an older version, and for nobody else.
   process.umask(0o007);
   // The one of the last start is still there, and nothing can listen on it again.
   fs.rmSync(socket, { force: true });
   net
     .createServer((outside) => {
       const inside = net.connect(5540, '127.0.0.1');
-      for (const [one, other] of [[outside, inside], [inside, outside]]) {
-        one.on('error', () => other.destroy());
-        one.on('close', () => other.destroy());
-        one.pipe(other);
-      }
+      // When Redis Insight is done and closes, what is still on its way arrives all the same.
+      inside.on('error', () => outside.destroy());
+      inside.on('close', () => outside.end());
+      outside.on('error', () => {});
+      outside.on('close', () => inside.destroy());
+      outside.pipe(inside);
+      inside.pipe(outside);
     })
     .listen({ path: socket, readableAll: true, writableAll: true });
 }
