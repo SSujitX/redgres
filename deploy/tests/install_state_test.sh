@@ -1729,6 +1729,7 @@ limits='
   memory() { echo "MemTotal: $1 kB" >"${W}/meminfo"; }
   redgres_postgres_datadir() { echo "${W}"; }
   redgres_pgbouncer_counts_clients() { :; }
+  redgres_pgbouncer_lookup() { echo "lookup $1" >>"${W}/calls"; }
   redgres_run_as() { shift; "$@"; }
   pg_free="max_connections reserved_connections idle_in_transaction_session_timeout temp_file_limit" pg_wrong=0 pg_waits="" pg_member=f pg_major=18
   redgres_postgres_ask() {
@@ -1771,7 +1772,7 @@ t 'an update brings the limits, asks for no restart, and does nothing twice' "${
   systemctl() { echo "systemctl $*" >>"${W}/calls"; [[ "$1" != show ]] || echo 0; }
   redgres_update_limits >/dev/null
   grep -qx "max_connections = 200" "${file}"; grep -qx "default_pool_size = 8" "${W}/pgbouncer.ini"; [[ "$(stat -c %a "${W}/pgbouncer.ini")" == 640 ]]
-  [[ "$(grep -v "^systemctl show\|is-active" "${W}/calls" | xargs)" == "systemctl daemon-reload grant reload systemctl reload pgbouncer.service" ]] || { cat "${W}/calls"; exit 1; }
+  [[ "$(grep -v "^systemctl show\|is-active" "${W}/calls" | xargs)" == "systemctl daemon-reload grant reload systemctl reload pgbouncer.service lookup ${W}/pgbouncer.ini" ]] || { cat "${W}/calls"; exit 1; }
   grep -qx "LimitNOFILE=8192" "${W}/units/pgbouncer.service.d/redgres.conf"
   grep -qx "Restart=on-failure" "${W}/units/postgresql@18-main.service.d/redgres.conf"
   cp "${file}" "${W}/one.conf"; cp "${W}/pgbouncer.ini" "${W}/one.ini"; rm "${W}/calls"; pg_member=t
@@ -1789,7 +1790,7 @@ t 'a file of PgBouncer that a power cut has left empty is written anew' "${limit
   printf "%s\n" postgres_cluster=18/main pgbouncer=1 >"${W}/etc/tls-targets"; export REDGRES_ACCESS_RESULT="${W}/access"
   redgres_pgbouncer_ini | redgres_pgbouncer_fit 200 >"${W}/fresh.ini"
   empty() { : >"${W}/pgbouncer.ini"; chmod 640 "${W}/pgbouncer.ini"; : >"${W}/calls"; redgres_update_limits >"${W}/out"; }
-  empty; cmp "${W}/pgbouncer.ini" "${W}/fresh.ini"; [[ "$(stat -c %a "${W}/pgbouncer.ini")" == 640 ]]; grep -q "was empty" "${W}/out"
+  empty; cmp "${W}/pgbouncer.ini" "${W}/fresh.ini"; [[ "$(stat -c %a "${W}/pgbouncer.ini")" == 640 ]]; grep -q "was empty" "${W}/out"; grep -qxF "lookup ${W}/pgbouncer.ini" "${W}/calls"
   # It does not run, so there is nothing that could read the file again.
   grep -qx "systemctl restart pgbouncer.service" "${W}/calls"; ! grep "reload pgbouncer" "${W}/calls" || exit 1
   redgres_update_limits >"${W}/out"; [[ ! -s "${W}/out" ]]
@@ -1810,6 +1811,54 @@ t 'an update leaves alone what is not from Redgres' "${limits}"'
   echo postgres_cluster=18/main >"${W}/etc/tls-targets"; printf "[pgbouncer]\nmax_client_conn = 200\n" >"${W}/pgbouncer.ini"; cp "${W}/pgbouncer.ini" "${W}/one.ini"
   redgres_update_limits >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/one.ini"; [[ -e "${file}" && ! -e "${W}/units/pgbouncer.service.d" ]]
   echo pgbouncer=1 >>"${W}/etc/tls-targets"; redgres_update_limits >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/one.ini"'
+lookup="${limits}"'
+  source "${REPO}/deploy/lib/limits.sh"; redgres_pgbouncer_counts_clients() { :; }
+  hba="${W}/pg/pg_hba.conf"; printf "%s\n" "local all postgres peer" "local all all peer" "host all all 127.0.0.1/32 scram-sha-256" >"${hba}"; chmod 640 "${hba}"; cp "${hba}" "${W}/old.hba"
+  redgres_pgbouncer_ini | redgres_pgbouncer_fit 200 >"${W}/pgbouncer.ini"; cp "${W}/pgbouncer.ini" "${W}/old.ini"
+  redgres_folder_account() { echo "${hba_account:-postgres}"; }; runs=1
+  systemctl() { echo "systemctl $*" >>"${W}/calls"; case "$1" in show) echo 0 ;; is-active) [[ "${runs}" == 1 ]] ;; esac; }
+  redgres_postgres_ask() { case "$1" in "SHOW hba_file") echo "${hba}" ;; *pg_reload_conf*) cp "${hba}" "${W}/loaded.hba"; echo t ;; *) exit 9 ;; esac; }
+  # The first line that fits decides. PgBouncer reads its file when it is told to.
+  redgres_admin_signs_in() {
+    echo "in $*" >>"${W}/calls"
+    [[ "$(grep -m1 -E "^local (all|postgres) (all|redgres_admin) " "${W}/loaded.hba")" == *" scram-sha-256" && "${broken:-}" != "$2" ]] || return 1
+    [[ "$2 $3" == "5432 postgres" || "$2 $3" == "6432 redgres-lookup" ]]
+  }
+  cp "${hba}" "${W}/loaded.hba"; /usr/bin/sleep() { :; }
+'
+t 'PgBouncer asks for passwords where nobody else can answer' "${lookup}"'
+  redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >"${W}/out"; grep -q "over the socket, where" "${W}/out"
+  grep -qx "auth_dbname = redgres-lookup" "${W}/pgbouncer.ini"; grep -qx "redgres-lookup = host=/var/run/postgresql port=5432 dbname=postgres pool_size=2 max_db_connections=100" "${W}/pgbouncer.ini"
+  # In the section of the databases, and nothing else changed.
+  [[ "$(sed -n "/^\[pgbouncer\]/q; s/^\(redgres-lookup\) .*/\1/p" "${W}/pgbouncer.ini")" == redgres-lookup && "$(diff "${W}/old.ini" "${W}/pgbouncer.ini" | grep -c "^<")" == 1 ]]
+  [[ "$(sed 1,2d "${hba}")" == "$(cat "${W}/old.hba")" && "$(stat -c %a "${hba}")" == 640 && "$(sed -n 2p "${hba}")" == "local postgres redgres_admin scram-sha-256" ]]
+  # PostgreSQL first: PgBouncer is told when it can get in there.
+  [[ "$(grep -n "in /var/run/postgresql 5432 postgres" "${W}/calls" | tail -n1 | cut -d: -f1)" -lt "$(grep -n "systemctl reload" "${W}/calls" | head -n1 | cut -d: -f1)" ]]
+  cp "${W}/pgbouncer.ini" "${W}/one.ini"; cp "${hba}" "${W}/one.hba"; rm "${W}/calls"
+  redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >"${W}/out"; [[ ! -s "${W}/out" && ! -e "${W}/calls" ]]; cmp "${W}/pgbouncer.ini" "${W}/one.ini"
+  # The file of an older version comes back, and the line in the other one is still there.
+  cp "${W}/old.ini" "${W}/pgbouncer.ini"; redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/one.ini"; cmp "${hba}" "${W}/one.hba"
+  # A later installation changes nothing about it.
+  [[ "$(redgres_pgbouncer_complete "$(redgres_pgbouncer_ini)" <"${W}/one.ini" | redgres_pgbouncer_fit 200)" == "$(cat "${W}/one.ini")" ]]
+  runs=0; cp "${W}/old.ini" "${W}/pgbouncer.ini"; redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >/dev/null; cmp "${W}/pgbouncer.ini" "${W}/one.ini"'
+t 'when PgBouncer cannot get in over the socket, everything stays as it was' "${lookup}"'
+  same() { cmp "${W}/pgbouncer.ini" "${W}/old.ini"; cmp "${hba}" "${W}/$1.hba"; grep -q "over the socket of PostgreSQL: NOT set up" "${W}/out"; }
+  for broken in 5432 6432; do
+    cp "${W}/old.hba" "${hba}"; cp "${hba}" "${W}/loaded.hba"; redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >"${W}/out"
+    # The line of PostgreSQL does no harm, and the next run finds it.
+    if [[ "${broken}" == 5432 ]]; then same old; cmp "${W}/loaded.hba" "${W}/old.hba"; else same loaded; fi
+    [[ "$(grep -c "systemctl reload" "${W}/calls" || true)" == "$((broken == 5432 ? 0 : 2))" ]]; rm "${W}/calls"
+  done
+  # Root writes only what PostgreSQL could write itself.
+  broken="" hba_account=root; cp "${W}/old.hba" "${hba}"; cp "${hba}" "${W}/loaded.hba"; redgres_pgbouncer_lookup "${W}/pgbouncer.ini" >"${W}/out"; same old'
+t 'a PgBouncer that leads elsewhere on purpose keeps its sign-in' '
+  ini="$(redgres_pgbouncer_ini | redgres_pgbouncer_fit 200)"; stays() { [[ "$(redgres_pgbouncer_by_socket <<<"$1")" == "$1" ]] || { echo "changed: $2"; exit 1; }; }
+  stays "$(sed "s/^\* = .*/* = host=10.0.0.5 port=5432/" <<<"${ini}")" "every database on another server"
+  stays "$(sed "s/^\* = .*/* = host=127.0.0.1 port=54321/" <<<"${ini}")" "another port"
+  stays "$(sed "s/^postgres = .*/postgres = host=10.0.0.5 port=5432/" <<<"${ini}")" "this database on another server"
+  stays "$(sed "s/^auth_user = .*/auth_user = someone/" <<<"${ini}")" "another role"
+  stays "$(sed "s/^auth_dbname = .*/auth_dbname = passwords/" <<<"${ini}")" "another database"
+  [[ "$(sed "/^postgres = /d; s/^\* = .*/* = host=127.0.0.1 port=5432 pool_size=30/" <<<"${ini}" | redgres_pgbouncer_by_socket)" == *"auth_dbname = redgres-lookup"* ]]'
 t 'PostgreSQL comes back where its package leaves it down' "${limits}"'
   # The unit of AlmaLinux restarts it, but only ten times within two minutes.
   redgres_rhel_restore_labels() { [[ -s "$1/redgres.conf" ]] && echo "${1##*/}" >"${W}/label"; }
