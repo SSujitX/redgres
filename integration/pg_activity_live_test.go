@@ -448,6 +448,19 @@ func TestLiveActivityEndsABusyJob(t *testing.T) {
 	jobDone = inBackground(job, "CALL clean_up()")
 	one = l.await(t, job, "a clean-up in parts", func(one postgresadmin.ActivitySession) bool { return one.State == postgresadmin.SessionRuns })
 	end("a clean-up in parts", one, job, jobDone)
+
+	// Between two of its transactions there is none for a moment. These do nothing else, so
+	// some of the looks fall into it.
+	var jobs [6]*pgx.Conn
+	var dones [6]<-chan error
+	for i := range jobs {
+		jobs[i] = open()
+		dones[i] = inBackground(jobs[i], "DO $$ BEGIN LOOP COMMIT; END LOOP; END $$")
+	}
+	for i, job := range jobs {
+		one := l.await(t, job, "one that only saves", func(one postgresadmin.ActivitySession) bool { return one.State == postgresadmin.SessionRuns })
+		end("one that only saves", one, job, dones[i])
+	}
 }
 
 // TestLiveLargestTablesPastALimit: the user of a website may close its own database, and
