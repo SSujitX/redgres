@@ -135,6 +135,31 @@ func theServerIsOfAnotherAccount(t *testing.T) {
 	})
 }
 
+// The kernel looks up the account and the number of a socket one after the other. While another
+// account takes the connection, an answer can have the 0 of before with the number of after,
+// which looks like a program of root.
+func TestOneAnswerIsNotEnough(t *testing.T) {
+	const thief = 3999999999
+	held, waits := func(uid uint32) view { return view{mine: true, end: &socket{uid: uid, held: true, open: true}} }, view{mine: true, waiter: &socket{}}
+	before := askFirst
+	t.Cleanup(func() { askFirst = before })
+	conn := dial(t, listen(t, "tcp4", "127.0.0.1:0"))
+	for name, answers := range map[string][]view{
+		"it takes the connection":                {held(0), held(thief)},
+		"and the list lacked a line before that": {waits, held(0), held(thief)},
+	} {
+		asked := 0
+		askFirst = func(_, _ netip.AddrPort) (view, error) {
+			asked++
+			return answers[min(asked, len(answers))-1], nil
+		}
+		var other OtherAccount
+		if err := CheckServer(context.Background(), conn); !errors.As(err, &other) || asked != len(answers) {
+			t.Errorf("%s: %v after %d answers", name, err, asked)
+		}
+	}
+}
+
 // The service and the program of another account take turns at the port, as fast as they can,
 // and each takes some connections late. What is sent after the check never goes to the wrong one.
 // Reading the tables takes too long for this pace.

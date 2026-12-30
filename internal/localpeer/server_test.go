@@ -78,7 +78,8 @@ func TestWhoHoldsTheOtherEnd(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			yes, err := seen.judge(func(uid uint32) bool { return uid == 0 })
+			where, err := seen.judge(func(uid uint32) bool { return uid == 0 })
+			yes := where != unknown
 			got := ""
 			if other := (OtherAccount{}); errors.As(err, &other) {
 				got = thief

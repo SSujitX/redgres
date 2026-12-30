@@ -55,7 +55,7 @@ func CheckServer(ctx context.Context, conn net.Conn, accounts ...string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, takeTime)
 	defer cancel()
-	for wait, elsewhere := 200*time.Microsecond, false; ; wait = min(2*wait, 50*time.Millisecond) {
+	for wait, before := 200*time.Microsecond, unknown; ; wait = min(2*wait, 50*time.Millisecond) {
 		seen, err := askFirst(there, here)
 		if err != nil {
 			seen, err = look(there, here)
@@ -63,15 +63,19 @@ func CheckServer(ctx context.Context, conn net.Conn, accounts ...string) error {
 		if err != nil {
 			return fmt.Errorf("who holds port %d: %w", there.Port(), err)
 		}
-		done, err := seen.judge(allowed)
+		now, err := seen.judge(allowed)
 		if err != nil {
 			return err
 		}
-		// A list that changes while it is read can lack a line. So the other end has to be away twice.
-		if done && (seen.end != nil || elsewhere) {
+		// The same has to be there twice. While a program takes the connection, one answer can
+		// have the account 0 of before with the number of after. And a list that changes while it
+		// is read can lack a line.
+		if now != unknown && now == before {
 			return nil
 		}
-		elsewhere = done
+		if before = now; now == taken {
+			continue // what was taken stays so
+		}
 		select {
 		case <-ctx.Done():
 			return errNotTaken
@@ -87,28 +91,36 @@ type view struct {
 	waiter *socket // who takes new connections to that address
 }
 
-// judge says whether a password may go through the connection. false without an error means
-// that nobody can tell yet.
-func (v view) judge(allowed func(uid uint32) bool) (bool, error) {
+// place is where the other end of a connection is.
+type place int
+
+const (
+	unknown   place = iota // nobody can tell yet
+	taken                  // a program that may have it has it
+	elsewhere              // the firewall leads there
+)
+
+// judge says whether a password may go through the connection. An error is a no.
+func (v view) judge(allowed func(uid uint32) bool) (place, error) {
 	switch {
 	case v.end != nil && v.end.held:
 		if !allowed(v.end.uid) {
-			return false, otherAccount(v.end)
+			return unknown, otherAccount(v.end)
 		}
-		return true, nil
+		return taken, nil
 	// Not taken yet, or not even listed: the kernel does so when more connections come at
 	// once than the program takes, and lists it with the first byte. Both go to who waits there.
 	case v.waiter != nil && !allowed(v.waiter.uid):
-		return false, otherAccount(v.waiter)
+		return unknown, otherAccount(v.waiter)
 	case !v.mine || v.end != nil && !v.end.open:
-		return false, errClosed
+		return unknown, errClosed
 	// Without anybody who listens nothing says who gets what is sent: the port is free for all.
 	case v.end != nil || v.waiter == nil:
-		return false, nil
+		return unknown, nil
 	}
 	// No program of this server has the other end. The firewall leads the connection elsewhere,
 	// as Docker does it without its proxy. Docker then keeps the port for itself.
-	return true, nil
+	return elsewhere, nil
 }
 
 // look reads the tables.
@@ -126,8 +138,8 @@ func look(there, here netip.AddrPort) (view, error) {
 		err = each(file, there.Port(), func(s socket) bool {
 			switch {
 			case s.waits:
-				if place := closeness(s.local, there); place < best {
-					best, seen.waiter = place, &s
+				if order := closeness(s.local, there); order < best {
+					best, seen.waiter = order, &s
 				}
 			case s.local == there && s.far == here:
 				seen.end = &s
