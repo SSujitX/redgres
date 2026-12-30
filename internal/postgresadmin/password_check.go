@@ -29,6 +29,10 @@ func passwordOutdated(row CatalogRow) LoginRefused {
 
 const passwordEndedSQL = `SELECT COALESCE(rolvaliduntil < now(), false) FROM pg_roles WHERE rolname = $1`
 
+func (c PoolCatalog) passwordEnded(ctx context.Context, role string) (ended bool) {
+	return c.pool != nil && c.pool.QueryRow(ctx, passwordEndedSQL, role).Scan(&ended) == nil && ended
+}
+
 // TryPassword signs in as the role, like its applications, and closes at once. The console
 // may not read the passwords of PostgreSQL, so nothing else can tell whether a saved one
 // still works. Any other error than the two above means that nobody knows.
@@ -44,9 +48,7 @@ func (c PoolCatalog) TryPassword(ctx context.Context, login ProjectLogin) error 
 	defer cancel()
 	conn, err := pgx.ConnectConfig(connectCtx, connCfg)
 	if err != nil {
-		err = passwordAnswer(err)
-		var ended bool
-		if errors.Is(err, errPasswordRefused) && c.pool.QueryRow(ctx, passwordEndedSQL, login.Role).Scan(&ended) == nil && ended {
+		if err = passwordAnswer(err); errors.Is(err, errPasswordRefused) && c.passwordEnded(ctx, login.Role) {
 			return errPasswordEnded
 		}
 		return err

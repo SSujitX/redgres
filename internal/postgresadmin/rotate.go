@@ -92,16 +92,19 @@ func (s *Service) Rotate(ctx context.Context, name string) (CreatedDatabase, err
 		return CreatedDatabase{}, ErrUnavailable
 	}
 	if err := s.catalog.ChangeRolePassword(ctx, row.Owner, password, token); err != nil {
-		return CreatedDatabase{}, rotateError(err)
+		return CreatedDatabase{}, rotateError(err, row.Owner)
 	}
 	return CreatedDatabase{Database: row.Name, Owner: row.Owner, Password: password}, nil
 }
 
 // rotateError says what became of the password: a rotation that fails has changed
 // nothing, unless PostgreSQL never told whether it did.
-func rotateError(err error) error {
-	if errors.Is(err, errOutcomeUnknown) {
+func rotateError(err error, owner string) error {
+	switch {
+	case errors.Is(err, errOutcomeUnknown):
 		return OutcomeUnknown{Message: rotateUnknownMessage}
+	case errors.Is(err, errPasswordEnded):
+		return passwordEnded(owner)
 	}
 	mapped := mapCatalogError(err)
 	if mapped == ErrUnavailable {
@@ -111,11 +114,15 @@ func rotateError(err error) error {
 }
 
 // ChangeRolePassword saves the new password first: of two changes to one role the second
-// then waits at its row.
+// then waits at its row. A role past its end date keeps what it has: PostgreSQL would
+// refuse the new password as well.
 func (c PoolCatalog) ChangeRolePassword(ctx context.Context, owner, password, encrypted string) error {
 	alter, err := formatAlterRolePassword(owner, password)
 	if err != nil {
 		return err
+	}
+	if c.passwordEnded(ctx, owner) {
+		return errPasswordEnded
 	}
 	return c.execVault(ctx, vaultStatement{upsertCredentialSQL, []any{owner, encrypted}}, vaultStatement{sql: alter})
 }

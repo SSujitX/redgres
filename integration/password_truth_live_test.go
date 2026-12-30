@@ -362,3 +362,7 @@ func TestLivePasswordChangedByHand(t *testing.T) {
 		mustExec(t, live.super, change.undo)
 	}
 }
+	rec = liveAuthed(t, h, http.MethodPost, path+"/credentials/rotate", cookie, csrf, `{"confirmation":"`+name+`"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "VALID UNTIL") {
+		t.Fatalf("a new password that PostgreSQL refuses: %d", rec.Code)
+	}

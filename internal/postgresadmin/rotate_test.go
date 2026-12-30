@@ -117,6 +117,7 @@ func TestServiceRotateFailureSaysWhatHappened(t *testing.T) {
 		ErrUnavailable:     failed,
 		full:               full,
 		errOutcomeUnknown:  OutcomeUnknown{Message: rotateUnknownMessage},
+		errPasswordEnded:   passwordEnded("app_project_a"),
 	} {
 		cat := &MemoryCatalog{
 			Rows:                 []CatalogRow{eligibleRotateRow("project_a", "app_project_a")},
