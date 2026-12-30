@@ -3,7 +3,7 @@
 # take them while the console does not run: one socket unit for each address in the settings, and
 # none for a version that opens its ports itself. redgres-ports.service runs it before every start
 # of the console, and the installer when the console has just stopped.
-# ARGS: [BINARY]. Ends with 3 when another program has the port of the console.
+# ARGS: [BINARY]. Ends with 3 when another program has a port without which the console does not start.
 set -euo pipefail
 umask 022
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -99,14 +99,15 @@ WantedBy=sockets.target
 UNIT
 }
 
-# ARGS: LISTEN. Which program has the port, for the owner.
+# ARGS: LISTEN. Which program has the port, for the owner. A program chooses its own name, so that
+# can look like the rest of the line, and only the last number is certain.
 taken_by() {
-  local name pid account
-  IFS=$'\t' read -r name pid < <(ss -Hltnp "sport = :${1##*:}" 2>/dev/null |
-    sed -n 's/^.*users:(("\([^"]*\)",pid=\([0-9]*\),.*$/\1\t\2/p' | head -n 1 | tr -cd '\11\12\40-\176') || true
-  [[ -n "${pid:-}" ]] || return 0
+  local pid name account
+  pid="$(ss -Hltnp "sport = :${1##*:}" 2>/dev/null | sed -n 's/^.*",pid=\([0-9]*\),fd=[0-9]*)) *$/\1/p' | head -n 1 || true)"
+  [[ -n "${pid}" ]] || return 0
+  name="$(ps -o comm= -p "${pid}" 2>/dev/null | tr -cd '\40-\176' || true)"
   account="$(ps -o user= -p "${pid}" 2>/dev/null || true)"
-  printf ', because another program has it: %s, process %s of the account %s. End that program, then run: systemctl restart redgres' "${name}" "${pid}" "${account:-unknown}"
+  printf ', because another program has it: %s, process %s of the account %s. Do not sign in there. End that program, then run: systemctl restart redgres' "${name}" "${pid}" "${account:-unknown}"
 }
 
 knows=0
@@ -149,6 +150,6 @@ for name in console pgadmin redisinsight setup; do
     continue
   fi
   printf '%s\n' "ports: root could not take ${listen["${name}"]} for ${name}$(taken_by "${listen["${name}"]}")" >&2
-  [[ "${name}" != console ]] || rc=3
+  [[ "${name}" != console && "${name}" != setup ]] || rc=3
 done
 exit "${rc}"

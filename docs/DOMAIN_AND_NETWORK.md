@@ -41,7 +41,7 @@ Never publish Redis itself as `redis.example.com`: that name is for Redis Insigh
 
 **The time limit.** There is none while only chosen addresses can open it: every entry in `REDGRES_BOOTSTRAP_ALLOW_FROM` is a single address or a small network, IPv4 `/24` or longer, IPv6 `/64` or longer. Then it stays open, also after a restart. When the list is empty or one entry is larger, it closes 30 minutes after the service started. `REDGRES_BOOTSTRAP_TTL` sets another limit, and that one always counts.
 
-Closing writes `bootstrap.closed` next to the control state, so no restart opens the port again, and a root helper closes the socket that root holds there and removes every firewall rule for it.
+Closing writes `bootstrap.closed` next to the control state, so no restart opens the port again, and a root helper removes every firewall rule for it and closes the socket that root holds there.
 
 **It is not encrypted.** Whoever can listen on the way reads every password that is typed or shown there. The console says so on that address. Set up the domain first, and change the owner password when it works.
 

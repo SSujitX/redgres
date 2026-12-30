@@ -3309,8 +3309,8 @@ stop_systemd_unit() {
 redgres_bootstrap_ufw_helper_body() {
   cat <<'REDGRES_BOOTSTRAP_UFW_HELPER'
 #!/bin/bash
-# Closes the first-run console port 8989: the socket that root holds there, and every UFW or
-# firewalld rule for it. Then proves that none remain. Root only:
+# Closes the first-run console port 8989: removes every UFW or firewalld rule for it, proves that
+# none remain, and closes the socket that root holds there. Root only:
 # redgres-bootstrap-ufw-remove.path starts it when the app writes the request file. Rules for
 # other ports are never touched.
 set -euo pipefail
@@ -3336,15 +3336,6 @@ fail() {
   fi
   exit 1
 }
-
-# The console has let go of the port, and root still holds it (ADR-038).
-socket=/etc/systemd/system/redgres-setup.socket
-if [[ -e "${socket}" ]]; then
-  systemctl disable --now redgres-setup.socket >/dev/null 2>&1 || true
-  ! systemctl is-active --quiet redgres-setup.socket || fail 'systemd did not close the port'
-  rm -f -- "${socket}"
-  systemctl daemon-reload >/dev/null 2>&1 || true
-fi
 
 # First matching rule number. Only the destination ("To") column counts, so
 # 18989, an address, a source port, or a comment containing 8989 is no match.
@@ -3436,6 +3427,16 @@ if command -v firewall-cmd >/dev/null 2>&1; then
   else
     close_in_firewalld firewall-offline-cmd
   fi
+fi
+
+# The console has let go of the port, and root still holds it (ADR-038). Last, because from now on
+# any account can take it, and with a rule left other computers would reach that one.
+socket=/etc/systemd/system/redgres-setup.socket
+if [[ -e "${socket}" ]]; then
+  systemctl disable --now redgres-setup.socket >/dev/null 2>&1 || true
+  ! systemctl is-active --quiet redgres-setup.socket || fail 'systemd did not close the port'
+  rm -f -- "${socket}"
+  systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
 rm -rf -- "${request}" "${failed}"

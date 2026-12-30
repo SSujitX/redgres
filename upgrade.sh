@@ -357,9 +357,24 @@ redgres_bootstrap_port() {
 redgres_local_healthz() {
   local address
   address="$(redgres_env_value REDGRES_ADDRESS)"
-  # The web process can write to the settings.
+  # The web process can write to the settings. The name could lead to ::1, which nobody holds.
   [[ "${address}" =~ ^(127(\.[0-9]{1,3}){3}|localhost|\[::1\]):[0-9]{1,5}$ ]] || address=127.0.0.1:8790
-  printf 'http://%s/api/v1/healthz' "${address}"
+  printf 'http://%s/api/v1/healthz' "${address/#localhost/127.0.0.1}"
+}
+
+# ARGS: URL. As in deploy/lib/release.sh: whether an answer from there can come from the console. While root holds the port and
+# no console runs, a question only waits (ADR-038). And a program of another account that has the
+# port answers whatever it likes.
+redgres_console_has_port() {
+  local at="${1#http://}" own uid
+  at="${at%%/*}"
+  { ! systemctl is-active --quiet redgres-console.socket || systemctl is-active --quiet redgres.service; } 2>/dev/null || return 1
+  own="$(id -u redgres 2>/dev/null || true)"
+  while read -r uid; do
+    [[ "${uid}" == 0 || "${uid}" == "${own}" ]] || return 1
+  done < <(ss -Hltne "sport = :${at##*:}" 2>/dev/null | awk -v at="${at}" '
+    { port = at; sub(/^.*:/, ":", port); all = at ~ /^\[/ ? "[::]" : "0.0.0.0"; sub(/%[^:\]]*/, "", $4) }
+    $4 == at || $4 == all port || $4 == "*" port { print match($0, / uid:[0-9]+/) ? substr($0, RSTART + 5, RLENGTH - 5) : 0 }')
 }
 
 # ARGS: URL [TRIES]
@@ -367,9 +382,7 @@ redgres_wait_for_healthz() {
   local healthz="$1" tries="${2:-20}"
   local ok=0 n
   for ((n = 0; n < tries; n++)); do
-    # Root holds the port also while no console runs (ADR-038), and then a question only waits.
-    if { ! systemctl is-active --quiet redgres-console.socket || systemctl is-active --quiet redgres.service; } 2>/dev/null &&
-      curl -fsS --connect-timeout 2 --max-time 5 "${healthz}" >/dev/null 2>&1; then
+    if redgres_console_has_port "${healthz}" && curl -fsS --connect-timeout 2 --max-time 5 "${healthz}" >/dev/null 2>&1; then
       ok=1
       break
     fi
@@ -1093,8 +1106,8 @@ redgres_write_app_unit() {
 redgres_bootstrap_ufw_helper_body() {
   cat <<'REDGRES_BOOTSTRAP_UFW_HELPER'
 #!/bin/bash
-# Closes the first-run console port 8989: the socket that root holds there, and every UFW or
-# firewalld rule for it. Then proves that none remain. Root only:
+# Closes the first-run console port 8989: removes every UFW or firewalld rule for it, proves that
+# none remain, and closes the socket that root holds there. Root only:
 # redgres-bootstrap-ufw-remove.path starts it when the app writes the request file. Rules for
 # other ports are never touched.
 set -euo pipefail
@@ -1120,15 +1133,6 @@ fail() {
   fi
   exit 1
 }
-
-# The console has let go of the port, and root still holds it (ADR-038).
-socket=/etc/systemd/system/redgres-setup.socket
-if [[ -e "${socket}" ]]; then
-  systemctl disable --now redgres-setup.socket >/dev/null 2>&1 || true
-  ! systemctl is-active --quiet redgres-setup.socket || fail 'systemd did not close the port'
-  rm -f -- "${socket}"
-  systemctl daemon-reload >/dev/null 2>&1 || true
-fi
 
 # First matching rule number. Only the destination ("To") column counts, so
 # 18989, an address, a source port, or a comment containing 8989 is no match.
@@ -1220,6 +1224,16 @@ if command -v firewall-cmd >/dev/null 2>&1; then
   else
     close_in_firewalld firewall-offline-cmd
   fi
+fi
+
+# The console has let go of the port, and root still holds it (ADR-038). Last, because from now on
+# any account can take it, and with a rule left other computers would reach that one.
+socket=/etc/systemd/system/redgres-setup.socket
+if [[ -e "${socket}" ]]; then
+  systemctl disable --now redgres-setup.socket >/dev/null 2>&1 || true
+  ! systemctl is-active --quiet redgres-setup.socket || fail 'systemd did not close the port'
+  rm -f -- "${socket}"
+  systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
 rm -rf -- "${request}" "${failed}"

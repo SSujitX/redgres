@@ -102,11 +102,11 @@ for source in canonical install.sh upgrade.sh install-dev.sh scripts/install-sum
   fi
 done
 
-# Root holds the port, too (ADR-038), and lets go of it before the firewall closes.
+# Root holds the port, too (ADR-038), and lets go of it once no rule leads there any more.
 cat >"${work}/bin/systemctl" <<'FAKE'
 #!/bin/sh
 echo "systemctl $*" >>"${FAKE_UFW}/calls"
-case "$1" in disable) [ -e "${FAKE_UFW}/socket-stays" ] || rm -f "${FAKE_UFW}/listens" ;; is-active) [ -e "${FAKE_UFW}/listens" ] ;; esac
+case "$1" in disable) cut -d'|' -f1 "${FAKE_UFW}/rules" | LC_ALL=C sort | tr '\n' ' ' >"${FAKE_UFW}/rules-then"; [ -e "${FAKE_UFW}/socket-stays" ] || rm -f "${FAKE_UFW}/listens" ;; is-active) [ -e "${FAKE_UFW}/listens" ] ;; esac
 FAKE
 chmod +x "${work}/bin/systemctl"
 for source in canonical install.sh uninstall.sh; do
@@ -116,8 +116,7 @@ for source in canonical install.sh uninstall.sh; do
   : >"${FAKE_UFW}/listens"
   : >"${work}/units/redgres-setup.socket"
   bash "${work}/helper.sh" >/dev/null 2>&1 || true
-  check "${source}: the socket of root goes with the rules" test ! -e "${FAKE_UFW}/listens" -a ! -e "${work}/units/redgres-setup.socket" -a "$(remaining)" == "${kept}" \
-    -a "$(head -n 1 "${FAKE_UFW}/calls")" == 'systemctl disable --now redgres-setup.socket' -a -z "$(state)"
+  check "${source}: the socket of root goes after the rules" test ! -e "${FAKE_UFW}/listens" -a ! -e "${work}/units/redgres-setup.socket" -a "$(cat "${FAKE_UFW}/rules-then")" == "${kept}" -a -z "$(state)"
 done
 prepare canonical
 seed
@@ -128,6 +127,10 @@ seed
 rc=0
 bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
 check 'a socket that stays open is a failure, not success' test "${rc}:$(state)" == '1:bootstrap-ufw-remove.failed '
+seed
+: | tee "${FAKE_UFW}/listens" "${FAKE_UFW}/delete-fails" >"${work}/units/redgres-setup.socket"
+bash "${work}/helper.sh" >/dev/null 2>&1 || true
+check 'and with a rule that stays root keeps the port' test -e "${FAKE_UFW}/listens" -a "$(state)" == 'bootstrap-ufw-remove.failed '
 rm -rf "${work}/units" "${work}/bin/systemctl"
 
 prepare canonical

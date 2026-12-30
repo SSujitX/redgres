@@ -35,9 +35,15 @@ case "$1" in
     ;;
 esac
 FAKE
+# A program chooses its own name, so this one looks like another line.
 cat >"${work}/bin/ss" <<'FAKE'
 #!/bin/sh
-echo 'LISTEN 0 5 127.0.0.1:8790 0.0.0.0:* users:(("thief",pid=1,fd=3))'
+[ ! -e "${W}/listens" ] || { cat "${W}/listens"; exit 0; }
+echo 'LISTEN 0 5 127.0.0.1:8790 0.0.0.0:* users:(("sshd",pid=1,",pid=4242,fd=3)) '
+FAKE
+cat >"${work}/bin/ps" <<'FAKE'
+#!/bin/sh
+case "$*" in *comm=*4242) echo thief ;; *user=*4242) echo nobody ;; *) echo root ;; esac
 FAKE
 chmod +x "${work}/bin/"*
 program() { printf '#!/bin/sh\necho "usage: redgres [%s]" >&2; exit 2\n' "$2" >"$1"; chmod +x "$1"; }
@@ -154,10 +160,12 @@ t 'an older version finds every port free, whoever put it in place' '
   ports "${W}/none"; ports "${W}/new" >/dev/null; same "${all}" "$(running)"'
 t 'a program that was faster is named' '
   echo 8790 >"${W}/taken"; rc=0; ports "${W}/new" >"${W}/out" 2>&1 || rc=$?; same 3 "${rc}"
-  grep -qx "ports: root could not take 127.0.0.1:8790 for console, because another program has it: thief, process 1 of the account root. End that program, then run: systemctl restart redgres" "${W}/out" || { cat "${W}/out"; exit 1; }
+  grep -qx "ports: root could not take 127.0.0.1:8790 for console, because another program has it: thief, process 4242 of the account nobody. Do not sign in there. End that program, then run: systemctl restart redgres" "${W}/out" || { cat "${W}/out"; exit 1; }
   same "redgres-pgadmin.socket redgres-redisinsight.socket redgres-setup.socket " "$(running)"
   # The console can do without the door of a tool.
   echo 5050 >"${W}/taken"; rm "${W}/on/redgres-pgadmin.socket"; ports "${W}/new" >"${W}/out" 2>&1; grep -q "could not take 127.0.0.1:5050 for pgadmin" "${W}/out"; [[ -e "${W}/on/redgres-console.socket" ]]
+  # But not without the setup address, as long as that is in the settings.
+  echo 8989 >"${W}/taken"; rm "${W}/on/redgres-setup.socket"; rc=0; ports "${W}/new" >"${W}/out" 2>&1 || rc=$?; same 3 "${rc}"; grep -q "could not take 8989 for setup, because another program has it: thief" "${W}/out"
   # The next start tries it again.
   : >"${W}/taken"; ports "${W}/new" >/dev/null; same "${all}" "$(running)"'
 
@@ -182,7 +190,7 @@ t 'the installer puts the units in, and takes all of them away for an older vers
   same "units/redgres.service.d/own.conf " "$(ours)"; : >"${W}/calls"; redgres_hold_ports "${W}/old" >"${W}/out"; [[ ! -s "${W}/out" && ! -s "${W}/calls" ]]'
 t 'the installer says who took the port of the console, and goes on without the rest' "${libraries}"'
   echo 8790 >"${W}/taken"; rc=0; redgres_hold_ports "${W}/new" >"${W}/out" || rc=$?; same 1 "${rc}"
-  [[ "${REDGRES_PORT_TAKEN}" == "root could not take 127.0.0.1:8790 for console, because another program has it: thief, process 1 of the account root."*"do not sign in"* ]] || { echo "${REDGRES_PORT_TAKEN}"; exit 1; }
+  [[ "${REDGRES_PORT_TAKEN}" == "root could not take 127.0.0.1:8790 for console, because another program has it: thief, process 4242 of the account nobody. Do not sign in there."*"run this command again" ]] || { echo "${REDGRES_PORT_TAKEN}"; exit 1; }
   # Not the ports, but the disk or systemd.
   : >"${W}/taken"; rm "${W}/src/redgres-ports.service"; redgres_hold_ports "${W}/new" >"${W}/out"; grep -q "ports of the console: NOT set up" "${W}/out"
   cp "${repo}/deploy/systemd/redgres-ports.service" "${W}/src/"; printf "#!/bin/sh\necho no; exit 1\n" >"${W}/src/ports.sh"; redgres_hold_ports "${W}/new" >"${W}/out"; grep -q "ports of the console: NOT set up" "${W}/out"'
@@ -217,10 +225,12 @@ t 'a rollback, or a new version that fails, gives them back before the old conso
   : >"${W}/calls"; echo 1.6.4 >"${W}/from/VERSION"; echo 1.6.4 >"${W}/broken"; fails redgres_update_apply "${W}/any.tar.gz"; same "${releases}/1.6.2" "$(readlink "${link}")"
   same "redgres.service " "$(running)"; before "start redgres-console.socket" "disable --now redgres-console.socket"; called "ports: redgres.service "'
 t 'an update ends when somebody else took the port in that moment, and names him' "${steps}"'
-  echo 8790 >"${W}/taken"; fails redgres_update_apply "${W}/any.tar.gz"; same "${releases}/1.6.2" "$(readlink "${link}")"; grep -q "another program has it: thief" "${W}/fails.out"; grep -q "do not sign in to the console" "${W}/fails.out"
-  same "redgres.service " "$(running)"; same "" "$(ours)"
-  # Nobody waits for an answer of that program, or believes it.
-  if grep "^ports: " "${W}/calls"; then exit 1; fi'
+  for port in 8790 8989; do
+    echo "${port}" >"${W}/taken"; fails redgres_update_apply "${W}/any.tar.gz"; same "${releases}/1.6.2" "$(readlink "${link}")"; grep -q "another program has it: thief.*Do not sign in there.*run this command again" "${W}/fails.out"
+    same "redgres.service " "$(running)"; same "" "$(ours)"
+    # Nobody waits for an answer of that program, or believes it.
+    if grep "^ports: " "${W}/calls"; then exit 1; fi
+  done'
 t 'an application in another folder has nothing to do with the ports' "${steps}"'
   REDGRES_OPT_ROOT="${W}/opt"; ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; same "${releases}/1.6.3" "$(readlink "${link}")"; same "" "$(ours)"'
 
@@ -233,19 +243,45 @@ t 'a question that only waits is not asked, and counts as no answer' "${librarie
   # An older version, and a server without systemd.
   rm "${W}/on/"*; redgres_healthz_answers; systemctl() { return 127; }; redgres_healthz_answers
   # The address of the settings, and only one of this machine.
-  echo "REDGRES_ADDRESS=127.0.0.1:9100" >"${env}"; same http://127.0.0.1:9100/api/v1/healthz "$(redgres_healthz_url)"; echo "REDGRES_ADDRESS=192.0.2.1:9100" >"${env}"; same http://127.0.0.1:8790/api/v1/healthz "$(redgres_healthz_url)"'
+  echo "REDGRES_ADDRESS=127.0.0.1:9100" >"${env}"; same http://127.0.0.1:9100/api/v1/healthz "$(redgres_healthz_url)"; echo "REDGRES_ADDRESS=192.0.2.1:9100" >"${env}"; same http://127.0.0.1:8790/api/v1/healthz "$(redgres_healthz_url)"
+  # The name could lead to ::1, and there is nobody of ours.
+  echo "REDGRES_ADDRESS=localhost:9100" >"${env}"; same http://127.0.0.1:9100/api/v1/healthz "$(redgres_healthz_url)"'
+t 'the answer of a program of another account is never that of the console' '
+  id() { echo 990; }
+  for file in deploy/lib/release.sh scripts/install-summary.sh; do
+    unset -f redgres_console_has_port; eval "$(sed -n "/^redgres_console_has_port() {/,/^}/p" "${repo}/${file}")"; PATH="${work}/bin:${PATH}"; hash -r
+    while read -r want url at rest; do
+      echo "LISTEN 0 4096 ${at} x:* ${rest} ino:7 sk:1 cgroup:/system.slice/uid:1 <->" >"${W}/listens"
+      got=yes; redgres_console_has_port "http://${url}/api/v1/healthz" || got=no; same "${file} ${url} ${at} ${rest} ${want}" "${file} ${url} ${at} ${rest} ${got}"
+    done <<LIST
+yes 127.0.0.1:8790 127.0.0.1:8790 uid:990
+yes 127.0.0.1:8790 127.0.0.1:8790
+no 127.0.0.1:8790 127.0.0.1:8790 uid:65534
+no 127.0.0.1:8790 127.0.0.1%lo:8790 uid:65534
+no 127.0.0.1:8790 0.0.0.0:8790 uid:65534
+no 127.0.0.1:8790 *:8790 uid:65534
+yes 127.0.0.1:8790 [::]:8790 uid:65534
+yes 127.0.0.1:8790 127.0.0.2:8790 uid:65534
+no [::1]:8790 [::]:8790 uid:65534
+no [::1]:8790 [::1]:8790 uid:65534
+LIST
+    # Nothing there, and a server without ss.
+    : >"${W}/listens"; redgres_console_has_port http://127.0.0.1:8790/; ss() { return 127; }; redgres_console_has_port http://127.0.0.1:8790/; unset -f ss
+  done'
 t 'a new version that hangs, or ends again and again, does not keep an update waiting for minutes' "${libraries}"'
   # Three tries of five seconds each would be 15.
   redgres_healthz_answers() { command sleep 4; return 1; }; began="${SECONDS}"; fails redgres_probe_healthz 3; grep -q "healthz failed" "${W}/fails.out"; ((SECONDS - began < 13))
   # One that only lacks its database is asked as often as before.
   asked=0; redgres_healthz_answers() { [[ -z "${1:-}" ]] || { asked=$((asked + 1)); return 1; }; }; redgres_probe_healthz 2 postgres >/dev/null || true; same 2 "${asked}"'
 t 'upgrade.sh and the application alone look at the console, too' '
-  PATH="${work}/bin:${PATH}"; hash -r; eval "$(sed -n "/^redgres_wait_for_healthz() {/,/^}/p" "${repo}/scripts/install-summary.sh")"; curl() { echo curl >>"${W}/calls"; }; sleep() { :; }
+  PATH="${work}/bin:${PATH}"; hash -r; for name in console_has_port wait_for_healthz; do eval "$(sed -n "/^redgres_${name}() {/,/^}/p" "${repo}/scripts/install-summary.sh")"; done; curl() { echo curl >>"${W}/calls"; }; sleep() { :; }
   : >"${W}/on/redgres-console.socket"; fails redgres_wait_for_healthz http://127.0.0.1:1/ 2; if grep "^curl" "${W}/calls"; then exit 1; fi
-  : >"${W}/on/redgres.service"; redgres_wait_for_healthz http://127.0.0.1:1/ 2; rm "${W}/on/"*; redgres_wait_for_healthz http://127.0.0.1:1/ 2'
+  : >"${W}/on/redgres.service"; redgres_wait_for_healthz http://127.0.0.1:1/ 2; rm "${W}/on/"*; redgres_wait_for_healthz http://127.0.0.1:1/ 2
+  echo "LISTEN 0 5 127.0.0.1:1 0.0.0.0:* uid:65534" >"${W}/listens"; : >"${W}/calls"; fails redgres_wait_for_healthz http://127.0.0.1:1/ 2; if grep "^curl" "${W}/calls"; then exit 1; fi'
 t 'and ask where the settings say that the console answers' '
   for name in plain env_value local_healthz; do eval "$(sed -n "/^redgres_${name}() {/,/^}/p" "${repo}/scripts/install-summary.sh")"; done; export REDGRES_ENV_FILE="${env}"
   same http://127.0.0.1:8790/api/v1/healthz "$(redgres_local_healthz)"; echo "REDGRES_ADDRESS=127.0.0.1:9100" >>"${env}"; same http://127.0.0.1:9100/api/v1/healthz "$(redgres_local_healthz)"
+  echo "REDGRES_ADDRESS=localhost:9100" >>"${env}"; same http://127.0.0.1:9100/api/v1/healthz "$(redgres_local_healthz)"
   echo "REDGRES_ADDRESS=192.0.2.1:9100" >>"${env}"; same http://127.0.0.1:8790/api/v1/healthz "$(redgres_local_healthz)"; rm "${env}"; same http://127.0.0.1:8790/api/v1/healthz "$(redgres_local_healthz)"
   for file in upgrade.sh scripts/install-common.sh; do grep -q "=\"\$(redgres_local_healthz)\"\$" "${repo}/${file}" || { echo "${file}"; exit 1; }; done'
 t 'the application alone gets the units before its first start' '

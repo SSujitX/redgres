@@ -244,9 +244,24 @@ redgres_healthz_url() {
     return 0
   fi
   address="$(redgres_env_value REDGRES_ADDRESS "$(redgres_settings_file)")"
-  # The web process can write to that file.
+  # The web process can write to that file. The name could lead to ::1, which nobody holds.
   [[ "${address}" =~ ^(127(\.[0-9]{1,3}){3}|localhost|\[::1\]):[0-9]{1,5}$ ]] || address=127.0.0.1:8790
-  printf 'http://%s/api/v1/healthz' "${address}"
+  printf 'http://%s/api/v1/healthz' "${address/#localhost/127.0.0.1}"
+}
+
+# ARGS: URL. Whether an answer from there can come from the console. While root holds the port and
+# no console runs, a question only waits (ADR-038). And a program of another account that has the
+# port answers whatever it likes.
+redgres_console_has_port() {
+  local at="${1#http://}" own uid
+  at="${at%%/*}"
+  { ! systemctl is-active --quiet redgres-console.socket || systemctl is-active --quiet redgres.service; } 2>/dev/null || return 1
+  own="$(id -u redgres 2>/dev/null || true)"
+  while read -r uid; do
+    [[ "${uid}" == 0 || "${uid}" == "${own}" ]] || return 1
+  done < <(ss -Hltne "sport = :${at##*:}" 2>/dev/null | awk -v at="${at}" '
+    { port = at; sub(/^.*:/, ":", port); all = at ~ /^\[/ ? "[::]" : "0.0.0.0"; sub(/%[^:\]]*/, "", $4) }
+    $4 == at || $4 == all port || $4 == "*" port { print match($0, / uid:[0-9]+/) ? substr($0, RSTART + 5, RLENGTH - 5) : 0 }')
 }
 
 # Bash asks itself where the owner has removed curl: an update that nobody looked at is
@@ -254,9 +269,7 @@ redgres_healthz_url() {
 redgres_healthz_answers() {
   local url
   url="$(redgres_healthz_url)${1:+?service=$1}"
-  # Root holds the port also while no console runs (ADR-038), and then a question only waits.
-  ! systemctl is-active --quiet redgres-console.socket 2>/dev/null ||
-    systemctl is-active --quiet redgres.service 2>/dev/null || return 1
+  [[ -n "${REDGRES_HEALTHZ_URL:-}" ]] || redgres_console_has_port "${url}" || return 1
   if [[ -x /usr/bin/curl ]]; then
     /usr/bin/curl -fsS --connect-timeout 2 --max-time 8 "${url}" >/dev/null 2>&1
     return $?
@@ -885,7 +898,7 @@ redgres_restore_previous_release() {
     systemctl restart redgres.service || return 1
     # It read its settings long ago: those of today can keep it down as well. There is
     # nothing better to go back to, so it is enough here when the console itself runs.
-    # With another program at its port only that one would answer. The console starts once it is gone.
+    # With another program at its port nobody waits for the console. It starts once that one is gone.
     if [[ -n "${taken}" ]]; then rc=1; else redgres_answers || redgres_probe_healthz 15 || rc=1; fi
     redgres_start_triggers redgres-access.path redgres-care.path redgres-logs-tidy.path redgres-backup.path redgres-restore.path
   fi

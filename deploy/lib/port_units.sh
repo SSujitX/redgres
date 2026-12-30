@@ -45,8 +45,8 @@ redgres_remove_port_units() {
 }
 
 # ARGS: BINARY. With the console stopped, and as soon as it is: from here on no other account can
-# take its ports. Fails when another program was faster at the port of the console, and says in
-# REDGRES_PORT_TAKEN which: whoever asks for the console would talk to that program.
+# take its ports. Fails when another program was faster at a port without which the console does not
+# start, and says in REDGRES_PORT_TAKEN which: whoever asks there would talk to that program.
 # shellcheck disable=SC2034 # for release.sh
 redgres_hold_ports() {
   local helper line said='' rc=0
@@ -59,7 +59,7 @@ redgres_hold_ports() {
   fi
   while IFS= read -r line; do
     [[ -z "${line}" ]] || redgres_log "${line}"
-    [[ "${rc}" -ne 3 || "${line}" != *' for console, '* ]] || REDGRES_PORT_TAKEN="${line#ports: }. If you do not know it, somebody else may be on this server: do not sign in to the console before it is gone. Then run this command again"
+    [[ "${rc}" -ne 3 || "${line}" != *' for '@(console|setup)', '* ]] || REDGRES_PORT_TAKEN="${line#ports: }. If you do not know it, somebody else may be on this server. When it is gone, run this command again"
   done <<<"${said}"
   [[ "${rc}" -ne 3 ]] || return 1
   [[ "${rc}" -eq 0 ]] ||
