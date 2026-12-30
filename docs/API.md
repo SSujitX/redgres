@@ -43,7 +43,10 @@ Core error codes: `unauthorized`, `forbidden`, `csrf_invalid`, `rate_limited`, `
 | POST | `/api/v1/auth/login/code` | Second step of the sign-in; issue session + CSRF |
 | POST | `/api/v1/auth/confirm` | Owner password again, to see saved passwords for 30 minutes |
 | GET | `/api/v1/auth/two-step` | Whether the second step is on |
-| POST | `/api/v1/auth/two-step/start`, `/on`, `/off`, `/recovery-codes` | Turn the second step on and off, new recovery codes |
+| POST | `/api/v1/auth/two-step/start` | Make a secret for the app; the second step is not on yet |
+| POST | `/api/v1/auth/two-step/on` | Turn the second step on, with a code of the app |
+| POST | `/api/v1/auth/two-step/off` | Turn it off |
+| POST | `/api/v1/auth/two-step/recovery-codes` | New recovery codes; the ones before end |
 | POST | `/api/v1/auth/logout` | Delete session |
 | POST | `/api/v1/auth/password` | Change owner password (verify current, invalidate all sessions) |
 | GET | `/api/v1/session` | Return owner identity, rotated CSRF, enabled capabilities/tool links |
@@ -452,7 +455,7 @@ Everything here is for the signed-in owner only; an API key gets `403` `console_
     "step": "", "done": 0, "total": 0, "started_at": "…", "ended_at": "…",
     "failed": "", "detail": "", "missing_extensions": [], "need_bytes": 0, "free_bytes": 0,
     "name": "storefront", "kept_name": "storefront_before_20261225", "kept_state": "", "keys": 0, "new_password": false,
-    "left_out": [ { "kind": "EVENT TRIGGER", "name": "audit_ddl" } ], "left_count": 1, "databases": []
+    "left_out": [ { "kind": "EVENT TRIGGER", "name": "audit_ddl" } ], "left_count": 1, "databases": [], "parts": []
   },
   "moved": null,
   "file": { "id": "…", "name": "redgres-db1-2026-12-25.age", "size_bytes": 1288490188, "received_bytes": 432013312, "state": "sending", "done_bytes": 0, "failed": "", "need_bytes": 0, "free_bytes": 0 },
@@ -1231,7 +1234,7 @@ Database/role names in URL segments are decoded then validated. Transport valida
 - `pooled` comes from `SHOW VERSION`, `SHOW CONFIG`, `SHOW POOLS` and `SHOW STATS`. The console of PgBouncer itself is not counted. `clients` includes `waiting_clients`; `queries_per_second` is the average of the last period of its statistics (`stats_period`, one minute).
 - `latency_ms` is the time of one empty question on a connection that is already open.
 
-List and table list are unpaginated and hard-capped at 500 (`truncated: true` if more rows exist). Details include owner, size, collation/ctype, locale fields, connection count, and security flags. Details `saved_credential` is a vault **existence** result for the database owner (`present` / `missing` / `not_available` with reason `vault_unavailable`). Ciphertext is never selected or returned. `vault_not_implemented` is not used. Table list returns `{schema,name,owner,readable,estimated_rows,size_bytes}` for the ordinary and partitioned tables of the catalog outside `pg_catalog` and `information_schema`, also those of another user ([more](#reading-and-changing-rows-adr-015)). Schema/table names on the table list are result columns. Row browse quotes schema, table, and column names with `pgx.Identifier` and parameterizes values. Query `q` is optional (no minimum); more than 128 Unicode code points returns `400` `validation_error` with `fields.q` and does not query. `q` is plain text and is searched in every column except `bytea`. Default `limit` is 50; `limit<=0` or `limit>500` clamps to 50; `offset<0` clamps to 0; non-integer `limit`/`offset` is `400`. Response is `{columns,column_details,rows,refs,cut,total,total_exact,offset,limit,request_id}`. A missing or non-`BASE TABLE` schema/table, `pg_catalog`/`information_schema`, or a table with no columns is `404` `not_found` (same message as a missing database). An existing table with columns and zero matching rows is `200` with `rows: []` and `total: 0`. Cell values use JSON-safe encoding: `null`, booleans and finite numbers as such, `bytea` as `\x` hex text, `timestamp with time zone` as RFC 3339 in UTC, `timestamp without time zone` in the same shape without a `Z`, `json`/`jsonb` as their exact text. Integers outside ±(2^53−1), `-0`, `NaN`, `Infinity` and `-Infinity` are strings. Dates outside the years 1 to 9999 and every other type (`numeric`, `uuid`, `date`, `time`, `interval`, enums, arrays, network types, …) are PostgreSQL's own text. A shown key can be sent back unchanged to row delete and matches exactly that value. Without `sort`, rows are ordered by the first column that has a default ordering; equal values follow the place of the row. Reads are bounded at 20 seconds and wait at most 3 seconds for a lock; connecting has its own 5 second bound. Encode/connect/query failure is `503` `dependency_unavailable` and never a healthy empty page. Protected names, protected owners, templates of a superuser, and `datallowconn=false` are omitted from the list and return the same `404` `not_found` as a missing database (not `protected_resource`); table list and rows do not open a per-database connection for those names. A project database that its owner marked as a template stays in the list and can be used like any other: the mark must not hide it. Invalid identifiers return `400` `validation_error` without querying. `GET /api/v1/healthz` does not ping PostgreSQL.
+List and table list are unpaginated and hard-capped at 500 (`truncated: true` if more rows exist). Details include owner, size, `collation`, `ctype`, `locale_provider` (the letter of PostgreSQL: `c` libc, `i` ICU, `b` builtin) and `locale`, connection count, and security flags. Details `saved_credential` is a vault **existence** result for the database owner (`present` / `missing` / `not_available` with reason `vault_unavailable`). Ciphertext is never selected or returned. `vault_not_implemented` is not used. Table list returns `{schema,name,owner,readable,estimated_rows,size_bytes}` for the ordinary and partitioned tables of the catalog outside `pg_catalog` and `information_schema`, also those of another user ([more](#reading-and-changing-rows-adr-015)). Schema/table names on the table list are result columns. Row browse quotes schema, table, and column names with `pgx.Identifier` and parameterizes values. Query `q` is optional (no minimum); more than 128 Unicode code points returns `400` `validation_error` with `fields.q` and does not query. `q` is plain text and is searched in every column except `bytea`. Default `limit` is 50; `limit<=0` or `limit>500` clamps to 50; `offset<0` clamps to 0; non-integer `limit`/`offset` is `400`. Response is `{columns,column_details,rows,refs,cut,total,total_exact,offset,limit,request_id}`. A missing or non-`BASE TABLE` schema/table, `pg_catalog`/`information_schema`, or a table with no columns is `404` `not_found` (same message as a missing database). An existing table with columns and zero matching rows is `200` with `rows: []` and `total: 0`. Cell values use JSON-safe encoding: `null`, booleans and finite numbers as such, `bytea` as `\x` hex text, `timestamp with time zone` as RFC 3339 in UTC, `timestamp without time zone` in the same shape without a `Z`, `json`/`jsonb` as their exact text. Integers outside ±(2^53−1), `-0`, `NaN`, `Infinity` and `-Infinity` are strings. Dates outside the years 1 to 9999 and every other type (`numeric`, `uuid`, `date`, `time`, `interval`, enums, arrays, network types, …) are PostgreSQL's own text. A shown key can be sent back unchanged to row delete and matches exactly that value. Without `sort`, rows are ordered by the first column that has a default ordering; equal values follow the place of the row. Reads are bounded at 20 seconds and wait at most 3 seconds for a lock; connecting has its own 5 second bound. Encode/connect/query failure is `503` `dependency_unavailable` and never a healthy empty page. Protected names, protected owners, templates of a superuser, and `datallowconn=false` are omitted from the list and return the same `404` `not_found` as a missing database (not `protected_resource`); table list and rows do not open a per-database connection for those names. A project database that its owner marked as a template stays in the list and can be used like any other: the mark must not hide it. Invalid identifiers return `400` `validation_error` without querying. `GET /api/v1/healthz` does not ping PostgreSQL.
 
 **GET `/api/v1/postgres/databases/{db}/tables/{schema}/{table}/primary-key` (PG-008).** Session cookie and `postgres.read` (not `postgres.destructive`). No CSRF. No feature flag.
 
@@ -1524,10 +1527,10 @@ URL shape: `postgresql://{enc_owner}:********@{JoinHostPort(host,port)}/{enc_dat
   "saved_credential": { "status": "present", "reason": "" },
   "masked_direct_url": "postgresql://project_a_role:********@db.example.com:5432/project_a?sslmode=require",
   "masked_pooled_url": "postgresql://project_a_role:********@db.example.com:6432/project_a?sslmode=require",
+  "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
   "reach": "network",
   "request_id": "<opaque>"
 }
-  "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
 ```
 
 **200 missing / not_available:** no URL and no `reach`; `saved_credential` as on details.
@@ -1561,10 +1564,10 @@ Success `200`:
     "urls": {
       "direct": "postgresql://project_a_role:<enc>@db.example.com:5432/project_a?sslmode=require",
       "pooled": "postgresql://project_a_role:<enc>@db.example.com:6432/project_a?sslmode=require",
+      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
       "reach": "network"
     }
   },
-      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
   "request_id": "<32 lowercase hex>"
 }
 ```
@@ -1637,10 +1640,10 @@ Success **200** (not 201; same envelope as create/reveal; `one_time` JSON **fals
     "urls": {
       "direct": "postgresql://app_project_a:<enc>@db.example.com:5432/project_a?sslmode=require",
       "pooled": "postgresql://app_project_a:<enc>@db.example.com:6432/project_a?sslmode=require",
+      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
       "reach": "network"
     }
   },
-      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
   "request_id": "<32 lowercase hex>"
 }
 ```
@@ -1794,10 +1797,10 @@ Success **201** (same envelope as reveal; `one_time` JSON **false** because the 
     "urls": {
       "direct": "postgresql://app_project_a:<enc>@db.example.com:5432/project_a?sslmode=require",
       "pooled": "postgresql://app_project_a:<enc>@db.example.com:6432/project_a?sslmode=require",
+      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
       "reach": "network"
     }
   },
-      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
   "request_id": "<32 lowercase hex>"
 }
 ```
@@ -2107,6 +2110,7 @@ Success `200` when Redis is reachable:
     "used_memory_bytes": 1048576,
     "max_memory_bytes": 0,
     "max_memory_policy": "noeviction",
+    "cannot_save": false,
     "ops_per_sec": 12,
     "db_size": 50,
     "latency_ms": 1.25
@@ -2120,7 +2124,7 @@ Success `200` when Redis is reachable:
 |---|---|
 | `not_configured` | `state`, `request_id` only (nil adapter or `ErrNotConfigured`) |
 | `unavailable` | `state`, `reason`, `request_id`. No `metrics`. |
-| `ok` | `state`, `metrics` (`max_memory_policy` only when Redis names one, the other eight keys always), `acl_persistence`, `request_id`. No `reason`. |
+| `ok` | `state`, `metrics` (`max_memory_policy` only when Redis names one, the other nine keys always), `acl_persistence`, `request_id`. No `reason`. |
 
 `reason` is present only when `state` is `unavailable`, and is exactly `unreachable`, `too_many_connections` (`ERR max number of clients`), `starting` (`LOADING`), `busy` (`BUSY`), `auth_failed`, `permission_denied`, or `wrong_version`. Metrics mapping: `version` ← `redis_version`; `uptime_seconds` ← `uptime_in_seconds`; `connected_clients` ← `connected_clients`; `used_memory_bytes` ← `used_memory`; `max_memory_bytes` ← `maxmemory` (`0` means unlimited and is still present); `max_memory_policy` ← `maxmemory_policy`, what a full Redis does: `noeviction` refuses to store more, every other one deletes keys; `cannot_save` is `true` when the last snapshot or the last write of the append-only file failed; `ops_per_sec` ← `instantaneous_ops_per_sec`; `db_size` ← `DBSIZE` of the URL-selected database; `latency_ms` ← Ping wall-clock RTT as float64 microseconds/1000 (not the Redis `LATENCY` command). Ping OK but `INFO` or `DBSIZE` failing is `unavailable` with no metrics; missing or unparseable required INFO keys are `unreachable` with no zero-filled `version`. Redis errors are classified on tokens `NOAUTH`, `WRONGPASS`, and `NOPERM`; responses never include `err.Error()`. The payload never includes host, port, DSN, password, token, URL, or `skip_verify`. This GET is not a mutation and does not write an audit event.
 
@@ -2310,7 +2314,7 @@ Success `200` when SETUSER and the success audit both succeed:
 ```json
 {
   "resource": { "type": "redis_user", "name": "project_a" },
-  "user": { "username": "project_a", "enabled": true, "key_pattern": "project_a:*", "preset": "cache-read-write", "protected": false, "rule_fidelity": "exact", "commands": ["echo", "get", "ping"], "categories": [] },
+  "user": { "username": "project_a", "enabled": true, "key_pattern": "project_a:*", "preset": "cache-read-write", "protected": false, "rule_fidelity": "exact", "commands": ["echo", "get", "ping"], "categories": [], "channels": [], "by_hand": [] },
   "credential": { "username": "project_a", "password": "<plaintext>", "one_time": false, "urls": { "primary": "redis://project_a:<plaintext>@127.0.0.1:6380/0", "reach": "server" } },
   "acl_persisted": true,
   "request_id": "<32 hex>"

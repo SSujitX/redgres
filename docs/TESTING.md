@@ -29,6 +29,7 @@
 - No credential in GET responses or audit metadata.
 - Every changing route of the catalogue once so that it succeeds and once so that it is refused: both leave an audit event with who, what, which request and from where, and no event holds a value that was sent. A route without an entry in `changingCalls` (`internal/httpapi/change_audit_test.go`) fails the test.
 - Every changing route that takes a database, a role or a Redis user, in the path, the query or the body, called with each protected name and with other spellings of it: by the owner, with an API key and as an MCP tool. Each is refused and nothing reaches PostgreSQL, Redis or a root job. A route with a new argument that has no entry in `namedCalls` or `nameless` (`internal/httpapi/protected_names_test.go`) fails the test.
+- `docs/API.md` against the code: every route and no other, every name of a request or an answer, every audit action, and every example with the names that the server really writes.
 
 ### Frontend tests
 

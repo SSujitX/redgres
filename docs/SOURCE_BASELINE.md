@@ -24,6 +24,11 @@ Provisional Redis anchor hashes from the inspected folder:
 
 These hashes help detect accidental drift in critical files, but they are not a substitute for importing the complete source with verified authorship, license, and Git history.
 
-No file of either console was copied into Redgres. On 2026-12-24 `redis-ui` still had no Git history.
+No whole file of either console was copied into Redgres. These parts came from them:
+
+- The commands of the preset `cache-read-write` in `internal/redisadmin/presets.go` were written off the file of the same name in `redis-ui` (its hash is above). `internal/redisadmin/acl_test.go` holds the list a second time, to compare. The names of the presets and the rules for the names of users and prefixes follow `redis-ui` too.
+- The condition in `internal/postgresadmin/adapter.go` that finds `CONNECT` for everybody is that of `modules/security_ops.py` in `database-app`.
+
+Until 1.6.2 this page said that nothing was copied. On 2026-12-24 `redis-ui` still had no Git history.
 
 Do not claim reproducible source parity until the Redis source has provenance and both baselines are pinned.
