@@ -304,6 +304,7 @@ func adminOptions(cfg config.Config, mostBytes int) (*redis.Options, error) {
 	}
 	opts.MaxRetries = 1
 	opts.ContextTimeoutEnabled = true
+	opts.ReadTimeout = EverybodyTimeout // Every question brings its own limit, too.
 	opts.OnConnect = func(ctx context.Context, conn *redis.Conn) error {
 		info, err := conn.Info(ctx, "server").Result()
 		if err != nil {

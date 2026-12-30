@@ -207,7 +207,7 @@ func (s *Server) handleRedisUsers(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), redisUsersTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), redisadmin.EverybodyTimeout)
 	defer cancel()
 	list, err := s.redis.ListUsers(ctx, query)
 	if errors.Is(err, redisadmin.ErrNotConfigured) {
