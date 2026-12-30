@@ -55,6 +55,9 @@ const (
 // redisLook is what a look takes at most. A Redis that hangs must not hold it up.
 var redisLook = 10 * time.Second
 
+// redisHeeds is enough for Redis to act on a stop. It looks for one ten times a second.
+var redisHeeds = time.Second
+
 // NewRedisImage reads nothing yet.
 func NewRedisImage() *RedisImage {
 	return &RedisImage{redis: newRedisRestorer(config.Config{Environment: config.EnvironmentProduction}), dir: backupwork.PrivateDir, patience: serverWait}
@@ -497,6 +500,9 @@ func (r *RedisImage) settle(ctx context.Context) (open *imageChange, err error) 
 			}
 		}
 	}
+	if status == "running" && image == change.From {
+		status = r.afterStop(ctx)
+	}
 	if err := r.redis.makeAgain(ctx); err != nil {
 		return nil, err
 	}
@@ -510,6 +516,30 @@ func (r *RedisImage) settle(ctx context.Context) (open *imageChange, err error) 
 		err = removeRecord(r.note())
 	}
 	return open, err
+}
+
+// afterStop waits for a stop that a job was cut off in, and returns the status after it. Docker
+// goes on with such a stop, and nobody would start Redis again.
+func (r *RedisImage) afterStop(ctx context.Context) (status string) {
+	ctx, cancel := context.WithTimeout(ctx, redisLook)
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			return "running"
+		case <-time.After(redisHeeds):
+		}
+		status, _, err := r.redis.found(ctx)
+		if err == nil && status != "running" {
+			return status
+		}
+		if r.signIn() != nil {
+			return "running"
+		}
+		if _, err := r.redis.info(ctx, "server"); err == nil || errors.Is(err, errSignIn) { // one that ends does not answer
+			return "running"
+		}
+	}
 }
 
 // try starts Redis and says whether it has come back whole, or never will. One that ends

@@ -34,6 +34,7 @@ type fakeDocker struct {
 	restarts                    int
 	loading                     int               // how often Redis still says that it reads its data
 	going                       int               // after so many calls Docker has removed the container, as a killed job told it
+	stopping                    int               // after so many calls it has ended, as a killed job told it, and answers nobody until then
 	busy                        bool              // with a script that does not end
 	broken                      string            // the image whose Redis ends at once
 	gaveUp                      bool              // Docker starts it only once a minute by now
@@ -74,12 +75,12 @@ func newFakeRedis(t *testing.T, version string) (*fakeDocker, *RedisImage) {
 		users: []string{"default", "shop"}, working: []string{"default", "shop", "new"}, keys: 1000, functions: 2,
 		joined: []string{"redgres_default", "shop-redis"}}
 	dir := t.TempDir()
-	oldDocker, oldCompose, oldConf, oldSettings, oldPoll, oldLook := runDocker, redisComposeFile, redisConfFile, redisSettings, redisPoll, redisLook
+	oldDocker, oldCompose, oldConf, oldSettings, oldPoll, oldLook, oldHeeds := runDocker, redisComposeFile, redisConfFile, redisSettings, redisPoll, redisLook, redisHeeds
 	t.Cleanup(func() {
-		runDocker, redisComposeFile, redisConfFile, redisSettings, redisPoll, redisLook = oldDocker, oldCompose, oldConf, oldSettings, oldPoll, oldLook
+		runDocker, redisComposeFile, redisConfFile, redisSettings, redisPoll, redisLook, redisHeeds = oldDocker, oldCompose, oldConf, oldSettings, oldPoll, oldLook, oldHeeds
 	})
 	redisComposeFile, redisConfFile, redisSettings = filepath.Join(dir, "redis-compose.yml"), filepath.Join(dir, "redis.conf"), filepath.Join(dir, "redgres.env")
-	runDocker, redisPoll = f.run, time.Millisecond
+	runDocker, redisPoll, redisHeeds = f.run, time.Millisecond, time.Millisecond
 	address, series := filepath.Join(dir, "redis.url"), version[:strings.LastIndex(version, ".")]
 	if err := errors.Join(os.WriteFile(redisComposeFile, []byte(composeWith(f.image)), 0o644),
 		os.WriteFile(redisConfFile, []byte(confOfRedis), 0o600),
@@ -131,6 +132,11 @@ func (f *fakeDocker) run(command tool, ctx context.Context) error {
 			f.image, f.status = "", ""
 		}
 	}
+	if f.stopping > 0 {
+		if f.stopping--; f.stopping == 0 {
+			f.status = "exited"
+		}
+	}
 	if at {
 		panic(powerCut{})
 	}
@@ -143,7 +149,7 @@ func (f *fakeDocker) run(command tool, ctx context.Context) error {
 func (f *fakeDocker) do(args []string, words string) (string, error) {
 	none := errors.New("exit status 1")
 	if asked, ok := strings.CutPrefix(words, "redis> "); ok {
-		if f.status != "running" || f.image == f.broken || f.ends > 0 {
+		if f.status != "running" || f.image == f.broken || f.ends > 0 || f.stopping > 0 {
 			return "", none
 		}
 		if f.password != "" {
@@ -943,6 +949,16 @@ func TestALateLookAtARedisThatWasCutOff(t *testing.T) {
 		}
 		if f.is(fmt.Sprintf("gone after %d calls", going), old); going == 20 && f.going > 0 {
 			t.Error("it was still there at the end")
+		}
+	}
+	for stopping := 1; stopping <= 20; stopping++ { // or while it stopped the old one
+		f, r = cut()
+		f.stopping = stopping
+		if from, to, err := r.Versions(t.Context()); err != nil || from != "8.2.9" || to == "" {
+			t.Errorf("stopped after %d calls: %q to %q, %v", stopping, from, to, err)
+		}
+		if f.is(fmt.Sprintf("stopped after %d calls", stopping), old); f.stopping > 0 {
+			t.Errorf("it had not stopped after %d calls", stopping)
 		}
 	}
 	f, r = cut()
