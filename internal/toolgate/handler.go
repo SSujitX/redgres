@@ -81,11 +81,13 @@ func (g *Gate) UseSocket(path string) {
 	}
 }
 
+const socketTimeout = 5 * time.Second
+
 // SocketTransport reaches a tool through its socket, whatever address a request names.
 func SocketTransport(path string) *http.Transport {
 	return &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, "unix", path)
+			return dialSocket(ctx, path)
 		},
 		MaxIdleConns:    16,
 		IdleConnTimeout: time.Minute,

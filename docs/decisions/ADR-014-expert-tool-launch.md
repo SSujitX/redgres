@@ -37,7 +37,7 @@ Redis Insight has no sign-in, and no setting that asks for a secret ([its settin
 
 1. **It listens on the loopback address of its own container** (`RI_APP_HOST=127.0.0.1`, a setting of the maker), and no port is published. No network leads there, neither that of the server nor that of Docker.
 2. **The one way in is a Unix socket**, `/var/lib/redgres/redisinsight-door/http.sock`, in a folder that only root, Redgres and the container can enter (`5540:redgres`, `0750`). A script of thirty lines, `/etc/redgres/redisinsight/door.js`, opens it and passes everything on to Redis Insight. Node, which runs Redis Insight, loads it first (`NODE_OPTIONS=--require`), so there is no second program and no second image.
-3. **The gate and the state on the page Overview know only the socket** (`REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET`). Nothing is sent to a port that any program could have taken.
+3. **The gate and the state on the page Overview know only the socket** (`REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET`). Nothing is sent to a port that any program could have taken. The container can write in the folder of its socket, so the gate follows no link there: one would lead the browser of the owner into other sockets that only Redgres may open.
 4. **The container runs as `5540:1000`**, not as account 1000 of the image. On many servers account 1000 is the first that somebody made, for a website too, and the kernel shows an account the files of every program with its number (`/proc/<pid>/root`), also the database of a container.
 
 What happens when a part of it fails:
