@@ -1,5 +1,6 @@
 /** As many databases and Redis users as Redgres promises to manage, in a real browser (NFR-003). */
 import type { Page } from "@playwright/test";
+import { backup, mockBackups } from "./backups-data";
 import { expect, test } from "./e2e-fixtures";
 
 const users = Array.from({ length: 5_000 }, (_, index) => {
@@ -121,4 +122,27 @@ test("500 databases stand there before they are measured", async ({ shellPage: p
   await expect(page.locator('[data-row="shop_039"]')).toContainText("47.0 MB");
   measured = true;
   await expect(last).toContainText("507.0 MB");
+});
+
+test("one of 500 databases can be restored from two weeks of backups", async ({ shellPage: page }) => {
+  const all = databases.map(({ name, size_bytes }) => ({ name, size_bytes, test: "passed" as const, restore: "" }));
+  const backups = Array.from({ length: 14 }, (_, day) => backup(day + 1, `2026-12-${25 - day}T02:41:07Z`, { databases: all, newest_good: day === 0 }));
+  await mockBackups(page, { backups });
+  await page.goto("/backups");
+  const list = page.locator(".backup-list");
+  await expect(list).toContainText("500 databases");
+  const what = page.getByLabel("What", { exact: true });
+  const opened = await timed(page, async () => {
+    await list
+      .getByRole("button", { name: /Restore/ })
+      .first()
+      .click();
+    await expect(what).toBeVisible();
+  });
+  const chosen = await timed(page, async () => {
+    await what.selectOption({ label: "shop_499 (not on this server)" });
+    await expect(page.getByText("is made on this server", { exact: false })).toBeVisible();
+  });
+  test.info().annotations.push({ type: "milliseconds", description: `opening the dialog ${opened}; choosing a database ${chosen}` });
+  expect(Math.max(opened, chosen)).toBeLessThan(5_000);
 });
