@@ -235,7 +235,8 @@ t 'a question that only waits is not asked, and counts as no answer' "${librarie
   # The address of the settings, and only one of this machine.
   echo "REDGRES_ADDRESS=127.0.0.1:9100" >"${env}"; same http://127.0.0.1:9100/api/v1/healthz "$(redgres_healthz_url)"; echo "REDGRES_ADDRESS=192.0.2.1:9100" >"${env}"; same http://127.0.0.1:8790/api/v1/healthz "$(redgres_healthz_url)"'
 t 'a new version that hangs, or ends again and again, does not keep an update waiting for minutes' "${libraries}"'
-  redgres_healthz_answers() { command sleep 2; return 1; }; began="${SECONDS}"; fails redgres_probe_healthz 3; grep -q "healthz failed" "${W}/fails.out"; ((SECONDS - began < 14))
+  # Three tries of five seconds each would be 15.
+  redgres_healthz_answers() { command sleep 4; return 1; }; began="${SECONDS}"; fails redgres_probe_healthz 3; grep -q "healthz failed" "${W}/fails.out"; ((SECONDS - began < 13))
   # One that only lacks its database is asked as often as before.
   asked=0; redgres_healthz_answers() { [[ -z "${1:-}" ]] || { asked=$((asked + 1)); return 1; }; }; redgres_probe_healthz 2 postgres >/dev/null || true; same 2 "${asked}"'
 t 'upgrade.sh and the application alone look at the console, too' '
