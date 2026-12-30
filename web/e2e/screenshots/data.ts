@@ -1,12 +1,12 @@
 /**
- * What the console shows in the published pictures: the server of a small shop. The company, its data and its
- * addresses are made up. Names end in example.com, and addresses come from the ranges kept for documentation
+ * What the console shows in the published pictures: the server of a small web agency, with a book shop, a hotel and a
+ * museum among its customers. The companies, their data and their addresses are made up. Names end in example.com, and addresses come from the ranges kept for documentation
  * (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24). Nothing here is a person, a password or a real server.
  * Everything is fixed, so that a second run gives the same pictures.
  *
  * The story behind it, which all pages have to agree on: Wednesday morning, 30 December 2026. On Monday at noon the
- * owner made a backup, upgraded to 1.6.0, restarted PostgreSQL once for its new limits, and turned on what came with
- * it: the second step, the messages, two backups a day and their copies to a storage outside. All is well since then.
+ * owner made a backup, upgraded Redgres, restarted PostgreSQL once, and turned on the second step, the messages, two
+ * backups a day and their copies to a storage outside. All is well since then.
  */
 import type { Page, WebSocketRoute } from "@playwright/test";
 import type { Activity, ActivitySession, LargeTables, SlowQueries } from "../../src/api/activity";
@@ -15,6 +15,7 @@ import type { Copies, SentCopy } from "../../src/api/copies";
 import type { Backup } from "../../src/api/backups";
 import type { PostgresAccess } from "../../src/api/postgresAccess";
 import { backup as oneBackup, calmBackups, everyDay, nightRun } from "../backups-data";
+import { calmHealth, finishedDomain } from "../domain-data";
 import { extensionsAnswer, installed, onIn, packages } from "../extensions-data";
 import { calmHistory, calmStats, quietState, serverNow } from "../server-data";
 
@@ -32,6 +33,8 @@ const later = (at: string) => new Date(Date.parse(at) + now - serverNow).toISOSt
 /** The restart of PostgreSQL on Monday. */
 const postgresStarted = "2026-12-28T13:06:20Z";
 const requestId = "0".repeat(32);
+/** The one on the server. */
+const newestRelease = "1.6.3";
 
 const session = {
   owner: { username: "admin" },
@@ -48,9 +51,9 @@ const session = {
     "audit.read",
     ...["postgres", "redis"].flatMap((engine) => ["read", "provision", "credentials", "destructive"].map((right) => `${engine}.${right}`)),
   ],
-  tool_links: { pgadmin: "https://pgadmin.example.com", redisinsight: "https://redisinsight.example.com" },
+  tool_links: { pgadmin: "https://pgadmin.example.com", redisinsight: "https://redis.example.com" },
   expert_tools: { pgadmin_login: true },
-  version: "1.6.0",
+  version: newestRelease,
   system: "debian",
   request_id: requestId,
 };
@@ -83,37 +86,45 @@ const redisStatus = {
 /** The last thing that the key of the pipeline did. The page of the keys has it, too. */
 const pipelineUsed = "2026-12-30T10:20:42Z";
 
-const event = (id: number, at: string, action: string, target: string, actor = "admin", outcome = "success") => ({
+const event = (id: number, at: string, action: string, target: string, actor = "admin") => ({
   id,
   actor,
   action,
   target,
-  outcome,
-  request_id: id.toString(16).padStart(32, "0"),
+  outcome: "success",
+  request_id: [3, 5, 7, 11].map((factor) => ((id * factor * 2_654_435_761) % 2 ** 32).toString(16).padStart(8, "0")).join(""),
   client_ip: actor === "admin" ? "198.51.100.24" : "192.0.2.61",
   created_at: at,
 });
 
 const events = [
   event(4218, "2026-12-30T10:38:56Z", "terminal.open", "root"),
-  event(4217, pipelineUsed, "postgres.credential.reveal", "bookings", "key deploy pipeline"),
-  event(4216, "2026-12-30T09:17:43Z", "postgres.rows.update", "shop"),
+  event(4217, pipelineUsed, "postgres.credential.reveal", "hotel", "key deploy pipeline"),
+  event(4216, "2026-12-30T09:17:43Z", "postgres.rows.update", "bookshop"),
   event(4215, "2026-12-30T08:35:51Z", "redis.user.create", "mailing_queue"),
-  event(4214, "2026-12-30T08:29:36Z", "owner.login", "admin"),
+  event(4214, "2026-12-30T08:29:36Z", "owner.login.code", "admin"),
   event(4213, "2026-12-29T16:05:27Z", "postgres.credential.rotate", "analytics"),
   event(4212, "2026-12-29T15:29:12Z", "postgres.access", "open to 192.0.2.0/26 and 1 more"),
   event(4211, "2026-12-29T11:48:19Z", "server.update", "all"),
+  event(4210, "2026-12-29T09:02:33Z", "owner.login.code", "admin"),
+  event(4209, "2026-12-28T16:20:05Z", "backup.download", "2026-12-28 12:50 UTC"),
+  event(4208, "2026-12-28T15:41:27Z", "postgres.extension.on", "vector in bookshop"),
+  event(4207, "2026-12-28T15:39:58Z", "postgres.extension.install", "vector"),
+  event(4206, "2026-12-28T14:12:10Z", "apikey.create", "assistant, read only"),
+  event(4205, "2026-12-28T13:58:46Z", "backup.copies", "s3.example.com"),
+  event(4204, "2026-12-28T13:44:02Z", "postgres.role.limit", "bookshop"),
+  event(4203, "2026-12-28T13:31:44Z", "alerts.way.add", "email"),
 ];
 
 /* ----------------------------------------------------------- PostgreSQL */
 
 /** `size` is that of its tables and of what PostgreSQL adds. Three are quiet: PgBouncer has closed their connections. */
 const databases = [
-  { name: "accounting", size: 88.2 * MIB, connections: 0 },
   { name: "analytics", size: 3.71 * GIB, connections: 9 },
-  { name: "bookings", size: 9.4 * MIB, connections: 0 },
+  { name: "bookshop", size: 471 * MIB, connections: 18 },
+  { name: "hotel", size: 9.4 * MIB, connections: 0 },
   { name: "mailing", size: 41.7 * MIB, connections: 4 },
-  { name: "shop", size: 471 * MIB, connections: 18 },
+  { name: "museum", size: 88.2 * MIB, connections: 0 },
   { name: "wiki", size: 126 * MIB, connections: 0 },
 ].map(({ name, size, connections }) => ({
   name,
@@ -131,17 +142,17 @@ const mostConnections = 200;
 /** What the package sources had for PostgreSQL 19 on 26 December 2026, as docs/COMPATIBILITY.md says. */
 const versions: Record<string, string> = { vector: "1.0.0", postgis: "3.7.1", h3: "4.2.3", ip4r: "2.4.3", hypopg: "1.4.6" };
 
-/** pgvector was installed for the shop, PostGIS is offered with what it brings, and PostgreSQL counts its queries. */
+/** pgvector was installed for the book shop, PostGIS is offered with what it brings, and PostgreSQL counts its queries. */
 const extensionList = extensionsAnswer(
   {
-    vector: { ...installed([{ name: "shop", version: versions.vector }]), version: versions.vector },
-    pg_trgm: onIn("shop", "wiki"),
+    vector: { ...installed([{ name: "bookshop", version: versions.vector }]), version: versions.vector },
+    pg_trgm: onIn("bookshop", "wiki"),
     unaccent: onIn("wiki"),
-    citext: onIn("accounting", "mailing", "shop"),
-    "uuid-ossp": onIn("bookings"),
-    btree_gist: onIn("bookings"),
-    pg_stat_statements: { ...onIn("analytics", "shop"), loaded: true },
-    pgcrypto: onIn("accounting", "shop"),
+    citext: onIn("bookshop", "mailing", "museum"),
+    "uuid-ossp": onIn("hotel"),
+    btree_gist: onIn("hotel"),
+    pg_stat_statements: { ...onIn("analytics", "bookshop"), loaded: true },
+    pgcrypto: onIn("bookshop", "museum"),
   },
   { databases: databases.map(({ name }) => name), major: 19, preload: "redgres", looked_at: ago(3.2 * HOUR), request_id: requestId },
 );
@@ -182,7 +193,7 @@ const postgresStatus = {
 };
 
 const database = {
-  ...databases.find(({ name }) => name === "shop"),
+  ...databases.find(({ name }) => name === "bookshop"),
   can_take_over: false,
   connection_limit: 40,
   owner_connections: 18,
@@ -202,11 +213,11 @@ const database = {
 };
 
 const connection = {
-  database: "shop",
-  owner: "app_shop",
+  database: "bookshop",
+  owner: "app_bookshop",
   saved_credential: { status: "present", reason: "" },
-  masked_direct_url: "postgresql://app_shop:********@db.example.com:5432/shop?sslmode=require",
-  masked_pooled_url: "postgresql://app_shop:********@db.example.com:6432/shop?sslmode=require",
+  masked_direct_url: "postgresql://app_bookshop:********@db.example.com:5432/bookshop?sslmode=require",
+  masked_pooled_url: "postgresql://app_bookshop:********@db.example.com:6432/bookshop?sslmode=require",
   reach: "network",
   request_id: requestId,
 };
@@ -226,7 +237,7 @@ const tables = (
     ["suppliers", 37, 48 * KIB],
     ["warehouses", 3, 32 * KIB],
   ] as const
-).map(([name, rows, size]) => ({ schema: "public", name, owner: "app_shop", readable: true, estimated_rows: rows, size_bytes: Math.round(size) }));
+).map(([name, rows, size]) => ({ schema: "public", name, owner: "app_bookshop", readable: true, estimated_rows: rows, size_bytes: Math.round(size) }));
 
 const column = (name: string, type: string, nullable = false, primary_key = false) => ({
   name,
@@ -324,7 +335,7 @@ const activity: Activity & { request_id: string } = {
     max: mostConnections,
     kept: 13,
     databases: [
-      { database: "shop", used: 18, running: 2, open: 0, project: true },
+      { database: "bookshop", used: 18, running: 2, open: 0, project: true },
       { database: "analytics", used: 9, running: 0, open: 0, project: true },
       { database: "mailing", used: 4, running: 0, open: 0, project: true },
       { database: "postgres", used: 3, running: 0, open: 0, project: false },
@@ -335,8 +346,8 @@ const activity: Activity & { request_id: string } = {
       ...project,
       id: "81277-1767090872114208-1767091314402117",
       pid: 81277,
-      database: "shop",
-      user: "app_shop",
+      database: "bookshop",
+      user: "app_bookshop",
       program: "DBeaver 25.3.1",
       client: "198.51.100.24",
       state: "running",
@@ -349,9 +360,9 @@ const activity: Activity & { request_id: string } = {
       ...project,
       id: "81264-1767090015530871-1767091319007730",
       pid: 81264,
-      database: "shop",
-      user: "app_shop",
-      program: "shop-web",
+      database: "bookshop",
+      user: "app_bookshop",
+      program: "bookshop-web",
       client: "127.0.0.1",
       state: "running",
       seconds: 9,
@@ -376,23 +387,23 @@ const slowQueries: SlowQueries & { request_id: string } = {
     [
       // Every half hour. The log has the last two.
       ["analytics", 91, 11_842.6, 8_190, "SELECT page, count(*) AS views FROM page_views WHERE at >= $1 GROUP BY page ORDER BY 2 DESC"],
-      ["shop", 73_682, 14.2, 1_325_804, "SELECT id, name, price FROM products WHERE name ILIKE $1 ORDER BY sold DESC LIMIT $2"],
-      ["shop", 3_497_761, 0.19, 3_497_761, "SELECT id, name, price, stock FROM products WHERE id = $1"],
+      ["bookshop", 73_682, 14.2, 1_325_804, "SELECT id, name, price FROM products WHERE name ILIKE $1 ORDER BY sold DESC LIMIT $2"],
+      ["bookshop", 3_497_761, 0.19, 3_497_761, "SELECT id, name, price, stock FROM products WHERE id = $1"],
       [
-        "shop",
+        "bookshop",
         547,
         731.4,
         10_940,
         "SELECT p.id, p.name, sum(i.quantity) FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.placed_at > now() - $1::interval GROUP BY p.id, p.name ORDER BY 3 DESC LIMIT $2",
       ],
-      ["shop", 547, 502.8, 13_449, "UPDATE stock_moves SET settled = $1 WHERE settled = $2 AND created_at < now() - $3::interval"],
+      ["bookshop", 547, 502.8, 13_449, "UPDATE stock_moves SET settled = $1 WHERE settled = $2 AND created_at < now() - $3::interval"],
       ["mailing", 4_688, 38.6, 2_343_277, "SELECT id, email_hash, list FROM subscriptions WHERE list = $1 AND confirmed ORDER BY id LIMIT $2 OFFSET $3"],
       ["analytics", 1_450_129, 0.09, 1_450_129, "INSERT INTO page_views (visitor_id, page, at) VALUES ($1, $2, now())"],
-      ["shop", 57_737, 1.3, 412_806, "SELECT id, number, status, total FROM orders WHERE customer_id = $1 ORDER BY placed_at DESC LIMIT $2"],
+      ["bookshop", 57_737, 1.3, 412_806, "SELECT id, number, status, total FROM orders WHERE customer_id = $1 ORDER BY placed_at DESC LIMIT $2"],
       ["wiki", 2_335, 22.8, 19_614, "SELECT id, title, ts_rank(search, q) FROM pages, websearch_to_tsquery($1) q WHERE search @@ q ORDER BY 3 DESC LIMIT $2"],
-      ["bookings", 10_476, 3.1, 94_284, "SELECT room_id, during FROM bookings WHERE during && tstzrange($1, $2) ORDER BY room_id"],
-      ["accounting", 115, 184.0, 7_130, "SELECT account, sum(debit) - sum(credit) AS balance FROM entries WHERE booked_on <= $1 GROUP BY 1 ORDER BY 1"],
-      ["accounting", 1_445, 0.62, 1_445, "INSERT INTO entries (account, debit, credit, booked_on, text) VALUES ($1, $2, $3, $4, $5)"],
+      ["hotel", 10_476, 3.1, 94_284, "SELECT room_id, during FROM bookings WHERE during && tstzrange($1, $2) ORDER BY room_id"],
+      ["museum", 115, 184.0, 7_130, "SELECT day, sum(sold) AS sold, sum(places) AS places FROM hours WHERE day >= $1 GROUP BY 1 ORDER BY 1"],
+      ["museum", 1_445, 0.62, 1_445, "INSERT INTO tickets (hour_id, visitors, price, code, bought_at) VALUES ($1, $2, $3, $4, $5)"],
     ] as const
   ).map(([name, calls, mean, count, query]) => ({
     database: name,
@@ -408,7 +419,7 @@ const slowQueries: SlowQueries & { request_id: string } = {
   request_id: requestId,
 };
 
-/** Those of the shop have the sizes of its own page. */
+/** Those of the book shop have the sizes of its own page. */
 const largeTables: LargeTables & { request_id: string } = {
   at: ago(0),
   tables: (
@@ -416,16 +427,16 @@ const largeTables: LargeTables & { request_id: string } = {
       ["analytics", "page_views", 2_703, 1_044, 11_804_312],
       ["analytics", "visitors", 741, 262, 1_926_410],
       ["analytics", "daily_pages", 268, 96, 842_118],
-      ["shop", "stock_moves", 142, 41.2, 288_340],
-      ["shop", "order_items", 118, 34, 194_207],
+      ["bookshop", "stock_moves", 142, 41.2, 288_340],
+      ["bookshop", "order_items", 118, 34, 194_207],
       ["wiki", "revisions", 84.1, 6.2, 18_204],
-      ["shop", "orders", 74.3, 17.6, 63_418],
-      ["shop", "invoices", 48.1, 9.3, 61_830],
-      ["accounting", "entries", 47.2, 15.1, 214_806],
-      ["shop", "payments", 39.6, 11.2, 62_977],
-      ["shop", "shipments", 31.8, 8.4, 60_115],
+      ["bookshop", "orders", 74.3, 17.6, 63_418],
+      ["bookshop", "invoices", 48.1, 9.3, 61_830],
+      ["museum", "tickets", 47.2, 15.1, 214_806],
+      ["bookshop", "payments", 39.6, 11.2, 62_977],
+      ["bookshop", "shipments", 31.8, 8.4, 60_115],
       ["mailing", "subscriptions", 24.6, 9.8, 96_532],
-      ["accounting", "documents", 21.4, 1.9, 8_117],
+      ["museum", "pictures", 21.4, 1.9, 8_117],
       ["wiki", "pages", 18.9, 5.5, 1_306],
     ] as const
   ).map(([name, table, size, indexes, count]) => ({
@@ -459,29 +470,29 @@ const key = (name: string, type: string, length: number, size: number, ttl: numb
 const keys = [
   key("analytics:daily:2026-12-29", "hash", 18, 1.1 * KIB, 13 * DAY),
   key("analytics:popular-pages", "zset", 340, 21.7 * KIB, null),
-  key("bookings:free:2027-01-02", "set", 9, 608, 4.2 * HOUR),
-  key("bookings:reminders", "zset", 63, 4.9 * KIB, null),
+  key("bookshop:cart:1f0c94", "hash", 3, 296, 5.2 * HOUR),
+  key("bookshop:currency", "string", 3, 56, null, "EUR"),
+  key("bookshop:featured", "list", 12, 344, null),
+  key("bookshop:rates:eur", "hash", 31, 1.4 * KIB, 41 * MINUTE),
+  key("bookshop:recent-orders", "stream", 1_000, 88.4 * KIB, null),
+  key("bookshop:search:popular", "zset", 200, 9.6 * KIB, 12 * HOUR),
+  key("bookshop:visits:2026-12-30", "string", 6, 72, 30 * DAY, "184392"),
+  key("hotel:free:2027-01-02", "set", 9, 608, 4.2 * HOUR),
+  key("hotel:reminders", "zset", 63, 4.9 * KIB, null),
   key("mailing:queue", "list", 1_208, 164 * KIB, null),
   key("mailing:sent:2026-12-30", "string", 4, 72, 30 * DAY, "1304"),
   key("sessions:1c7e40", "hash", 5, 392, 18 * MINUTE),
   key("sessions:39fa02", "hash", 5, 392, 26 * MINUTE),
-  key("shop:cart:1f0c94", "hash", 3, 296, 5.2 * HOUR),
-  key("shop:currency", "string", 3, 56, null, "EUR"),
-  key("shop:featured", "list", 12, 344, null),
-  key("shop:rates:eur", "hash", 31, 1.4 * KIB, 41 * MINUTE),
-  key("shop:recent-orders", "stream", 1_000, 88.4 * KIB, null),
-  key("shop:search:popular", "zset", 200, 9.6 * KIB, 12 * HOUR),
-  key("shop:visits:2026-12-30", "string", 6, 72, 30 * DAY, "184392"),
 ];
 
 const keyGroups = {
   prefix: "",
   groups: [
     { prefix: "analytics:", count: 214, deeper: true, printable: true },
-    { prefix: "bookings:", count: 63, deeper: true, printable: true },
+    { prefix: "bookshop:", count: 7_248, deeper: true, printable: true },
+    { prefix: "hotel:", count: 63, deeper: true, printable: true },
     { prefix: "mailing:", count: 1_508, deeper: true, printable: true },
     { prefix: "sessions:", count: 9_377, deeper: false, printable: true },
-    { prefix: "shop:", count: 7_248, deeper: true, printable: true },
   ],
   single: 2,
   scanned: 18_412,
@@ -497,12 +508,12 @@ const redisUsers = {
   state: "ok",
   users: [
     { username: "analytics", key_pattern: "analytics:*", preset: "cache-read-write" },
-    { username: "bookings", key_pattern: "bookings:*", preset: "cache-read-write" },
+    { username: "bookshop", key_pattern: "bookshop:*", preset: "app" },
     { username: "default", key_pattern: "*", preset: "custom", protected: true, rule_fidelity: "limited" },
+    { username: "hotel", key_pattern: "hotel:*", preset: "cache-read-write" },
     { username: "mailing", key_pattern: "mailing:*", preset: "app" },
     { username: queueUser, key_pattern: "mailing:*", preset: "queue-worker", queue_kind: "lists" },
     { username: "sessions", key_pattern: "sessions:*", preset: "cache-read-write" },
-    { username: "shop", key_pattern: "shop:*", preset: "app" },
   ].map((user) => ({ enabled: true, protected: false, rule_fidelity: "exact", ...user })),
   truncated: false,
   request_id: requestId,
@@ -553,11 +564,11 @@ const redisUserKeys = { prefix: "mailing:", keys: 1_508, bytes: 391 * KIB, compl
 
 /** What each dump takes. Together with Redis and the records of Redgres that is a backup. */
 const saved = [
-  { name: "accounting", size: 21.4 },
   { name: "analytics", size: 1_180 },
-  { name: "bookings", size: 2.6 },
+  { name: "bookshop", size: 141 },
+  { name: "hotel", size: 2.6 },
   { name: "mailing", size: 14.2 },
-  { name: "shop", size: 141 },
+  { name: "museum", size: 21.4 },
   { name: "wiki", size: 38.8 },
 ].map(({ name, size }) => ({ name, size_bytes: Math.round(size * MIB), test: "passed" as const, restore: "" }));
 
@@ -617,7 +628,7 @@ const copies: Copies = {
     address: "s3.example.com",
     folder: "db-1",
     region: "eu-central-1",
-    bucket: "shop-backups",
+    bucket: "agency-backups",
     user: "",
     sign_in: "",
     host_key: "",
@@ -716,7 +727,7 @@ const alerts: Alerts & { request_id: string } = {
 const stats = {
   ...calmStats,
   at: ago(0),
-  system: { ...calmStats.system, started_at: later(calmStats.system.started_at) },
+  system: { ...calmStats.system, os: "Debian GNU/Linux 13 (trixie)", kernel: "6.12.57+deb13-amd64", started_at: later(calmStats.system.started_at) },
   services: calmStats.services.map((service) => (service.id === "postgresql" ? { ...service, processes: connectionsInUse + 9 } : service)),
 };
 const history = { ...calmHistory, points: calmHistory.points.map((point) => ({ ...point, at: later(point.at) })) };
@@ -757,7 +768,7 @@ const written: Line[] = [
     2988,
     "info",
     "",
-    'automatic vacuum of table "shop.public.stock_moves": index scans: 1, pages: 0 removed, 18204 remain, 2911 scanned (15.99% of total), tuples: 24118 removed, 288340 remain',
+    'automatic vacuum of table "bookshop.public.stock_moves": index scans: 1, pages: 0 removed, 18204 remain, 2911 scanned (15.99% of total), tuples: 24118 removed, 288340 remain',
   ],
   [2941, "info", "", "checkpoint starting: time"],
   [
@@ -854,7 +865,7 @@ const shortShellText = [
   `${prompt}systemctl is-active redgres`,
   "active",
   `${prompt}ls /opt/redgres/releases`,
-  "1.5.1  1.6.0",
+  `1.6.2  ${newestRelease}`,
   `${prompt}date`,
   "Wed Dec 30 10:42:08 UTC 2026",
   prompt,
@@ -890,7 +901,7 @@ const apiKeys = {
     },
   ],
   limit: 50,
-  endpoint: { https: "https://redgres.example.com", loopback: "http://127.0.0.1:8790" },
+  endpoint: { https: "https://console.example.com", loopback: "http://127.0.0.1:8790" },
   secure: true,
   request_id: requestId,
 };
@@ -899,8 +910,54 @@ const apiKeys = {
 
 const care = {
   available: true,
-  state: { ...quietState, at: ago(3.2 * HOUR), release: { installed: "1.6.0", latest: "1.6.0", newer: false, from: "1.5.1", notes: [] } },
+  state: { ...quietState, at: ago(3.2 * HOUR), release: { installed: newestRelease, latest: newestRelease, newer: false, from: "1.6.2", notes: [] } },
   run: null,
+  request_id: requestId,
+};
+
+const update = (name: string, from: string, to: string, security = false, restarts?: string[]) => ({ name, from, to, security, restarts });
+const waiting = [
+  update("curl", "8.14.1-2+deb13u2", "8.14.1-2+deb13u3", true),
+  update("libcurl4t64", "8.14.1-2+deb13u2", "8.14.1-2+deb13u3", true),
+  update("libssl3t64", "3.5.4-1~deb13u1", "3.5.4-1~deb13u2", true),
+  update("openssl", "3.5.4-1~deb13u1", "3.5.4-1~deb13u2", true),
+  update("tzdata", "2026b-0+deb13u1", "2026c-0+deb13u1"),
+  update("docker-ce", "5:29.7.2-1~debian.13~trixie", "5:29.7.3-1~debian.13~trixie", false, ["redis"]),
+];
+
+/** A few updates wait, one of them with a restart, and there is something to remove. */
+const careWaiting = {
+  ...care,
+  state: {
+    ...care.state,
+    plan: "1".repeat(32),
+    packages: waiting,
+    package_count: waiting.length,
+    security_count: waiting.filter(({ security }) => security).length,
+    clean: [
+      { part: "downloads", bytes: 412 * MIB, count: 38, items: ["curl_8.14.1-2+deb13u2_amd64.deb", "openssl_3.5.4-1~deb13u1_amd64.deb"] },
+      { part: "packages", bytes: 1.31 * GIB, count: 2, items: ["linux-image-6.12.57+deb13-amd64", "linux-headers-6.12.57+deb13-amd64"] },
+      { part: "images", bytes: 0, count: 0, items: null },
+      { part: "crashes", bytes: 0, count: 0, items: null },
+      { part: "memory", bytes: 2.3 * GIB, count: 1, items: null },
+    ],
+  },
+};
+
+/** The certificate of Let's Encrypt has 90 days at most. */
+const domainHealth = {
+  ...calmHealth,
+  checked_at: ago(3.4 * HOUR),
+  certificate: { ...calmHealth.certificate, not_after: "2027-03-18T08:12:00Z" },
+};
+
+/** What the search finds for "mail" beside pages and documentation. */
+const found = {
+  groups: [
+    { id: "postgres_databases", label: "PostgreSQL databases", service: "postgres", type: "postgres_database", names: ["mailing"] },
+    { id: "redis_acl_users", label: "Redis ACL users", service: "redis", type: "redis_acl_user", names: ["mailing", queueUser] },
+  ].map(({ names, type, ...group }) => ({ ...group, status: "ok", truncated: false, hits: names.map((name) => ({ id: name, type, label: name })) })),
+  limit: 20,
   request_id: requestId,
 };
 
@@ -908,7 +965,11 @@ const care = {
 const answers: [RegExp, unknown][] = [
   [/^\/session$/, session],
   [/^\/status$/, status],
-  [/^\/audit$/, { events, has_more: false, limit: 8, request_id: requestId }],
+  // Overview asks for the last eight.
+  [/^\/audit$/, (url: URL) => ({ events: events.slice(0, Number(url.searchParams.get("limit") ?? 50)), has_more: false, limit: 50, request_id: requestId })],
+  [/^\/search$/, found],
+  [/^\/domain$/, { ...finishedDomain, request_id: requestId }],
+  [/^\/domain\/health$/, domainHealth],
   [/^\/backup$/, backup],
   [/^\/backups$/, allBackups],
   [/^\/storage$/, storage],
@@ -916,10 +977,10 @@ const answers: [RegExp, unknown][] = [
   [/^\/alerts$/, alerts],
   [/^\/auth\/two-step$/, { on: true, since: "2026-12-28T13:22:40Z", recovery_codes_left: 10 }],
   [/^\/postgres\/databases$/, { databases, truncated: false, request_id: requestId }],
-  [/^\/postgres\/databases\/shop$/, { database, request_id: requestId }],
-  [/^\/postgres\/databases\/shop\/connection$/, connection],
-  [/^\/postgres\/databases\/shop\/tables$/, { tables, truncated: false, request_id: requestId }],
-  [/^\/postgres\/databases\/shop\/tables\/public\/orders\/rows$/, rows],
+  [/^\/postgres\/databases\/bookshop$/, { database, request_id: requestId }],
+  [/^\/postgres\/databases\/bookshop\/connection$/, connection],
+  [/^\/postgres\/databases\/bookshop\/tables$/, { tables, truncated: false, request_id: requestId }],
+  [/^\/postgres\/databases\/bookshop\/tables\/public\/orders\/rows$/, rows],
   [/^\/postgres\/activity$/, activity],
   [/^\/postgres\/activity\/queries$/, slowQueries],
   [/^\/postgres\/activity\/tables$/, largeTables],
@@ -950,13 +1011,14 @@ const answers: [RegExp, unknown][] = [
 export async function answerConsole(page: Page): Promise<string[]> {
   const unknown: string[] = [];
   await page.route("**/api/v1/**", (route) => {
-    const path = new URL(route.request().url()).pathname.replace("/api/v1", "");
-    const found = answers.find(([pattern]) => pattern.test(path));
-    if (!found) {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace("/api/v1", "");
+    const answer = answers.find(([pattern]) => pattern.test(path))?.[1];
+    if (answer === undefined) {
       unknown.push(path);
       return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "Not found" } } });
     }
-    return route.fulfill({ json: found[1] });
+    return route.fulfill({ json: typeof answer === "function" ? (answer as (url: URL) => unknown)(url) : answer });
   });
   await page.routeWebSocket("**/api/v1/terminal/stream", (stream: WebSocketRoute) => {
     stream.onMessage((message) => {
@@ -968,3 +1030,20 @@ export async function answerConsole(page: Page): Promise<string[]> {
   });
   return unknown;
 }
+
+/* Pages that need another server than the one above. Each is asked for before the page opens. */
+
+/** Nobody is signed in, and a link for the first account works. */
+export async function signedOut(page: Page) {
+  await page.route("**/api/v1/session", (route) =>
+    route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "Authentication required" } } }),
+  );
+  await page.route("**/api/v1/setup/check", (route) => route.fulfill({ status: 204 }));
+}
+
+export async function updatesWait(page: Page) {
+  await page.route(/\/api\/v1\/server\/care(\?.*)?$/, (route) => route.fulfill({ json: careWaiting }));
+}
+
+/** A database for another customer. */
+export const newDatabase = "florist";
