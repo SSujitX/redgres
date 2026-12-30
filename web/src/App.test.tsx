@@ -8493,13 +8493,13 @@ describe("App session and login", () => {
     expect(screen.getByRole("button", { name: "Create ACL user" })).toBeInTheDocument();
   });
 
-  it("shows a truncated ACL user list warning", async () => {
+  it("offers the rest of a long ACL user list", async () => {
     stubFetch((url) => {
       if (url.includes("/api/v1/session")) {
         return jsonResponse(200, { owner: { username: "admin" }, csrf_token: "acl-trunc".padEnd(64, "0") });
       }
       if (isRedisUsersListUrl(url)) {
-        return redisAclListOk([redisAclListItem()], { truncated: true });
+        return redisAclListOk([redisAclListItem()], { truncated: true, total: 900, next_cursor: "project_a" });
       }
       return unknownApi(url);
     });
@@ -8507,7 +8507,8 @@ describe("App session and login", () => {
     expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
     goToAclUsers();
     expect(await screen.findByRole("button", { name: /project_a/ })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Only the first 500 ACL users are listed.");
+    expect(screen.getByText("1 of 900 users shown")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Load more" })).toBeInTheDocument();
   });
 
   it("opens an ACL user in place of the list and goes back to the row it came from", async () => {
