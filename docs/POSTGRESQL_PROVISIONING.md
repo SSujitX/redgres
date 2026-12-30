@@ -1,6 +1,6 @@
 # PostgreSQL provisioning, adoption, extensions, and PgBouncer
 
-Status: target contract. No package, extension, or service is supported until its exact release artifact and applicable PostgreSQL-major job pass the release gates.
+Status: built for a new PostgreSQL that the installer brings, with PgBouncer and the 27 extensions of the console. Taking over a PostgreSQL that exists, and a plan for extensions in the installer, are a target: the installer refuses both. What is supported stands in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 This document is the canonical PostgreSQL host-lifecycle contract for Redgres. It separates four operations that must never be confused:
 
