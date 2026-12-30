@@ -36,7 +36,7 @@ const pictures: Picture[] = [
       await page.goto("/");
       await expect(page.getByText("1,284")).toBeVisible();
       await expect(page.getByText("41.3 GB free")).toBeVisible();
-      await expect(page.getByText(/^Last sign-in: yesterday, 15:24/)).toBeVisible();
+      await expect(page.getByText(/^Last sign-in: yesterday, 09:02/)).toBeVisible();
     },
   },
   {

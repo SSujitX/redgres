@@ -39,7 +39,7 @@ const newestRelease = "1.6.3";
 const session = {
   owner: { username: "admin" },
   csrf_token: "0".repeat(64),
-  sign_in: { at: ago(19.3 * HOUR), address: "198.51.100.24", failed: 0, had_password: 0 },
+  sign_in: { at: "2026-12-29T09:02:33Z", address: "198.51.100.24", failed: 0, had_password: 0 },
   capabilities: [
     "platform.read",
     "platform.network",
