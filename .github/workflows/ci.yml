@@ -147,6 +147,8 @@ jobs:
       - run: bun ci && bun run build
         working-directory: web
       - run: go build -o redgres ./cmd/redgres
+      # A release brings this list and the texts (NFR-007). Here is early enough to decide.
+      - run: go run ./cmd/parts -program redgres
       - name: healthz smoke
         run: |
           export REDGRES_ENVIRONMENT=development

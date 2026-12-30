@@ -190,7 +190,7 @@ A new test gets the tag when it is about something that browsers do differently.
 Not there yet:
 
 - A Go linter besides `gofmt` and `go vet`, and ShellCheck for the scripts.
-- An SBOM, a license check and signatures for the releases.
+- Signatures for the releases.
 - The console on a real iPhone and in Safari on a Mac.
 - `gitleaks-action` needs a `GITLEAKS_LICENSE` if the repository moves to an organization. The pinned program with a recorded checksum would replace it.
 

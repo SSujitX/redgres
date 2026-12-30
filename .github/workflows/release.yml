@@ -12,7 +12,7 @@
 #   2. Writes VERSION, syncs web/package.json, and turns "Unreleased" in CHANGELOG.md
 #      into this version with today's date (scripts/changelog.py)
 #   3. Commits those files and creates annotated tag vX.Y.Z locally
-#   4. Builds linux/amd64 tarball + SHA256SUMS from that commit
+#   4. Builds linux/amd64 tarball, the list of its parts + SHA256SUMS from that commit
 #   5. Pushes the commit and tag, so a failed build leaves neither behind. The push
 #      is rejected if the branch moved since the gate ran; run the workflow again.
 #   6. Creates the GitHub Release: the notes of this version, every commit folded away, and
@@ -364,7 +364,7 @@ jobs:
           test -z "$(git status --porcelain --untracked-files=no)"
           ls -la dist/release
           test -f "dist/release/redgres_${{ steps.ver.outputs.version }}_linux_amd64.tar.gz"
-          test -f dist/release/SHA256SUMS
+          (cd dist/release && test "$(wc -l <SHA256SUMS)" -eq 2 && sha256sum -c SHA256SUMS)
           METADATA="$(go version -m dist/release/stage/redgres)"
           REVISION="$(git rev-parse HEAD)"
           grep -Fq "vcs.revision=${REVISION}" <<<"${METADATA}"
@@ -384,6 +384,7 @@ jobs:
           body_path: ${{ steps.notes.outputs.path }}
           files: |
             dist/release/redgres_${{ steps.ver.outputs.version }}_linux_amd64.tar.gz
+            dist/release/redgres_${{ steps.ver.outputs.version }}_sbom.cdx.json
             dist/release/SHA256SUMS
           fail_on_unmatched_files: true
         env:

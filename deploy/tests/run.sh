@@ -1526,7 +1526,8 @@ set +e
   /usr/bin/tar -C "${packaged_stage}" -czf "${packaged_release}" redgres VERSION installer
   packaged_digest="$(/usr/bin/sha256sum "${packaged_release}")"
   packaged_digest="${packaged_digest%% *}"
-  printf '%s  %s\n' "${packaged_digest}" "${packaged_release##*/}" >"${packaged_root}/SHA256SUMS"
+  # The second line is of a file that the installer does not need.
+  printf '%s  %s\n' "${packaged_digest}" "${packaged_release##*/}" "${packaged_digest}" redgres_1.0.2_sbom.cdx.json >"${packaged_root}/SHA256SUMS"
   REDGRES_OPT_ROOT="${packaged_opt}" REDGRES_UNIT_PATH="${tmpdir}/packaged-redgres.service" REDGRES_SKIP_HEALTHZ=1 \
     /bin/bash -p "${packaged_stage}/installer/install.sh" update --non-interactive --release "${packaged_release}" >/dev/null
   grep -qx '1.0.2' "${packaged_opt}/current/VERSION"
