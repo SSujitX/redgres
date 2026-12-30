@@ -56,10 +56,10 @@ export async function fetchPostgresDatabases(init: RequestInit = {}) {
 
 /**
  * Asks again while PostgreSQL still measures the databases. `show` gets every answer, and the last one has all sizes.
- * With few databases there is only one.
+ * With few databases there is only one. A slow disk may take minutes, and is then asked less often.
  */
 export async function followPostgresDatabases(signal: AbortSignal, show: (result: Awaited<ReturnType<typeof fetchPostgresDatabases>>) => void) {
-  for (let asked = 0; asked < 30; asked += 1) {
+  for (let asked = 1; ; asked += 1) {
     const result = await fetchPostgresDatabases({ signal });
     if (signal.aborted) {
       return;
@@ -68,7 +68,7 @@ export async function followPostgresDatabases(signal: AbortSignal, show: (result
     if (result.status !== 200 || result.body.sizes_pending !== true) {
       return;
     }
-    await pause(1_000, signal);
+    await pause(asked < 30 ? 1_000 : 10_000, signal);
   }
 }
 

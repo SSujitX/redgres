@@ -21,6 +21,24 @@ it("asks for the databases until all of them are measured", async () => {
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
+it("does not give up on a slow disk, and asks it less often", async () => {
+  let asked = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => {
+      asked += 1;
+      return Response.json({ databases: [], sizes_pending: asked < 40 });
+    }),
+  );
+  const done = followPostgresDatabases(new AbortController().signal, () => {});
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked).toBeGreaterThan(30);
+  expect(asked).toBeLessThan(35);
+  await vi.advanceTimersByTimeAsync(120_000);
+  await done;
+  expect(asked).toBe(40);
+});
+
 it("stops when the page is left", async () => {
   vi.stubGlobal(
     "fetch",
