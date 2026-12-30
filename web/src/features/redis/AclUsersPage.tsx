@@ -1427,8 +1427,10 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
             ) : null}
           </section>
         </>
-      ) : (
-        <div ref={browserRef} className="browse" tabIndex={-1}>
+      ) : null}
+      {/* Taking thousands of rows away and drawing them again makes a slow computer stand still for seconds each time. */}
+      {selected === null || (list.kind === "ok" && list.users.length > longList) ? (
+        <div ref={browserRef} className="browse" tabIndex={-1} hidden={selected !== null}>
           {ticket ? null : notSavedAlert}
           {listAlert ? (
             <p className="form-warning" role="alert">
@@ -1440,7 +1442,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
               text={list.copy}
               onRetry={() => {
                 setList({ kind: "loading" });
-                void requestList();
+                void requestList(searchText.trim());
               }}
             />
           ) : null}
@@ -1517,7 +1519,7 @@ export default function AclUsersPage({ csrf, focusUsername = null, focusNonce = 
             </>
           ) : null}
         </div>
-      )}
+      ) : null}
     </article>
   );
 }

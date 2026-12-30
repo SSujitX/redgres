@@ -92,6 +92,9 @@ test("5,000 Redis users can be found, and all of them drawn", async ({ shellPage
     await row("shop-4321").click();
     await expect(page.locator(".open-title h2", { hasText: "shop-4321" })).toBeVisible();
   });
+  // The rows stay, out of sight: taking 5,000 away and drawing them again would be most of the work.
+  await expect(page.locator(".browse")).toBeHidden();
+  await expect(page.locator("[data-row]")).toHaveCount(5_000);
   const back = await timed(page, async () => {
     await page.locator("button", { hasText: "All users" }).click();
     await expect(row("shop-4321")).toBeFocused();

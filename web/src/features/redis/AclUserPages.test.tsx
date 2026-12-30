@@ -67,6 +67,20 @@ describe("thousands of ACL users", () => {
     expect(asked).toEqual(["", "?q=shop-0071", "?q=none", ""]);
   });
 
+  it("are searched again when Redis did not answer", async () => {
+    render(<AclUsersPage csrf="c" />);
+    const field = await screen.findByRole("searchbox", { name: "Search ACL users" });
+    fireEvent.change(field, { target: { value: "shop-0071" } });
+    broken = true;
+    fireEvent.submit(field);
+    const again = await screen.findByRole("button", { name: "Try again" });
+    broken = false;
+    fireEvent.click(again);
+    expect(await screen.findByText("1 user")).toBeInTheDocument();
+    expect(screen.getByRole("searchbox", { name: "Search ACL users" })).toHaveValue("shop-0071");
+    expect(asked).toEqual(["", "?q=shop-0071", "?q=shop-0071"]);
+  });
+
   it("stay on the page when the next ones do not come", async () => {
     render(<AclUsersPage csrf="c" />);
     const more = await screen.findByRole("button", { name: "Load more" });
