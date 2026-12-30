@@ -15,7 +15,6 @@ spec.loader.exec_module(go_tests)
 LIST = """# a head
 user       internal/a  TestNeedsRoot   needs root: root
 user,root  internal/a  TestLive*       needs PostgreSQL: integration
-user       internal/a  TestRace        sometimes: the other one can be faster
 """
 
 
@@ -65,10 +64,6 @@ class SkippedTests(unittest.TestCase):
         # Also when the test has another name now, but not when only some tests were asked to run.
         self.assertIn("has no test TestNeedsRoot", self.run_tests(self.LIVE_SKIP)[0])
         self.assertEqual(self.run_tests(self.LIVE_SKIP, whole=False), [])
-
-    def test_what_happens_sometimes_may_go_either_way(self):
-        for what in "skip", "pass":
-            self.assertEqual(self.run_tests(self.ROOT_SKIP, self.LIVE_SKIP, ("TestRace", what, [])), [])
 
     def test_only_what_failed_is_shown(self):
         self.run_tests(("TestGood", "pass", ["    fine"]), ("TestBad", "fail", ["    a_test.go:8: wrong"]), end="fail")

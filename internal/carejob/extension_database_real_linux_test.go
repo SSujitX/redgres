@@ -50,9 +50,10 @@ import (
 //     redgres-listen.conf in it.
 //   - The extensions that come with PostgreSQL: on AlmaLinux that is the package
 //     postgresql<major>-contrib. Every other extension of the list is tried when its
-//     package is installed, and named as "not on this server" when not. PostGIS is
-//     the one of the list that cannot be moved; without its packages that way is
-//     still tried, with an extension of this test.
+//     package is installed. In a container one without it is named as "not on this
+//     server", and on a machine called disposable that is a failure. PostGIS is the
+//     one of the list that cannot be moved; without its packages that way is still
+//     tried, with an extension of this test.
 //   - For the part "at the start of PostgreSQL": systemd as the first process, which
 //     runs the cluster as postgresql@<major>-main.service (postgresql-<major>.service
 //     on AlmaLinux); shared_preload_libraries set by nobody; no backup at work.
@@ -397,7 +398,9 @@ func (r *realServer) everyExtension(t *testing.T) {
 			if reasonOf(err) != servercare.FailedNotInstalled || r.where(name) != "" {
 				t.Errorf("%s is not on this server, and turning it on ended with: %v", name, err)
 			}
-			t.Logf("%s: not on this server", name)
+			if t.Logf("%s: not on this server", name); os.Getenv("REDGRES_REAL_EXTENSIONS") == "disposable" {
+				t.Errorf("%s was not tried: its package belongs on a server for these tests", name)
+			}
 			continue
 		case entry.Preload != "" && !slices.Contains(loaded, entry.Preload):
 			if reasonOf(err) != servercare.FailedNotLoaded || r.where(name) != "" {
@@ -916,7 +919,8 @@ func (r *realServer) atTheStart(t *testing.T) {
 	r.sql(realDatabase, `ALTER ROLE :"owner" PASSWORD 'redgres-real-secret';
 SELECT count(*) AS redgres_real_counted FROM pg_class;
 `, "owner="+realOwner)
-	if got := r.sql(realDatabase, `SELECT count(*) FILTER (WHERE query LIKE '%redgres_real_counted%') || ' ' || count(*) FILTER (WHERE query ILIKE '%password%') FROM public.pg_stat_statements WHERE query NOT LIKE '%FILTER%';`); got != "1 0" {
+	if got := r.sql(realDatabase, `SELECT count(*) FILTER (WHERE query LIKE '%redgres_real_counted%') || ' ' || count(*) FILTER (WHERE query ILIKE '%password%') FROM public.pg_stat_statements
+ WHERE query NOT LIKE '%FILTER%' AND dbid = (SELECT oid FROM pg_database WHERE datname = current_database());`); got != "1 0" {
 		t.Errorf("statements that it counted, and passwords in them: %s", got)
 	}
 	if err := r.off(entry); err != nil || r.where(entry.Name) != "" {

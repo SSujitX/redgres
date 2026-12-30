@@ -4,12 +4,12 @@
 #   where     the kinds of machine where it skips, with commas between them
 #   package   its folder
 #   test      its name, with /part for a part of it and * for any end
-#   reason    why, and the job where it runs. "sometimes: " in front: it depends on the moment
+#   reason    why, and the job where it runs
 #
 # The kinds of machine, and the jobs of ci.yml that are one:
 #   user      an ordinary account on Linux, without services: backend, race, arm64, gate of release.yml
 #   root      the same as root: root
-#   pair      beside PostgreSQL, PgBouncer and Redis: integration
+#   pair      beside PostgreSQL, PgBouncer and Redis: integration, where nothing may skip
 #   server    root on a server or in a container made for the test: servers.yml, where nothing may skip
 
 # These need a service, a storage or packages, and a job has it.
@@ -23,7 +23,6 @@ user,root  cmd/redgres         TestFetchFromRealPlaces  needs an S3 and an SSH s
 user,root  internal/copies     TestCopiesToAReal*       needs an S3 and an SSH server: copies
 user,root  internal/copystore  TestAReal*               needs an S3 and an SSH server: copies
 user,root  internal/notify     TestRealPostfix          needs a mail server: a step of backend
-pair       integration         TestLiveLostReplies/*    sometimes: the database can be there before the test cancels
 
 # These are not for this machine.
 user,root  internal/accessjob  TestLaterRunFinishesAClosing/*#0*       the table has a step that only the other kind of system does

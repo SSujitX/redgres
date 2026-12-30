@@ -21,8 +21,6 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parent.parent
 LIST = ROOT / "scripts" / "skipped-tests.txt"
 MODULE = "github.com/SSujitX/redgres/"
-# A test that depends on the moment: a line that begins like this may have nothing to do.
-SOMETIMES = "sometimes: "
 
 
 class Line(NamedTuple):
@@ -109,7 +107,7 @@ class Tests:
                 wrong.append(f"{package} {test} was skipped: {why or 'it does not say why'}")
         ran = {package for package, test in self.ended if test}
         for line in here:
-            if line.number in used or line.package not in ran or line.reason.startswith(SOMETIMES):
+            if line.number in used or line.package not in ran:
                 continue
             tests = [test for package, test in self.ended if package == line.package and test and fnmatchcase(test, line.test)]
             if tests:
