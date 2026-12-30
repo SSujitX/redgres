@@ -2264,7 +2264,8 @@ t 'AlmaLinux: the next install finishes the list of one that was interrupted' '
   /usr/bin/rpm() { return 1; }
   redgres_dnf_install() { here="bash certbot python3"; }
   redgres_package_install python3
-  [[ "$(cat "${W}/state/brought")" == $(printf "certbot\npython3\nasked python3") ]]'
+  # dnf that was killed has forgotten why certbot came, and calls it chosen by hand.
+  [[ "$(cat "${W}/state/brought")" == $(printf "certbot\nasked certbot\npython3\nasked python3") ]]'
 
 # --- containers do not fill the disk ---
 old_redis_compose='

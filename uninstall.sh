@@ -691,8 +691,9 @@ redgres_uninstall_other_tunnel_exists() {
 
 # Decides once, before the prompt, what a full purge may touch. ARGS: ALL(0|1) ROOT
 redgres_uninstall_plan() {
-  local all="$1" root="${2:-}" owned cluster manifest
+  local all="$1" root="${2:-}" owned cluster manifest journal
   manifest="${root}/var/lib/redgres-install/manifest"
+  journal="${root}/var/lib/redgres-install/journal"
   UNINSTALL_DROP_CLUSTERS=()
   UNINSTALL_KEEP_CLUSTERS=()
   UNINSTALL_PURGE_POSTGRES=0
@@ -726,7 +727,10 @@ redgres_uninstall_plan() {
     # AlmaLinux: only the packages of the version Redgres installed.
     if redgres_uninstall_is_rhel; then
       UNINSTALL_POSTGRES_MAJOR="${owned%%/*}"
-      [[ -n "${owned}" ]] || UNINSTALL_PURGE_POSTGRES=0
+      # An installation that was cut off before it made its cluster.
+      [[ -n "${owned}" || "$(redgres_uninstall_record_value "${journal}" state)" != incomplete ]] || ! redgres_uninstall_file_is_root_only "${journal}" ||
+        UNINSTALL_POSTGRES_MAJOR="$(redgres_uninstall_record_value "${journal}" postgres_version)"
+      [[ "${UNINSTALL_POSTGRES_MAJOR}" =~ ^[0-9]+$ ]] || UNINSTALL_PURGE_POSTGRES=0
     fi
     redgres_uninstall_pgbouncer_is_ours "${root}" && UNINSTALL_PURGE_PGBOUNCER=1
   fi
@@ -1301,6 +1305,9 @@ redgres_uninstall_chosen_by_hand() {
   ! redgres_uninstall_file_is_root_only "${1:-}/var/lib/redgres-install/packages-go" ||
     asked+=$'\n'"$(cat "${1:-}/var/lib/redgres-install/packages-go")"
   if redgres_uninstall_is_rhel; then
+    # A dnf that was killed takes everything that it brought for chosen by hand.
+    ! redgres_uninstall_file_is_root_only "${1:-}/var/lib/redgres-install/coming" ||
+      asked+=$'\n'"$(LC_ALL=C comm -13 "${1:-}/var/lib/redgres-install/coming" <(redgres_uninstall_installed_names))"
     chosen="$(redgres_uninstall_ask_dnf --userinstalled)" || return 1
   else
     chosen="$(apt-mark showmanual 2>/dev/null)" || return 1
@@ -3883,6 +3890,9 @@ step_files() {
   fi
 
   redgres_uninstall_enter_safe_cwd || true
+  # What an installation or an update that was cut off has begun to write.
+  rm -f /etc/systemd/system/{redgres,cloudflared-redgres}*.next{,\~} /etc/systemd/journald@redgres.conf.next\~ 2>/dev/null || true
+  rm -rf /tmp/redgres-update.?????? 2>/dev/null || true
   rm -rf "${OPT_ROOT}" 2>/dev/null || true
   rm -f /usr/local/bin/redgres 2>/dev/null || true
   # What the job for updates found and did last. It means nothing without the job.

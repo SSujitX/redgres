@@ -241,7 +241,10 @@ redgres_record_end() {
         /usr/bin/grep '^gpg-pubkey-' <<<"${names}" || true
       } | LC_ALL=C /usr/bin/sort -u)"
     fi
-    LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}" >>"${dir}/brought"
+    names="$(LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}")"
+    [[ -z "${names}" ]] || printf '%s\n' "${names}" >>"${dir}/brought"
+    # A dnf that was killed takes all of them for chosen by hand from then on.
+    [[ -n "${1:-}" || -z "${names}" ]] || /usr/bin/sed 's/^/asked /' <<<"${names}" >>"${dir}/brought"
     /usr/bin/rm -f "${dir}/coming"
   fi
   if [[ -n "${asked}" ]] && /usr/bin/grep -qxF -- "${asked}" "${dir}/brought" 2>/dev/null; then

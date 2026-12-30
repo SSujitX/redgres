@@ -88,8 +88,11 @@ for other in '' 16; do
   rm "${R}/etc/postgresql/18/main/postgresql.conf"
   mkdir -p "${R}/var/lib/postgresql/18/main/base"
   [[ -z "${other}" ]] || cluster 16 main 5433
+  mkdir -p "${R}/tmp/redgres-update.aB3dE6/installer"
+  touch "${R}/etc/systemd/system/"{redgres.service.next,cloudflared-redgres.path.next~,shop.service.next} "${R}/etc/systemd/journald@redgres.conf.next~"
   uninstall -y
   check "a cluster that was never finished goes, too${other:+, beside another one}" gone /var/lib/postgresql/18/main
+  check "and so do the files that were not renamed yet${other:+ there}" eval 'gone /tmp/redgres-update.aB3dE6 /etc/systemd/system/{redgres.service.next,cloudflared-redgres.path.next~} "/etc/systemd/journald@redgres.conf.next~" && kept /etc/systemd/system/shop.service.next'
   check "and nobody hears that it could not be deleted${other:+ there}" eval 'not_printed "could not be deleted" && [[ "${rc}" -eq 0 ]]'
 done
 check 'the other cluster keeps its data and the packages' eval 'kept /var/lib/postgresql/16/main/PG_VERSION && not_called "^apt-get .*purge.*postgres"'
@@ -1191,6 +1194,25 @@ chmod 600 "${R}/var/lib/redgres-install/coming"
 printf '%s\n' bash htop python3 >>"${R}/packages"
 uninstall -y
 check 'AlmaLinux: an installation that stopped while it installed left packages, and they go' left bash htop
+# dnf that was killed calls everything that it brought chosen by hand.
+for state in incomplete complete; do
+  alma_host "alma-before-its-cluster-${state}"
+  manifest postgres_packages=installed
+  printf 'state=%s\npostgres_version=18\n' "${state}" >"${R}/var/lib/redgres-install/journal"
+  record "$(printf 'package bash')"
+  echo bash >"${R}/var/lib/redgres-install/coming"
+  chmod 600 "${R}/var/lib/redgres-install/"{journal,coming}
+  rm -r "${R}/var/lib/pgsql/18/data/"* "${R}/etc/postgresql/18"
+  sed -i '/^pgbouncer$/d' "${R}/packages"
+  printf '%s\n' bash libxslt >>"${R}/packages"
+  printf '%s\n' libxslt postgresql18-server >"${R}/user-installed"
+  uninstall -y
+  if [[ "${state}" == incomplete ]]; then
+    check 'AlmaLinux: one that stopped before it made its cluster leaves no PostgreSQL' eval 'left bash && gone /etc/yum.repos.d/redgres-postgresql.repo /etc/pki/rpm-gpg/redgres-pgdg.asc /var/lib/pgsql'
+  else
+    check 'AlmaLinux: an installation that was finished and has no record of its cluster keeps the packages' eval 'grep -qx postgresql18-server "${R}/packages"'
+  fi
+done
 alma=''
 
 printf 'uninstall_scope_failures=%s\n' "${failures}"
