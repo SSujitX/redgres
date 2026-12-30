@@ -12,7 +12,6 @@ BOLD='\033[1m'; DIM='\033[2m'; NC='\033[0m'
 REPO="SSujitX/redgres"
 OPT_ROOT="/opt/redgres"
 UNIT_PATH="/etc/systemd/system/redgres.service"
-HEALTHZ="http://127.0.0.1:8790/api/v1/healthz"
 
 die() { printf '%b\n' "${RED}Error: $*${NC}" >&2; exit 1; }
 log() { printf '%b\n' "$*"; }
@@ -354,8 +353,18 @@ redgres_bootstrap_port() {
   fi
 }
 
+# Where the console of this server answers.
+redgres_local_healthz() {
+  local address
+  address="$(redgres_env_value REDGRES_ADDRESS)"
+  # The web process can write to the settings.
+  [[ "${address}" =~ ^(127(\.[0-9]{1,3}){3}|localhost|\[::1\]):[0-9]{1,5}$ ]] || address=127.0.0.1:8790
+  printf 'http://%s/api/v1/healthz' "${address}"
+}
+
+# ARGS: URL [TRIES]
 redgres_wait_for_healthz() {
-  local healthz="${1:-http://127.0.0.1:8790/api/v1/healthz}" tries="${2:-20}"
+  local healthz="$1" tries="${2:-20}"
   local ok=0 n
   for ((n = 0; n < tries; n++)); do
     # Root holds the port also while no console runs (ADR-038), and then a question only waits.
@@ -1750,6 +1759,7 @@ trap 'STOPPED=130' INT
 trap 'STOPPED=143' TERM
 trap 'STOPPED=129' HUP
 INSTALLED="$(redgres_installed_now)"
+HEALTHZ="$(redgres_local_healthz)"
 SYSTEM="$(. /etc/os-release 2>/dev/null && printf '%s %s' "${NAME%% *}" "${VERSION_ID:-}" || true)"
 printf '\n%s\n\n' "$(redgres_look_line '' '' 'Redgres upgrade' "${SYSTEM}")"
 TITLED=1

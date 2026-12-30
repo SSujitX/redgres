@@ -243,6 +243,11 @@ t 'upgrade.sh and the application alone look at the console, too' '
   PATH="${work}/bin:${PATH}"; hash -r; eval "$(sed -n "/^redgres_wait_for_healthz() {/,/^}/p" "${repo}/scripts/install-summary.sh")"; curl() { echo curl >>"${W}/calls"; }; sleep() { :; }
   : >"${W}/on/redgres-console.socket"; fails redgres_wait_for_healthz http://127.0.0.1:1/ 2; if grep "^curl" "${W}/calls"; then exit 1; fi
   : >"${W}/on/redgres.service"; redgres_wait_for_healthz http://127.0.0.1:1/ 2; rm "${W}/on/"*; redgres_wait_for_healthz http://127.0.0.1:1/ 2'
+t 'and ask where the settings say that the console answers' '
+  for name in plain env_value local_healthz; do eval "$(sed -n "/^redgres_${name}() {/,/^}/p" "${repo}/scripts/install-summary.sh")"; done; export REDGRES_ENV_FILE="${env}"
+  same http://127.0.0.1:8790/api/v1/healthz "$(redgres_local_healthz)"; echo "REDGRES_ADDRESS=127.0.0.1:9100" >>"${env}"; same http://127.0.0.1:9100/api/v1/healthz "$(redgres_local_healthz)"
+  echo "REDGRES_ADDRESS=192.0.2.1:9100" >>"${env}"; same http://127.0.0.1:8790/api/v1/healthz "$(redgres_local_healthz)"; rm "${env}"; same http://127.0.0.1:8790/api/v1/healthz "$(redgres_local_healthz)"
+  for file in upgrade.sh scripts/install-common.sh; do grep -q "=\"\$(redgres_local_healthz)\"\$" "${repo}/${file}" || { echo "${file}"; exit 1; }; done'
 t 'the application alone gets the units before its first start' '
   PATH="${work}/bin:${PATH}"; hash -r; for name in redgres_install_console_ports; do eval "$(sed -n "/^${name}() {/,/^}/p" "${repo}/scripts/install-summary.sh")"; done
   export REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_LIBEXEC_DIR="${W}/libexec"

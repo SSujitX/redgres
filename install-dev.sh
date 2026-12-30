@@ -366,8 +366,18 @@ redgres_bootstrap_port() {
   fi
 }
 
+# Where the console of this server answers.
+redgres_local_healthz() {
+  local address
+  address="$(redgres_env_value REDGRES_ADDRESS)"
+  # The web process can write to the settings.
+  [[ "${address}" =~ ^(127(\.[0-9]{1,3}){3}|localhost|\[::1\]):[0-9]{1,5}$ ]] || address=127.0.0.1:8790
+  printf 'http://%s/api/v1/healthz' "${address}"
+}
+
+# ARGS: URL [TRIES]
 redgres_wait_for_healthz() {
-  local healthz="${1:-http://127.0.0.1:8790/api/v1/healthz}" tries="${2:-20}"
+  local healthz="$1" tries="${2:-20}"
   local ok=0 n
   for ((n = 0; n < tries; n++)); do
     # Root holds the port also while no console runs (ADR-038), and then a question only waits.
@@ -1913,7 +1923,6 @@ ETC_ROOT="/etc/redgres"
 UNIT_PATH="/etc/systemd/system/redgres.service"
 JOURNAL="/var/lib/redgres-install/journal"
 RELEASE_FOLDER="/var/lib/redgres-release"
-HEALTHZ="http://127.0.0.1:8790/api/v1/healthz"
 VERSION_PATTERN='^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$'
 # The same as in deploy/lib/platform.sh, which checks again.
 REDGRES_SYSTEMS='Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10'
@@ -2560,7 +2569,7 @@ EOF
 
 # ARGS: VERSION ARCHIVE CHANNEL. For a server that has its own databases.
 redgres_install_application() {
-  local version="$1" DEST MISSING ALLOWED='' service name
+  local version="$1" DEST MISSING ALLOWED='' service name healthz
   ui_close
   HANDED_OVER=1
   redgres_find_address
@@ -2606,13 +2615,14 @@ redgres_install_application() {
     redgres_print_missing_connections "${version}" "${ETC_ROOT}/redgres.env"
     exit 1
   fi
-  redgres_wait_for_healthz "${HEALTHZ}" 30 ||
+  healthz="$(redgres_local_healthz)"
+  redgres_wait_for_healthz "${healthz}" 30 ||
     die "Redgres ${version} is installed, but it does not answer." 'The reason: journalctl --namespace=+redgres -u redgres -n 20' \
       "Correct the setting it names in ${ETC_ROOT}/redgres.env, then:" 'systemctl restart redgres'
   # It runs also when it does not get into one of them.
   for service in postgres redis; do
     [[ "${service}" == redis ]] && name=Redis || name=PostgreSQL
-    redgres_wait_for_healthz "${HEALTHZ}?service=${service}" 10 ||
+    redgres_wait_for_healthz "${healthz}?service=${service}" 10 ||
       die "Redgres ${version} runs, but it does not get into ${name}." 'The reason: journalctl --namespace=+redgres -u redgres -n 20' \
         "Correct the setting in ${ETC_ROOT}/redgres.env, then:" 'systemctl restart redgres'
   done

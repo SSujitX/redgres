@@ -29,14 +29,14 @@ In containers with systemd 249 (Ubuntu 22.04), 252 (Debian 12, AlmaLinux 9), 255
 
 - An ordinary account tried about a million times to take one of the ports while the console restarted, was stopped, was killed, and did not start. It got none. An ordinary service that tried from the start of the machine on got none either, in 2.5 million tries. The sockets were there 2 to 21 ms before it ran.
 - Requests during a restart, and after `kill -9`, were answered.
-- In an update from 1.6.2 the console gave no answer for 1.5 seconds at most, and on the way back for 1.1 seconds.
+- With the application alone, an update or a rollback left the console without an answer for one to three seconds.
 
-The rehearsal repeats the first two on a virtual machine for every system, with SELinux where the system has it, and the output of an update says how long the console was away ([TESTING.md](../TESTING.md#rehearsal-of-a-system)).
+On the virtual machines of the rehearsal, with SELinux where the system has it, 1.9 to 3.7 million tries on each took no port. An update left the console without an answer for 14 to 22 seconds there. In this time the installer also sets up pgAdmin, Redis Insight and the root jobs, as it did before. The rehearsal repeats all of this ([TESTING.md](../TESTING.md#rehearsal-of-a-system)).
 
 ## What it costs
 
 - **`systemctl stop redgres` does not free the ports**, and systemd warns that the sockets are still there. A browser then waits instead of getting an error, and Cloudflare shows its own error page after a while. [OPERATIONS.md](../OPERATIONS.md#the-ports-of-the-console) has the command that frees them.
-- **The first update to this version has a gap.** The old console has to give its ports free before root can take them. A program that already waits for this moment can be faster. Point 10 is for that.
+- **The first update to this version has a gap** of about a second. The old console has to give its ports free before root can take them, and a program that already waits for this moment is faster. Point 10 is for that. A shorter gap would not stop such a program.
 - **At a changed address, too**, the first start can find another program there. At the port of the console and at the setup address the console then does not start until that program is gone. A door of one of the two tools is missing until the next start.
 - `ss -lntp` shows both `systemd` and `redgres` at each port.
 

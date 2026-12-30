@@ -334,8 +334,18 @@ redgres_bootstrap_port() {
   fi
 }
 
+# Where the console of this server answers.
+redgres_local_healthz() {
+  local address
+  address="$(redgres_env_value REDGRES_ADDRESS)"
+  # The web process can write to the settings.
+  [[ "${address}" =~ ^(127(\.[0-9]{1,3}){3}|localhost|\[::1\]):[0-9]{1,5}$ ]] || address=127.0.0.1:8790
+  printf 'http://%s/api/v1/healthz' "${address}"
+}
+
+# ARGS: URL [TRIES]
 redgres_wait_for_healthz() {
-  local healthz="${1:-http://127.0.0.1:8790/api/v1/healthz}" tries="${2:-20}"
+  local healthz="$1" tries="${2:-20}"
   local ok=0 n
   for ((n = 0; n < tries; n++)); do
     # Root holds the port also while no console runs (ADR-038), and then a question only waits.
