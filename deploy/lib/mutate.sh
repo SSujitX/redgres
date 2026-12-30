@@ -1178,8 +1178,8 @@ EOF
 
 # Account 1000 of the image is on many servers the first that somebody made there, for a website
 # too, and the kernel shows an account everything of the programs with its number. So it runs as
-# 5540, which nobody has. The group stays: a version before 1.6.3 runs it as 1000:1000, and finds
-# its data as it needs them.
+# 5540, far from the numbers that new accounts get. The group stays: a version before 1.6.3 runs
+# it as 1000:1000, and finds its data as it needs them.
 redgres_write_redisinsight_files() {
   local dir group
   dir="$(redgres_etc_dir)/redisinsight"
