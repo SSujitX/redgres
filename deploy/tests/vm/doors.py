@@ -545,6 +545,13 @@ def projects():
     wanted, seen = needles(), lookout.seen
     ok("an ordinary account sees no password in the arguments or the environment of a program, %d looked at" % seen.count(b"\ncmdline "),
        seen.count(b"\ncmdline ") > 50 and b"pg_dump" in seen and not found_in(seen, wanted), sorted(found_in(seen, wanted)))
+    # The way of docs/SECURITY.md for a website that does not trust the ports. The password goes in where nobody else sees it.
+    folder = "/run/pgbouncer" if os.path.exists("/usr/bin/rpm") else "/run/postgresql"
+    said = as_account("nobody", ["sh", "-c", 'read -r PGPASSWORD; export PGPASSWORD; exec psql -w -XAtq -h "$1" -p 6432 -U books_owner -d books -c "select current_user"', "sh", folder], books["password"] + "\n")[1]
+    if folder == "/run/pgbouncer":
+        ok("the folder with the socket of PgBouncer is closed to an ordinary account", "Permission denied" in said, said)
+    else:
+        ok("an ordinary account gets in over the socket of PgBouncer with the password of a project", said == "books_owner", said)
 
 
 def by_key(path):
@@ -895,7 +902,8 @@ def rights():
         for name, port, user, database, sql in (("PostgreSQL", "5432", "postgres", "postgres", "select 1"), ("PgBouncer", "6432", "redgres_admin", "pgbouncer", "show version")):
             for host in ("/run/postgresql", "/run/pgbouncer", "127.0.0.1"):
                 code, said = as_account(account, ["psql", "-w", "-XAtq", "-h", host, "-p", port, "-U", user, "-d", database, "-c", sql])
-                if "FATAL" in said or "no password supplied" in said:
+                # "Permission denied" is the folder with the socket of PgBouncer on AlmaLinux.
+                if re.search("FATAL|no password supplied|Permission denied", said):
                     refused.add((name, host[0]))
                 if code == 0:
                     let_in.append((account, name, host))
