@@ -83,8 +83,9 @@ var LiveTestPostgres = map[int]string{
 	17: "postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57",
 }
 
-// PgBouncerProbeSQL is the host-native observation probe (ADR-002). There is
-// no release-owned PgBouncer image pin or version allow-list.
+// PgBouncerProbeSQL is the host-native observation probe (ADR-002). PgBouncer has no
+// pin: a server gets the newest package. deploy/lib/pins.sh has the lowest one that an
+// installation takes.
 const PgBouncerProbeSQL = "SHOW VERSION"
 
 var errUnsupported = errors.New("unsupported version")

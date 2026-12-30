@@ -18,7 +18,7 @@ This document is the authoritative Redgres service-version matrix. Other documen
 |---|---|---|---|---|
 | PostgreSQL | major | 19, 18, 17 | 19 | 17, 18, 19 |
 | Redis Open Source | minor series | 8.12, 8.2 | 8.12 | 8.2, 8.8, 8.12 |
-| PgBouncer | full release | newest package of the PostgreSQL project, not pinned | newest package | detected version must pass compatibility checks |
+| PgBouncer | full release | newest package of the PostgreSQL project, 1.26.2 or newer, not pinned | newest package | detected version must pass compatibility checks |
 
 The default of a fresh installation is the newest final release that this release of Redgres was tested with ([ADR-026](decisions/ADR-026-newest-versions-by-default.md)). The older choices are the calmer ones:
 
@@ -35,7 +35,9 @@ Sources: [PostgreSQL versioning](https://www.postgresql.org/support/versioning/)
 
 The numbers of Redis are compared part by part: 8.12 is newer than 8.8 and 8.2, although it is smaller as text and as a decimal number (`internal/release`).
 
-PostgreSQL extension support is a second release-owned matrix keyed by PostgreSQL major, architecture and capability. The candidate registry and lifecycle are in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md). A server major may be supported while a particular optional capability is unavailable; installer input cannot turn missing/unverified extension packaging into support. What the console offers is a list of its own, [below](#extensions-of-the-console). PgBouncer remains a separately pinned service, not an extension row.
+PostgreSQL extension support is a second release-owned matrix keyed by PostgreSQL major, architecture and capability. The candidate registry and lifecycle are in [POSTGRESQL_PROVISIONING.md](POSTGRESQL_PROVISIONING.md). A server major may be supported while a particular optional capability is unavailable; installer input cannot turn missing/unverified extension packaging into support. What the console offers is a list of its own, [below](#extensions-of-the-console). PgBouncer is a service of its own, not an extension row.
+
+**PgBouncer is not pinned.** The sources of the PostgreSQL project offer one version, the newest, and replace it, so an installation could not get an older one later. Instead there is a lowest version, 1.26.2 (`redgres_lowest_pgbouncer` in `deploy/lib/pins.sh`): the lowest one that the [six pairs](#6-required-ci-and-release-matrix) and an installation on every [system](#operating-systems) ran with. The installer refuses a package below it before PgBouncer is installed. Each job prints which version it had. A server that has an older one keeps it at an update of Redgres; the page **Updates and clean-up** offers the newer package.
 
 PostgreSQL patch releases and Redis patch releases must be updated to an approved security/current patch within their selected major or series. Automation must pin the exact resolved package version and, for containers, the immutable image digest. Floating `postgres:latest`, `redis:latest`, unbounded package upgrades, prereleases, and unsupported repositories are forbidden.
 

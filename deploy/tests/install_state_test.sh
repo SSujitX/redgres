@@ -201,7 +201,7 @@ t 'a failed live install keeps its place and prints the exact resume command' '
   redgres_read_os() { REDGRES_OS_ID=ubuntu REDGRES_OS_VERSION_ID=24.04 REDGRES_OS_CODENAME=noble; }
   redgres_update_verify_checksum() { :; }
   redgres_pg_lsclusters() { :; }; redgres_package_installed() { return 1; }; redgres_port_free() { :; }
-  redgres_maybe_set_hostname() { :; }; redgres_refuse_small_server() { :; }; redgres_package_candidate() { echo 1; }
+  redgres_maybe_set_hostname() { :; }; redgres_refuse_small_server() { :; }; redgres_package_candidate() { echo 1.26.2-1; }
   redgres_apt_get() { [[ "$1" == update ]]; }; redgres_package_finish_interrupted() { :; }; redgres_sudo() { printf "sudo "; }
   redgres_package_install() { :; }; redgres_install_base_packages() { :; }; redgres_enable_postgres_repository() { return 1; }
   fails redgres_live_install
@@ -434,7 +434,7 @@ docker_host='
   for name in require_root assert_fresh_vault_env_path read_os require_amd64 refuse_foreign_postgres refuse_foreign_pgbouncer \
     live_preflight_ports remember_bootstrap_source live_install_traps maybe_set_hostname dpkg_finish_interrupted \
     disable_auto_cluster enable_pgdg newest_postgres_common name_release refuse_small_server package_refresh; do eval "redgres_${name}() { :; }"; done
-  redgres_apt_candidate() { echo 1; }
+  redgres_apt_candidate() { echo 1.26.2-1; }
   redgres_apt_get() { echo "apt $*" >>"${W}/log"; }
   redgres_apt_install() { echo "install $1" >>"${W}/log"; PKGS+="$1 "; }
   redgres_ensure_identity() { exit 0; }
@@ -669,7 +669,7 @@ t 'a Docker engine that labels its containers for SELinux is refused before the 
 t 'AlmaLinux gets the packages of the PostgreSQL project and of Docker' "${docker_host}${alma}"'
   redgres_package_installed() { [[ "${PKGS}" == *" $1 "* ]]; }
   redgres_dnf_install() { echo "install $1" >>"${W}/log"; PKGS+="$1 "; }
-  redgres_dnf_candidate() { [[ "$1" == python3 ]]; }
+  redgres_dnf_candidate() { case "$1" in python3) ;; pgbouncer) echo 1.26.2-42PGDG.rhel9 ;; *) return 1 ;; esac; }
   redgres_rhel_base_packages() { :; }; redgres_rhel_enable_pgdg() { echo pgdg >>"${W}/log"; }; redgres_rhel_enable_docker() { echo docker >>"${W}/log"; }
   ( redgres_live_install ) >"${W}/out"
   [[ "$(grep -v "^dnf" "${W}/log" | tr "\n" ";")" == "install python3;pgdg;install postgresql18;install postgresql18-contrib;install postgresql18-server;docker;install iptables-nft;install docker-ce;install docker-ce-cli;install containerd.io;docker;install docker-compose-plugin;install pgbouncer;" ]]

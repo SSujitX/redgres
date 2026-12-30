@@ -2377,6 +2377,17 @@ progress_err="$(
     live="${live#*"redgres_live_${part};"}"
   done
   package_sec="$(declare -f redgres_live_packages)"
+  # PgBouncer is looked at before it is installed: what the system itself offers is older.
+  for version in 1.26.2-1.pgdg24.04+1 1.26.2-42PGDG.rhel9 1.26.10-1 1.27.0-1.pgdg13+1 2.0-1 0:1.26.2-1; do
+    redgres_pgbouncer_is_tested "${version}" || exit 1
+  done
+  for version in 1.26.1-1.pgdg24.04+1 1.22.0-1build4 1.9-1 '' none; do
+    fails redgres_pgbouncer_is_tested "${version}" || exit 1
+  done
+  looks="$(/usr/bin/awk '/redgres_pgbouncer_is_tested/ { print NR; exit }' <<<"${package_sec}")"
+  comes="$(/usr/bin/awk '/redgres_package_install pgbouncer/ { print NR; exit }' <<<"${package_sec}")"
+  [[ -n "${looks}" && -n "${comes}" ]] && ((looks < comes)) || exit 1
+  /usr/bin/grep -Fq "$(redgres_lowest_pgbouncer) or newer, not pinned" "${deploy_dir%/*}/docs/COMPATIBILITY.md" || exit 1
   redis_sec="$(declare -f redgres_live_redis)"
   tools_sec="$(declare -f redgres_live_tools)"
   /usr/bin/grep -Fq 'redgres_package_candidate python3' <<<"${package_sec}" || exit 1

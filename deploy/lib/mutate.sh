@@ -2086,7 +2086,7 @@ redgres_live_system_update() {
 }
 
 redgres_live_packages() {
-  local pkg tool packages upto=36
+  local pkg tool packages pgbouncer upto=36
   tool="$(redgres_package_tool) failed"
   redgres_step packages
   redgres_journal_stage packages
@@ -2115,6 +2115,9 @@ redgres_live_packages() {
   redgres_install_docker_packages || redgres_die "${tool}"
   redgres_part 100
   if [[ "${pgbouncer_mode}" == "fresh" ]]; then
+    pgbouncer="$(redgres_package_candidate pgbouncer)" || redgres_die 'the package sources have no PgBouncer'
+    redgres_pgbouncer_is_tested "${pgbouncer}" ||
+      redgres_die "the package sources have PgBouncer ${pgbouncer}, and Redgres needs $(redgres_lowest_pgbouncer) or newer. It comes from the PostgreSQL project: look at the package sources of this server"
     redgres_manifest_set pgbouncer 1
     redgres_package_install pgbouncer || redgres_die "${tool}"
   fi
