@@ -70,10 +70,14 @@ describe("the page of a tool", () => {
     show("pgadmin");
     fireEvent.click(button("Open pgAdmin"));
     expect(open).toHaveBeenCalledWith("about:blank", "_blank");
-    expect(button("Open pgAdmin")).toBeDisabled();
+    // It waits and keeps the focus. A button that is turned off would lose it.
+    expect(button("Open pgAdmin")).toHaveAttribute("aria-disabled", "true");
+    expect(button("Open pgAdmin")).toBeEnabled();
+    fireEvent.click(button("Open pgAdmin"));
+    expect(open).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(popup.location.replace).toHaveBeenCalledWith(launchURL));
     expect(popup.close).not.toHaveBeenCalled();
-    await waitFor(() => expect(button("Open pgAdmin")).toBeEnabled());
+    await waitFor(() => expect(button("Open pgAdmin")).not.toHaveAttribute("aria-disabled"));
     // Once at the start and once after it was opened.
     await waitFor(() => expect(auditCalls(fetch)).toHaveLength(2));
     expect(document.body.innerHTML).not.toContain("ticket=");

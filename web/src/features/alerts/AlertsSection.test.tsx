@@ -176,9 +176,14 @@ it("warns before the only way goes", async () => {
   render(<Section />);
   fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
   expect(screen.getByRole("dialog")).toHaveTextContent("It is the only one, so nobody is told when something goes wrong.");
+  press("Cancel");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Remove" })).toHaveFocus());
+  press("Remove");
   type("Your Redgres password", "owner");
   fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
   await waitFor(() => expect(screen.queryByRole("heading", { name: "E-mail to me@example.com" })).not.toBeInTheDocument());
+  // The button went with its row, so the list has the focus.
+  await waitFor(() => expect(screen.getByRole("list")).toHaveFocus());
   expect(calls).toEqual([{ method: "DELETE", path: `/ways/${mail.id}`, body: { owner_password: "owner" } }]);
 });
 

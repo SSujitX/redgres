@@ -784,7 +784,7 @@
 }
 
 .nav-result:focus-visible {
-  outline: none;
+  outline-offset: -2px;
   background: var(--surface-active);
 }
 

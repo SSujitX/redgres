@@ -202,14 +202,27 @@ export default function ExpertToolsPage({ tool, csrf, toolLinks, expertTools = {
           {canReveal || hasAddress ? (
             <div className="form-actions">
               {canReveal ? (
-                <button ref={revealRef} type="button" className="text-button" disabled={busy} aria-busy={revealing} onClick={() => void reveal()}>
+                <button
+                  ref={revealRef}
+                  type="button"
+                  className="text-button"
+                  aria-disabled={busy || undefined}
+                  aria-busy={revealing}
+                  onClick={() => void reveal()}
+                >
                   <span className="steady-label" data-longest="Reveal login">
                     {revealing ? "Revealing" : "Reveal login"}
                   </span>
                 </button>
               ) : null}
               {hasAddress ? (
-                <button type="button" className="primary-button" disabled={busy} aria-busy={opening !== null} onClick={() => void open(tool)}>
+                <button
+                  type="button"
+                  className="primary-button"
+                  aria-disabled={busy || undefined}
+                  aria-busy={opening !== null}
+                  onClick={() => void (busy || open(tool))}
+                >
                   Open {text.name}
                   {opening ? <Icon name="spinner" size={16} className="spinner" /> : <Icon name="external" size={16} />}
                 </button>

@@ -14,9 +14,14 @@ function isPassedOver(node: HTMLElement, root: HTMLElement): boolean {
   );
 }
 
+/** Some buttons keep their place while they are not there: the browser gives such a one no focus. */
+function isSeen(node: HTMLElement): boolean {
+  return node.checkVisibility?.({ visibilityProperty: true }) ?? true;
+}
+
 function focusableIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (node) => !node.hasAttribute("disabled") && node.tabIndex !== -1 && !isPassedOver(node, root),
+    (node) => !node.hasAttribute("disabled") && node.tabIndex !== -1 && isSeen(node) && !isPassedOver(node, root),
   );
 }
 

@@ -582,12 +582,20 @@ textarea:focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent);
 }
 
+/* Also where a page draws the border of its fields itself: the glow alone is too faint. */
+:root :is(input, select, textarea):focus-visible:not([type="checkbox"], [type="radio"], [aria-invalid="true"]) {
+  border-color: var(--focus);
+}
+
 :is(input, textarea)[aria-invalid="true"] {
   border-color: var(--danger);
 }
 
+/* Its border is red already, so the focus makes it thicker. */
 :is(input, textarea)[aria-invalid="true"]:focus-visible {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 16%, transparent);
+  box-shadow:
+    0 0 0 1px var(--danger),
+    0 0 0 4px color-mix(in srgb, var(--danger) 16%, transparent);
 }
 
 /* Drawn here: the grey that a browser gives them in the dark is warm, and looks chosen or switched off. There is often
