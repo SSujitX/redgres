@@ -34,7 +34,7 @@ Applications connect to PostgreSQL and Redis directly, with any driver or ORM, P
 
 ## Status
 
-- Production. The first release was in August 2026, so nobody has run it for years yet.
+- Production. It is young: the first release was in August 2026, and few servers run it so far.
 - Tested on all seven systems in virtual machines (installation, upgrade, the way back, backup, restore, uninstall), and with PostgreSQL 17, 18 and 19 and Redis 8.2, 8.8 and 8.12 in six pairs.
 - Not tried yet: a real iPhone or Mac, and copies of backups at accounts of storage providers.
 
