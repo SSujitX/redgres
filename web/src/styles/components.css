@@ -308,6 +308,13 @@ button {
   cursor: pointer;
 }
 
+/* A finger that stays on a button for a moment would mark its words, and the press would be lost. */
+@media (pointer: coarse) {
+  :where(button, summary) {
+    user-select: none;
+  }
+}
+
 :root[data-theme-switching] :is(*, *::before, *::after) {
   transition: none !important;
 }
