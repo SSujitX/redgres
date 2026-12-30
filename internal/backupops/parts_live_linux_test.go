@@ -139,8 +139,9 @@ func partsRedis(t *testing.T) (config.Config, func(args ...string) string) {
 		t.Fatalf("there is a container %s already", redisContainer)
 	}
 	t.Cleanup(func() { run("rm", "-f", "-v", redisContainer) })
-	run("run", "-d", "--name="+redisContainer, "--network="+cmp.Or(os.Getenv("REDGRES_TEST_REDIS_NETWORK"), "host"), cmp.Or(os.Getenv("REDGRES_TEST_NEW_REDIS"), release.RedisImage(release.NewestRedis)),
-		"redis-server", "--bind", "127.0.0.1", "--port", port, "--dir", "/data", "--save", "")
+	// Without the start script of the image, which gives Redis an account of its own: nobody but root may listen here.
+	run("run", "-d", "--entrypoint=redis-server", "--name="+redisContainer, "--network="+cmp.Or(os.Getenv("REDGRES_TEST_REDIS_NETWORK"), "host"), cmp.Or(os.Getenv("REDGRES_TEST_NEW_REDIS"), release.RedisImage(release.NewestRedis)),
+		"--bind", "127.0.0.1", "--port", port, "--dir", "/data", "--save", "")
 	address := filepath.Join(t.TempDir(), "redis.url")
 	noError(t, os.WriteFile(address, []byte("redis://127.0.0.1:"+port+"\n"), 0o600))
 	cli := func(args ...string) string {

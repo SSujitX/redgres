@@ -869,8 +869,8 @@ export function FirewallPorts() {
               <td>This server</td>
             </tr>
             <tr>
-              <th scope="row">5052, 5542</th>
-              <td>pgAdmin and Redis Insight themselves</td>
+              <th scope="row">5052</th>
+              <td>pgAdmin itself. Redis Insight has no port of its own, only the console can open it</td>
               <td>This server</td>
             </tr>
           </tbody>
@@ -1252,6 +1252,10 @@ export function ExpertTools() {
         Redis Insight runs in the same Docker network as Redis, so it uses another host and port than your applications.
         Add a database with the host <code>redgres-redis</code> and the port <code>6379</code>. Sign in with a Redis ACL
         user. It then sees and changes only what this user may.
+      </p>
+      <p>
+        Redis Insight asks for no password and keeps the ones you save in it. So only this console can open it: it has
+        no port, and other programs, websites and containers on your server cannot reach it.
       </p>
       <H2>The login of pgAdmin</H2>
       <p>

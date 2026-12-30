@@ -488,8 +488,9 @@ redgres_probe_or_former_settings() {
       redgres_ensure_backup_env "${file}" || true
     fi
     if declare -F redgres_env_ensure_lines >/dev/null 2>&1; then
-      # An update writes these two before the restart, and changes pgAdmin and Redis to match.
+      # An update writes these before the restart, and changes pgAdmin, Redis Insight and Redis to match.
       { LC_ALL=C /usr/bin/grep -axF -e 'REDGRES_PGADMIN_GATE_SECRET_FILE=/var/lib/redgres/secrets/pgadmin.gate' \
+        -e 'REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET=/var/lib/redgres/redisinsight-door/http.sock' \
         -e 'REDGRES_REDIS_CONTAINER_ADDRESS=redgres-redis:6379' "${file}.tried" || true; } | redgres_env_ensure_lines "${file}" || true
     fi
     redgres_put_settings "${file}.trial" <"${file}" || true
@@ -811,6 +812,13 @@ redgres_redis_fits_release() {
   ( REDGRES_DOCKER_LIMIT=20 redgres_redis_for_older "$1" ) || redgres_log 'the settings of Redis were not changed for this version'
 }
 
+# See redgres_redisinsight_for_older, and the function above. ARGS: BINARY
+redgres_redisinsight_fits_release() {
+  [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_redisinsight_for_older >/dev/null 2>&1 || return 0
+  ( REDGRES_DOCKER_LIMIT=60 redgres_redisinsight_for_older "$1" ) ||
+    redgres_log 'Redis Insight was not changed for this version, which does not reach it now. The next update repairs that'
+}
+
 # ARGS: [UNIT...]. The web process can have ended them, or the way back stopped them.
 # What the owner turned off stays off; the first three belong to every full server.
 redgres_start_triggers() {
@@ -905,6 +913,7 @@ redgres_restore_previous_release() {
     redgres_start_triggers redgres-access.path redgres-care.path redgres-logs-tidy.path redgres-backup.path redgres-restore.path
   fi
   redgres_redis_fits_release "${current_link}/redgres"
+  redgres_redisinsight_fits_release "${current_link}/redgres"
   return "${rc}"
 }
 
@@ -1298,6 +1307,7 @@ UNCHANGED
     redgres_sync_helper_units "${REDGRES_OPT_ROOT}/current/redgres" ||
       redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up. The application itself is updated; run the same command with --repair to try again'
     redgres_ensure_activity_rights || true
+    ! declare -F redgres_check_redisinsight >/dev/null 2>&1 || ( REDGRES_DOCKER_LIMIT=20 redgres_check_redisinsight ) || true
   fi
   redgres_forget_unfinished
   # A subshell, because the update is done: nothing in here may end the run.
@@ -1389,6 +1399,7 @@ redgres_rollback_apply() {
   REDGRES_ROLLBACK_GUARD=0
   trap - EXIT
   redgres_redis_fits_release "${dest}/redgres"
+  redgres_redisinsight_fits_release "${dest}/redgres"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_sync_backup_units >/dev/null 2>&1; then
     redgres_sync_backup_units "${dest}/redgres" || redgres_log 'automatic backups: NOT set up'
     redgres_sync_helper_units "${dest}/redgres" || redgres_log 'Terminal, Logs, Updates and database access of the console: NOT set up'

@@ -616,7 +616,10 @@ export function MoveServer() {
         <li>
           Open the link that the installation prints, and choose <Ui>Restore from a backup file</Ui>.
         </li>
-        <li>Choose the file. Keep the page open until it has arrived. After a break it goes on where it stopped.</li>
+        <li>
+          Choose the file. Keep the page open until it has arrived. After a break it goes on where it stopped, with the
+          same file: a backup that you download again is another one and starts from the beginning.
+        </li>
         <li>
           Go back to the window where you installed. If it still waits for your account, press{" "}
           <span className="keys">

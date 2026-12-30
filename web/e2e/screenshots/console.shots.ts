@@ -2,7 +2,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { answerConsole, now, terminalPassword } from "./data";
+import { answerConsole, newDatabase, now, signedOut, terminalPassword, updatesWait } from "./data";
+import { toWebp } from "./webp";
 
 const themes = ["light", "dark"] as const;
 const desktop = { width: 1440, height: 900 };
@@ -20,7 +21,10 @@ type Picture = {
 
 async function openShop(page: Page) {
   await page.goto("/postgres");
-  await page.getByRole("list", { name: "Databases" }).getByRole("button", { name: /^shop/ }).click();
+  await page
+    .getByRole("list", { name: "Databases" })
+    .getByRole("button", { name: /^bookshop/ })
+    .click();
   await expect(page.getByRole("region", { name: "Tables" }).getByRole("button", { name: /^orders/ })).toBeVisible();
 }
 
@@ -32,7 +36,7 @@ const pictures: Picture[] = [
       await page.goto("/");
       await expect(page.getByText("1,284")).toBeVisible();
       await expect(page.getByText("41.3 GB free")).toBeVisible();
-      await expect(page.getByText(/^Last sign-in: yesterday, 15:24/)).toBeVisible();
+      await expect(page.getByText(/^Last sign-in: yesterday, 09:02/)).toBeVisible();
     },
   },
   {
@@ -82,6 +86,7 @@ const pictures: Picture[] = [
   },
   {
     name: "redis-user",
+    tall: 980,
     open: async (page) => {
       await page.goto("/redis");
       await page.getByRole("button", { name: /^mailing_queue/ }).click();
@@ -94,6 +99,7 @@ const pictures: Picture[] = [
   },
   {
     name: "stats",
+    tall: 1290,
     open: async (page) => {
       await page.goto("/stats");
       await expect(page.getByText("PgBouncer").first()).toBeVisible();
@@ -101,6 +107,7 @@ const pictures: Picture[] = [
   },
   {
     name: "backups",
+    tall: 936,
     open: async (page) => {
       await page.goto("/backups");
       await expect(page.locator(".backup-list > li")).toHaveCount(9);
@@ -109,6 +116,7 @@ const pictures: Picture[] = [
   {
     name: "restore",
     readmeOnly: true,
+    tall: 880,
     open: async (page) => {
       await page.goto("/backups");
       await page
@@ -117,7 +125,7 @@ const pictures: Picture[] = [
         .getByRole("button", { name: /^Restore/ })
         .click();
       const dialog = page.getByRole("dialog", { name: "Restore from a backup" });
-      await dialog.getByLabel("What", { exact: true }).selectOption("shop");
+      await dialog.getByLabel("What", { exact: true }).selectOption("bookshop");
       await expect(dialog.getByRole("radio", { name: "Beside the present database" })).toBeVisible();
     },
   },
@@ -159,6 +167,7 @@ const pictures: Picture[] = [
   },
   {
     name: "settings",
+    tall: 930,
     open: async (page) => {
       await page.goto("/settings");
       await expect(page.getByText("198.51.100.24").first()).toBeVisible();
@@ -174,39 +183,119 @@ const pictures: Picture[] = [
       await title.evaluate((heading) => heading.scrollIntoView({ block: "start" }));
     },
   },
+  {
+    name: "sign-in",
+    readmeOnly: true,
+    open: async (page) => {
+      await signedOut(page);
+      await page.goto("/");
+      await page.getByLabel("Username").fill("admin");
+      await page.getByLabel("Password", { exact: true }).fill(terminalPassword);
+      await expect(page.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    },
+  },
+  {
+    name: "setup",
+    open: async (page) => {
+      await signedOut(page);
+      await page.goto(`/setup#${"0".repeat(43)}`);
+      await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
+      await page.getByLabel("Password", { exact: true }).fill(terminalPassword);
+      await expect(page.getByText("Long enough.", { exact: true })).toBeVisible();
+    },
+  },
+  {
+    name: "new-database",
+    readmeOnly: true,
+    open: async (page) => {
+      await page.goto("/postgres");
+      await page.getByRole("button", { name: "Create database" }).first().click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByLabel("Database name").fill(newDatabase);
+      await expect(dialog.getByLabel("Project user")).toHaveValue(`app_${newDatabase}`);
+    },
+  },
+  {
+    name: "containers",
+    readmeOnly: true,
+    tall: 950,
+    open: async (page) => {
+      await page.goto("/redis");
+      await page.getByRole("button", { name: /^mailing_queue/ }).click();
+      const details = page.getByRole("region", { name: "ACL user details" });
+      await expect(details.getByText("1,508 keys")).toBeVisible();
+      await details.getByText("Connect a container").click();
+      await expect(details.getByText("external: true")).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
+    },
+  },
+  {
+    name: "copies",
+    readmeOnly: true,
+    tall: 1300,
+    open: async (page) => {
+      await page.goto("/backups");
+      await page.getByRole("button", { name: "Change the place" }).click();
+      await expect(page.getByRole("dialog").getByLabel("Bucket", { exact: true })).toHaveValue("agency-backups");
+    },
+  },
+  {
+    name: "updates",
+    tall: 1300,
+    open: async (page) => {
+      await updatesWait(page);
+      await page.goto("/updates");
+      await expect(page.getByText("libssl3t64")).toBeVisible();
+    },
+  },
+  {
+    name: "domain",
+    tall: 940,
+    open: async (page) => {
+      await page.goto("/domain");
+      await expect(page.getByText("Certificate valid until 18 March 2027")).toBeVisible();
+    },
+  },
+  {
+    name: "audit",
+    readmeOnly: true,
+    open: async (page) => {
+      await page.goto("/audit");
+      await expect(page.getByRole("table").getByText("backup.copies")).toBeVisible();
+    },
+  },
+  {
+    name: "documentation",
+    readmeOnly: true,
+    open: async (page) => {
+      await page.goto("/docs");
+      await page
+        .getByRole("button", { name: /^Connect an application to PostgreSQL/ })
+        .first()
+        .click();
+      await expect(page.getByRole("heading", { name: "Connect an application to PostgreSQL" })).toBeVisible();
+    },
+  },
+  {
+    name: "search",
+    readmeOnly: true,
+    open: async (page) => {
+      await page.goto("/");
+      await expect(page.getByText("1,284")).toBeVisible();
+      await page.keyboard.press("/");
+      await page.keyboard.type("mail");
+      await expect(page.getByRole("dialog").getByText("mailing_queue")).toBeVisible();
+    },
+  },
 ];
 
-const mostBytes = 250_000;
+const mostBytes = 220_000;
 const root = new URL("../../../", import.meta.url);
 
 function write(path: string, bytes: Buffer) {
   const file = fileURLToPath(new URL(path, root));
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, bytes);
-}
-
-/** Chromium writes WebP itself, so no other tool is needed. */
-async function toWebp(page: Page, png: Buffer, quality: number): Promise<Buffer> {
-  const base64 = await page.evaluate(
-    async ([data, wanted]) => {
-      const picture = new Image();
-      picture.src = `data:image/png;base64,${data}`;
-      await picture.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = picture.naturalWidth;
-      canvas.height = picture.naturalHeight;
-      canvas.getContext("2d")?.drawImage(picture, 0, 0);
-      const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/webp", wanted));
-      const bytes = new Uint8Array(await blob!.arrayBuffer());
-      let text = "";
-      for (let at = 0; at < bytes.length; at += 32_768) {
-        text += String.fromCharCode(...bytes.subarray(at, at + 32_768));
-      }
-      return btoa(text);
-    },
-    [png.toString("base64"), quality] as const,
-  );
-  return Buffer.from(base64, "base64");
 }
 
 for (const theme of themes) {
@@ -239,13 +328,7 @@ for (const theme of themes) {
         const png = await page.screenshot({ animations: "disabled", caret: "hide" });
         expect(unknown).toEqual([]);
 
-        const encoder = await context.newPage();
-        let quality = 0.9;
-        let webp = await toWebp(encoder, png, quality);
-        while (webp.length > mostBytes && quality > 0.6) {
-          quality -= 0.05;
-          webp = await toWebp(encoder, png, quality);
-        }
+        const webp = await toWebp(await context.newPage(), png);
         expect(webp.length, "bytes of the picture").toBeLessThanOrEqual(mostBytes);
         if (!readmeOnly) {
           write(`site/assets/screens/${file}.webp`, webp);

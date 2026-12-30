@@ -187,8 +187,10 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.project_credentials TO redgres_ad
 		}
 		sql(name, `SET ROLE app_`+name+`; CREATE TABLE t (id int); INSERT INTO t SELECT generate_series(1, 5);`)
 	}
+	// pg_dump locks every table, and these are more than PostgreSQL has room for.
 	sql("many", `SET ROLE app_many;
-SELECT format('CREATE TABLE empty_%s (id int)', i) FROM generate_series(1, 12000) i \gexec`)
+SELECT string_agg(format('CREATE TABLE empty_%s (id int)', i), ';') FROM generate_series(1, 2 * current_setting('max_locks_per_transaction')::int *
+	(current_setting('max_connections')::int + current_setting('max_prepared_transactions')::int)) i GROUP BY i / 500 \gexec`)
 	sql("nosearch", `SET ROLE app_nosearch; SET check_function_bodies = off;
 CREATE TABLE other (id int);
 CREATE FUNCTION known(int) RETURNS bool LANGUAGE sql AS 'SELECT count(*) >= 0 FROM other';

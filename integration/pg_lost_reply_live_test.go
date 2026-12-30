@@ -3,7 +3,9 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -13,6 +15,9 @@ import (
 	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 )
+
+// sslRequest is what a client sends first when it wants to encrypt.
+const sslRequest = 80877103
 
 // replyCutter is a TCP proxy that forwards one chosen statement to PostgreSQL
 // and then drops the connection before the reply reaches the client.
@@ -86,6 +91,18 @@ func (p *replyCutter) handle(client net.Conn) {
 		return
 	}
 	defer server.Close()
+	// Only what is not encrypted can be read here, so it says for the server that it does not encrypt.
+	first := make([]byte, 8)
+	if _, err := io.ReadFull(client, first); err != nil {
+		return
+	}
+	if binary.BigEndian.Uint32(first[4:]) == sslRequest {
+		if _, err := client.Write([]byte{'N'}); err != nil {
+			return
+		}
+	} else if _, err := server.Write(first); err != nil {
+		return
+	}
 	var mu sync.Mutex
 	cut := false
 	done := make(chan struct{})
@@ -162,26 +179,32 @@ func TestLiveLostReplies(t *testing.T) {
 	}
 
 	t.Run("canceled during create database", func(t *testing.T) {
-		suffix := liveSuffix(t)
-		name, owner := "lostc_"+suffix, "app_lostc_"+suffix
-		pg.dropLater(t, []string{name}, []string{owner})
-		cctx, ccancel := context.WithCancel(ctx)
-		go func() {
-			for i := 0; i < 2000 && cctx.Err() == nil; i++ {
-				// pg.super belongs to the test goroutine, so poll through the service.
-				if _, err := pg.svc.Details(ctx, name); !errors.Is(err, postgresadmin.ErrNotFound) {
-					break
+		// A fast server is done before a late cancel, so the next one comes earlier.
+		for limit := 60 * time.Millisecond; ; limit /= 2 {
+			suffix := liveSuffix(t)
+			name, owner := "lostc_"+suffix, "app_lostc_"+suffix
+			pg.dropLater(t, []string{name}, []string{owner})
+			cctx, ccancel := context.WithCancel(ctx)
+			go func() {
+				for i := 0; i < 2000 && cctx.Err() == nil; i++ {
+					// pg.super belongs to the test goroutine, so poll through the service.
+					if _, err := pg.svc.Details(ctx, name); !errors.Is(err, postgresadmin.ErrNotFound) {
+						break
+					}
+					time.Sleep(time.Millisecond)
 				}
-				time.Sleep(time.Millisecond)
+				ccancel()
+			}()
+			time.AfterFunc(limit, ccancel)
+			if _, err := pg.svc.Create(cctx, name, owner); err != nil {
+				if pg.exists(t, "pg_database", "datname", name) || pg.exists(t, "pg_roles", "rolname", owner) {
+					t.Fatal("a canceled create left objects behind")
+				}
+				return
 			}
-			ccancel()
-		}()
-		time.AfterFunc(60*time.Millisecond, ccancel)
-		if _, err := pg.svc.Create(cctx, name, owner); err == nil {
-			t.Skip("create finished before the cancel")
-		}
-		if pg.exists(t, "pg_database", "datname", name) || pg.exists(t, "pg_roles", "rolname", owner) {
-			t.Fatal("a canceled create left objects behind")
+			if ccancel(); limit < time.Millisecond {
+				t.Fatal("no cancel came before the create was finished")
+			}
 		}
 	})
 

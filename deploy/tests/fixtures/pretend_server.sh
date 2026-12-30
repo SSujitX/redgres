@@ -55,7 +55,7 @@ redgres_docker() { return 1; }
 
 # The real functions for apt-get, with a program that writes what the real one wrote.
 REDGRES_APT_GET="${PRETEND}/apt-get"
-redgres_package_candidate() { printf '1.0'; }
+redgres_package_candidate() { printf '1.26.2'; }
 redgres_package_install() { pretend_step "apt-get install $1" && redgres_apt_get install -y "$1"; }
 redgres_install_base_packages() { redgres_apt_get install -y base; }
 redgres_enable_postgres_repository() { pretend 'the repository'; }

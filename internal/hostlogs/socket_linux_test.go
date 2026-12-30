@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/hostsystem"
 	"github.com/SSujitX/redgres/internal/roothelper"
 )
 
@@ -52,10 +53,19 @@ func TestHelperOverASocket(t *testing.T) {
 	if err := errors.Join(os.Chmod(dir, 0o755), os.Chmod(path, 0o666)); err != nil {
 		t.Fatal(err)
 	}
+	// On a new machine the log of the packages can be empty. The last line of a file that somebody
+	// may still be writing is left out, so this one is an hour old.
+	helper, packages, before := NewHelper(), dir+"/var/log/dpkg.log", time.Now().Add(-time.Hour)
+	helper.root, helper.family = dir, hostsystem.Debian
+	if err := errors.Join(os.MkdirAll(filepath.Dir(packages), 0o755),
+		os.WriteFile(packages, []byte("2026-12-22 16:01:01 status installed libc-bin:amd64 2.39-0ubuntu8.13\n"), 0o644),
+		os.Chtimes(packages, before, before)); err != nil {
+		t.Fatal(err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	var log bytes.Buffer
 	served := make(chan error, 1)
-	go func() { served <- NewHelper().Serve(ctx, listener, slog.New(slog.NewTextHandler(&log, nil))) }()
+	go func() { served <- helper.Serve(ctx, listener, slog.New(slog.NewTextHandler(&log, nil))) }()
 	client := Client{Socket: path}
 
 	list, err := client.Sources(ctx)

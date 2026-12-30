@@ -13,13 +13,23 @@ import (
 	"github.com/SSujitX/redgres/internal/servercare"
 )
 
+// throwaway reports whether a variable allows a test to change this system: "1" in a container,
+// or "disposable" where the whole machine is.
+func throwaway(variable string) bool {
+	value := os.Getenv(variable)
+	_, err := os.Stat("/.dockerenv")
+	return value == "disposable" || (value == "1" && err == nil)
+}
+
 // These run the apt and dpkg of the system on packages made here, without a
 // network. They change the system, so they need a container of their own:
 //
 //	docker run --rm -e REDGRES_REAL_APT=1 …  carejob.test -test.run RealApt
+//
+// scripts/test-in-container.sh does that, for the job packages of servers.yml.
 func realApt(t *testing.T) (*apt, *strings.Builder) {
 	t.Helper()
-	if _, err := os.Stat("/.dockerenv"); err != nil || os.Getenv("REDGRES_REAL_APT") != "1" {
+	if !throwaway("REDGRES_REAL_APT") {
 		t.Skip("changes the packages of the system")
 	}
 	shell(t, `mkdir -p /repo /var/lib/redgres-care; rm -rf /etc/apt/sources.list /etc/apt/sources.list.d/*

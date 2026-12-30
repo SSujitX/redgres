@@ -822,7 +822,7 @@ test("a file comes back in pieces, through a lost connection and a reload", { ta
   await choose();
   await expect(page.getByText("The connection was lost. This goes on by itself when it is back.")).toBeVisible();
   expect(server.sent.map(({ method, path, body }) => [method, path.split("offset=")[1], body])).toEqual([
-    ["POST", undefined, { name: file.name, size_bytes: 30 }],
+    ["POST", undefined, { name: file.name, size_bytes: 30, begins: file.buffer.toString("base64") }],
     ["PUT", "0", 12],
     ["PUT", "12", 12],
   ]);

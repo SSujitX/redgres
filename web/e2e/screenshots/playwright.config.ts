@@ -13,7 +13,7 @@ export default defineConfig({
   testDir: ".",
   projects: [
     { name: "console", testMatch: "console.shots.ts" },
-    { name: "preview", testMatch: "preview.shots.ts", dependencies: ["console"] },
+    { name: "preview", testMatch: ["preview.shots.ts", "phones.shots.ts"], dependencies: ["console"] },
   ],
   outputDir: "../../test-results/screenshots",
   fullyParallel: true,
@@ -24,7 +24,11 @@ export default defineConfig({
     baseURL: address,
     browserName: "chromium",
     // Another build of Chromium than the one Playwright installs.
-    launchOptions: { executablePath: process.env.SCREENSHOTS_CHROMIUM || undefined },
+    launchOptions: {
+      executablePath: process.env.SCREENSHOTS_CHROMIUM || undefined,
+      // Without it Chromium on Linux moves every letter to a whole pixel, and words run together.
+      args: ["--font-render-hinting=none"],
+    },
     locale: "en-GB",
     timezoneId: "UTC",
     contextOptions: { reducedMotion: "reduce" },

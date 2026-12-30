@@ -31,7 +31,12 @@ Applications connect to PostgreSQL and Redis directly, with any driver or ORM, P
 - Not a hosted database service and not a backend platform like Supabase or Neon. It has one owner and no accounts for others.
 - One server only: no replication, failover or cluster. No recovery to a chosen minute, only back to a backup.
 - Redis cannot be reached from other computers, except through an SSH tunnel.
-- Not accepted for production yet. The installation is tested in containers with systemd; few production servers have run it.
+
+## Status
+
+- Production. It is young: the first release was in August 2026, and few servers run it so far.
+- Tested on all seven systems in virtual machines (installation, upgrade, the way back, backup, restore, uninstall), and with PostgreSQL 17, 18 and 19 and Redis 8.2, 8.8 and 8.12 in six pairs.
+- Not tried yet: a real iPhone or Mac, alerts through the real Telegram, Discord, Slack, ntfy or a mail provider, and copies of backups at accounts of storage providers.
 
 ## Pages
 
@@ -43,7 +48,8 @@ Applications connect to PostgreSQL and Redis directly, with any driver or ORM, P
 
 ## Documentation
 
-- [README](https://github.com/SSujitX/redgres): every command, and what to do if something goes wrong
+- [README](https://github.com/SSujitX/redgres): what it does, the first ten minutes, what is up to the owner, and the known limits
+- [If something goes wrong](https://github.com/SSujitX/redgres/blob/master/docs/TROUBLESHOOTING.md): what to look at on the server when the console does not open
 - [HTTP API](https://github.com/SSujitX/redgres/blob/master/docs/API.md)
 - [Security](https://github.com/SSujitX/redgres/blob/master/docs/SECURITY.md)
 - [Versions and what they have passed](https://github.com/SSujitX/redgres/blob/master/docs/COMPATIBILITY.md)

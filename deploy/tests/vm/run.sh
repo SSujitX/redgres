@@ -208,6 +208,7 @@ rehearse_whole() {
   step 'update' ./vm/inside.sh update "${versions[1]}" || true
   step 'the limits after the update' ./vm/inside.sh limits updated || true
   step 'pgAdmin after the update' ./vm/console.py pgadmin || true
+  step 'Redis Insight after the update' ./vm/insight.py || true
   step 'the settings that wait' ./vm/console.py waiting || true
   step 'the limits after the restart' ./vm/inside.sh limits || true
   step 'twenty websites at once' ./vm/load.sh || true

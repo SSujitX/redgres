@@ -1526,7 +1526,8 @@ set +e
   /usr/bin/tar -C "${packaged_stage}" -czf "${packaged_release}" redgres VERSION installer
   packaged_digest="$(/usr/bin/sha256sum "${packaged_release}")"
   packaged_digest="${packaged_digest%% *}"
-  printf '%s  %s\n' "${packaged_digest}" "${packaged_release##*/}" >"${packaged_root}/SHA256SUMS"
+  # The second line is of a file that the installer does not need.
+  printf '%s  %s\n' "${packaged_digest}" "${packaged_release##*/}" "${packaged_digest}" redgres_1.0.2_sbom.cdx.json >"${packaged_root}/SHA256SUMS"
   REDGRES_OPT_ROOT="${packaged_opt}" REDGRES_UNIT_PATH="${tmpdir}/packaged-redgres.service" REDGRES_SKIP_HEALTHZ=1 \
     /bin/bash -p "${packaged_stage}/installer/install.sh" update --non-interactive --release "${packaged_release}" >/dev/null
   grep -qx '1.0.2' "${packaged_opt}/current/VERSION"
@@ -2380,6 +2381,14 @@ progress_err="$(
     live="${live#*"redgres_live_${part};"}"
   done
   package_sec="$(declare -f redgres_live_packages)"
+  # What the systems themselves offer is older. install_state_test.sh has the refusal.
+  for version in 1.26.2-1.pgdg24.04+1 1.26.2-42PGDG.rhel9 1.26.10-1 1.27.0-1.pgdg13+1 2.0-1 0:1.26.2-1; do
+    redgres_pgbouncer_is_tested "${version}" || exit 1
+  done
+  for version in 1.26.1-1.pgdg24.04+1 1.22.0-1build4 1.9-1 '' none; do
+    fails redgres_pgbouncer_is_tested "${version}" || exit 1
+  done
+  /usr/bin/grep -Fq "$(redgres_lowest_pgbouncer) or newer, not pinned" "${deploy_dir%/*}/docs/COMPATIBILITY.md" || exit 1
   redis_sec="$(declare -f redgres_live_redis)"
   tools_sec="$(declare -f redgres_live_tools)"
   /usr/bin/grep -Fq 'redgres_package_candidate python3' <<<"${package_sec}" || exit 1
@@ -2444,7 +2453,17 @@ expert_pin_err="$(
   /usr/bin/grep -Fxq '      PGADMIN_LISTEN_PORT: "5052"' <<<"${pgadmin_yaml}" || exit 1
   /usr/bin/grep -Fxq '      PGADMIN_DISABLE_POSTFIX: "True"' <<<"${pgadmin_yaml}" || exit 1
   ! /usr/bin/grep -q 'ports:' <<<"${pgadmin_yaml}" || exit 1
-  /usr/bin/grep -q '127.0.0.1:5542:5540' <<<"${yaml}" || exit 1
+  # Redis Insight asks nobody for a password: no port, and its own loopback address only.
+  ! /usr/bin/grep -q 'ports:\|5542' <<<"${yaml}" || exit 1
+  insight_yaml="$(/usr/bin/sed -n '/^  redisinsight:/,$p' <<<"${yaml}")" || exit 1
+  /usr/bin/grep -Fxq '      RI_APP_HOST: "127.0.0.1"' <<<"${insight_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      NODE_OPTIONS: "--require=/run/redgres-door.js"' <<<"${insight_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      - /etc/redgres/redisinsight/door.js:/run/redgres-door.js:ro' <<<"${insight_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      - /var/lib/redgres/redisinsight-door:/run/redgres' <<<"${insight_yaml}" || exit 1
+  # Not the account of the image, which on many servers is that of a website.
+  /usr/bin/grep -Fxq '    user: "5540:1000"' <<<"${insight_yaml}" || exit 1
+  # Its script opens the door only in process 1.
+  /usr/bin/grep -Fxq '    init: false' <<<"${insight_yaml}" || exit 1
   /usr/bin/grep -q "PGADMIN_CONFIG_AUTHENTICATION_SOURCES" <<<"${yaml}" || exit 1
   /usr/bin/grep -q "PGADMIN_CONFIG_MASTER_PASSWORD_HOOK" <<<"${yaml}" || exit 1
   /usr/bin/grep -q 'pgadmin.master:/run/redgres/pgadmin.master:ro' <<<"${yaml}" || exit 1
@@ -2458,7 +2477,7 @@ expert_pin_err="$(
   ! /usr/bin/grep -qi 'DEFAULT_PASSWORD' <<<"${yaml}" || exit 1
   expert_write="$(/usr/bin/awk '/^redgres_write_expert_tools_compose\(\)/,/^}/' "${deploy_dir}/lib/mutate.sh")" || exit 1
   /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres pgadmin 5050 5050 700' <<<"${expert_write}" || exit 1
-  /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight 1000 1000 700' <<<"${expert_write}" || exit 1
+  /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight "${account}" 1000 700' <<<"${expert_write}" || exit 1
   ! /usr/bin/grep -Eq '/usr/bin/(mkdir|chown|chmod) .*\b(pgadmin|redisinsight)\b' <<<"${expert_write}" || exit 1
   owned_helper="$(/usr/bin/awk '/^redgres_prepare_owned_dir_no_follow\(\)/,/^}/' "${deploy_dir}/lib/mutate.sh")" || exit 1
   /usr/bin/grep -Fq 'os.O_NOFOLLOW' <<<"${owned_helper}" || exit 1
@@ -2595,6 +2614,15 @@ else
   printf '%s\n' "${check_versions_err}" >&2
 fi
 
+go_tests_rc=0
+go_tests_err="$(/usr/bin/python3 "${deploy_dir}/tests/go_tests_test.py" 2>&1)" || go_tests_rc=$?
+if [[ "${go_tests_rc}" -eq 0 ]]; then
+  pass 'a skipped Go test fails its job unless the list says why it may skip'
+else
+  fail "go-tests (rc=${go_tests_rc})"
+  printf '%s\n' "${go_tests_err}" >&2
+fi
+
 release_gate_rc=0
 set +e
 release_gate_err="$(
@@ -2615,7 +2643,7 @@ release_gate_err="$(
     /usr/bin/grep -Fxq '      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4' "${workflows}/${name}.yml" || exit 1
   done
   publish="$(/usr/bin/awk '/^  linux-amd64:/ { on = 1 } on' "${workflows}/release.yml")"
-  /usr/bin/grep -Fq 'needs: [gate, web, installer, copies, integration]' <<<"${publish}" || exit 1
+  /usr/bin/grep -Fq 'needs: [gate, root, web, installer, copies, integration, servers]' <<<"${publish}" || exit 1
   /usr/bin/grep -Fq "if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" <<<"${publish}" || exit 1
   # What Bun does in the job with the write token: it comes with a checked sum, installs what the
   # lock file names, and runs neither an install script of a package nor another program of one.
@@ -3317,6 +3345,7 @@ expert_env_err="$(
   grep -q '^REDGRES_PGADMIN_GATE_SECRET_FILE=/var/lib/redgres/secrets/pgadmin.gate$' "${env_file}"
   grep -q '^REDGRES_TOOL_GATE_PGADMIN_LISTEN=127.0.0.1:5050$' "${env_file}"
   grep -q '^REDGRES_TOOL_GATE_REDISINSIGHT_UPSTREAM=http://127.0.0.1:5542$' "${env_file}"
+  grep -q '^REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET=/var/lib/redgres/redisinsight-door/http.sock$' "${env_file}"
   printf '%s\n' 'REDGRES_PGADMIN_EMAIL=custom@example.com' >"${env_file}.keep"
   REDGRES_SECRETS_DIR="${secrets_dir}"
   redgres_ensure_expert_tool_env "${env_file}.keep"

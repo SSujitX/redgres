@@ -106,6 +106,7 @@ type Config struct {
 	ToolGatePgAdminUpstream   string
 	ToolGateRedisListen       string
 	ToolGateRedisUpstream     string
+	ToolGateRedisSocket       string // the only way into the Redis Insight of the installer
 
 	FeaturePostgresRowEdit   bool
 	FeaturePostgresRowDelete bool
