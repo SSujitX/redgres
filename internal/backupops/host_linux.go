@@ -26,6 +26,16 @@ func lockFile(file *os.File) error {
 	return err
 }
 
+// imagesToDisk is another function in tests.
+var imagesToDisk = func() {
+	for _, path := range []string{"/var/lib/docker", "/var/lib/containerd"} {
+		if folder, err := os.Open(path); err == nil {
+			_ = unix.Syncfs(int(folder.Fd()))
+			_ = folder.Close()
+		}
+	}
+}
+
 func ownerOf(info fs.FileInfo) int {
 	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
 		return int(stat.Uid)

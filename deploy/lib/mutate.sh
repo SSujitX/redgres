@@ -1390,7 +1390,11 @@ redgres_fetch_image() {
   ! redgres_docker image inspect "$1" >/dev/null 2>&1 || return 0
   redgres_log "downloading ${1%%@*}, before the console is stopped"
   for attempt in 1 2 3; do
-    ! redgres_run_quiet "download ${1%%@*}" redgres_docker pull --quiet "$1" || return 0
+    if redgres_run_quiet "download ${1%%@*}" redgres_docker pull --quiet "$1"; then
+      # Docker does not wait for it, and after a power cut the image could have empty files.
+      /usr/bin/sync -f "$(redgres_image_folder)" 2>/dev/null || true
+      return 0
+    fi
     [[ "${attempt}" -eq 3 ]] || /usr/bin/sleep "$((attempt * ${REDGRES_COMPOSE_RETRY_SLEEP:-10}))"
   done
   return 1

@@ -106,10 +106,10 @@ t 'an update loads no expert tools that do not fit, and says so at its end' '
 t 'only what is not there is loaded before an update, and what does not come leaves both as they are' '
   pgadmin="$(redgres_pgadmin_image_pin)"; insight="$(redgres_redisinsight_image_pin)"
   redgres_docker() { echo "$*" >>"${W}/calls"; case "$1 $2" in "image inspect") [[ "$3" == "${HAS:-}" ]] ;; pull*) return "${PULL:-0}" ;; esac; }
-  redgres_free_mb() { printf 9000; }
-  redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "pull --quiet ${pgadmin}"$'"'\n'"'"pull --quiet ${insight}" ]]
+  redgres_free_mb() { printf 9000; }; redgres_image_folder() { printf /docker; }; /usr/bin/sync() { echo "pull is on the disk: $*" >>"${W}/calls"; }
+  redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "$(printf "pull --quiet %s\npull is on the disk: -f /docker\n" "${pgadmin}" "${insight}")" ]]
   [[ "$(grep -c "before the console is stopped" "${W}/out")" -eq 2 ]]; ! grep sha256 "${W}/out" || exit 1
-  rm "${W}/calls"; HAS="${pgadmin}"; redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull" "${W}/calls")" == "pull --quiet ${insight}" ]]
+  rm "${W}/calls"; HAS="${pgadmin}"; redgres_fetch_expert_tools >"${W}/out"; [[ "$(grep "^pull --" "${W}/calls")" == "pull --quiet ${insight}" ]]
   rm "${W}/calls"; PULL=1 REDGRES_COMPOSE_RETRY_SLEEP=0; HAS=""; fails redgres_fetch_expert_tools; [[ "$(grep -c "^pull" "${W}/calls")" -eq 3 ]]
   source <(sed -n "/^redgres_upgrade_notes() {/,/^}/p" "${REPO}/upgrade.sh"); redgres_upgrade_notes "${W}/fails.out" >"${W}/notes"
   [[ "$(<"${W}/notes")" == "pgAdmin and Redis Insight were not updated, because ${pgadmin%%@*} could not be downloaded. What runs now stays. To try it again later, run this on the server:"$'"'\n'"'"  ${REDGRES_REPAIR_COMMAND}" ]] || { cat "${W}/notes"; exit 1; }
