@@ -2441,7 +2441,15 @@ expert_pin_err="$(
   /usr/bin/grep -Fxq '      PGADMIN_LISTEN_PORT: "5052"' <<<"${pgadmin_yaml}" || exit 1
   /usr/bin/grep -Fxq '      PGADMIN_DISABLE_POSTFIX: "True"' <<<"${pgadmin_yaml}" || exit 1
   ! /usr/bin/grep -q 'ports:' <<<"${pgadmin_yaml}" || exit 1
-  /usr/bin/grep -q '127.0.0.1:5542:5540' <<<"${yaml}" || exit 1
+  # Redis Insight asks nobody for a password: no port, and its own loopback address only.
+  ! /usr/bin/grep -q 'ports:\|5542' <<<"${yaml}" || exit 1
+  insight_yaml="$(/usr/bin/sed -n '/^  redisinsight:/,$p' <<<"${yaml}")" || exit 1
+  /usr/bin/grep -Fxq '      RI_APP_HOST: "127.0.0.1"' <<<"${insight_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      NODE_OPTIONS: "--require=/run/redgres-door.js"' <<<"${insight_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      - /etc/redgres/redisinsight/door.js:/run/redgres-door.js:ro' <<<"${insight_yaml}" || exit 1
+  /usr/bin/grep -Fxq '      - /var/lib/redgres/redisinsight-door:/run/redgres' <<<"${insight_yaml}" || exit 1
+  # Not the account of the image, which on many servers is that of a website.
+  /usr/bin/grep -Fxq '    user: "5540:1000"' <<<"${insight_yaml}" || exit 1
   /usr/bin/grep -q "PGADMIN_CONFIG_AUTHENTICATION_SOURCES" <<<"${yaml}" || exit 1
   /usr/bin/grep -q "PGADMIN_CONFIG_MASTER_PASSWORD_HOOK" <<<"${yaml}" || exit 1
   /usr/bin/grep -q 'pgadmin.master:/run/redgres/pgadmin.master:ro' <<<"${yaml}" || exit 1
@@ -2455,7 +2463,7 @@ expert_pin_err="$(
   ! /usr/bin/grep -qi 'DEFAULT_PASSWORD' <<<"${yaml}" || exit 1
   expert_write="$(/usr/bin/awk '/^redgres_write_expert_tools_compose\(\)/,/^}/' "${deploy_dir}/lib/mutate.sh")" || exit 1
   /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres pgadmin 5050 5050 700' <<<"${expert_write}" || exit 1
-  /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight 1000 1000 700' <<<"${expert_write}" || exit 1
+  /usr/bin/grep -Fq 'redgres_prepare_owned_dir_no_follow /var/lib/redgres redisinsight 5540 1000 700' <<<"${expert_write}" || exit 1
   ! /usr/bin/grep -Eq '/usr/bin/(mkdir|chown|chmod) .*\b(pgadmin|redisinsight)\b' <<<"${expert_write}" || exit 1
   owned_helper="$(/usr/bin/awk '/^redgres_prepare_owned_dir_no_follow\(\)/,/^}/' "${deploy_dir}/lib/mutate.sh")" || exit 1
   /usr/bin/grep -Fq 'os.O_NOFOLLOW' <<<"${owned_helper}" || exit 1
@@ -3314,6 +3322,7 @@ expert_env_err="$(
   grep -q '^REDGRES_PGADMIN_GATE_SECRET_FILE=/var/lib/redgres/secrets/pgadmin.gate$' "${env_file}"
   grep -q '^REDGRES_TOOL_GATE_PGADMIN_LISTEN=127.0.0.1:5050$' "${env_file}"
   grep -q '^REDGRES_TOOL_GATE_REDISINSIGHT_UPSTREAM=http://127.0.0.1:5542$' "${env_file}"
+  grep -q '^REDGRES_TOOL_GATE_REDISINSIGHT_SOCKET=/var/lib/redgres/redisinsight-door/http.sock$' "${env_file}"
   printf '%s\n' 'REDGRES_PGADMIN_EMAIL=custom@example.com' >"${env_file}.keep"
   REDGRES_SECRETS_DIR="${secrets_dir}"
   redgres_ensure_expert_tool_env "${env_file}.keep"
