@@ -205,7 +205,7 @@ steps="${libraries}"'
     finish_restore snapshot_rollback_runtime restore_rollback_runtime clear_requests drop_renewal_requests drop_backup_requests note_unfinished forget_unfinished \
     write_unit_file release_state_folder ensure_domain_secret_env install_domain_runtime install_bootstrap_ufw_helper silent_services \
     ensure_backup_env start_triggers prune_releases prune_release_downloads redis_fits_release update_redis_conf redis_network redis_network_notice redis_log_limit settings_back \
-    fetch_expert_tools update_expert_tools; do
+    fetch_expert_tools update_expert_tools refresh_domain_packages; do
     eval "redgres_${step}() { :; }"
   done
   redgres_answers() { echo "ports: $(running)" >>"${W}/calls"; [[ ! -e "${W}/broken" || "$(readlink "${link}")" != *"$(cat "${W}/broken" 2>/dev/null)" ]]; }; redgres_probe_healthz() { redgres_answers; }
