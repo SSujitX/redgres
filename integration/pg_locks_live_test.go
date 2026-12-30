@@ -231,9 +231,12 @@ func TestLiveOneWebsiteTakesTheRoomForLocks(t *testing.T) {
 			conn := open(t)
 			mustExec(t, conn, "BEGIN")
 			mustExec(t, conn, "SELECT count(pg_advisory_xact_lock(g)) FROM generate_series(1, 1000) g")
-			mustExec(t, conn, "PREPARE TRANSACTION 'left'")
-			got := use(t, l)
-			mustExec(t, conn, "ROLLBACK PREPARED 'left'")
+			// It outlives its connection, so it must not stay behind whatever happens.
+			mustExec(t, conn, "PREPARE TRANSACTION '"+shop+"'")
+			got := func() postgresadmin.LockUse {
+				defer mustExec(t, conn, "ROLLBACK PREPARED '"+shop+"'")
+				return use(t, l)
+			}()
 			if got.Percent == 0 || got.Database != "" || got.User != "" {
 				t.Fatalf("LockUse = %+v", got)
 			}

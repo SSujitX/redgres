@@ -197,7 +197,7 @@ The unit tests of the page run with `bun run test` in jsdom, each file in a page
 
 After the tests, `release.yml` dates the notes in `CHANGELOG.md`, tags and builds, publishes the GitHub release with the notes and every commit folded away, and calls [`pages.yml`](../.github/workflows/pages.yml), which fills <https://redgres.com/changelog/> from the same file. `scripts/changelog.py` makes all of it, `deploy/tests/changelog_test.py` tests it.
 
-`integration` runs six of the nine pairs, 19 with 8.12 and 8.2, 18 with 8.12 and 8.8, and 17 with 8.8 and 8.2, on the images that [COMPATIBILITY.md](COMPATIBILITY.md) section 8 pins. `deploy/tests/run.sh` checks that both files name the same digests, and that no package of npm runs anything in the job that can write. `scripts/live-services.sh pair` puts PgBouncer in front, with the settings that the installer writes, and gives PostgreSQL, PgBouncer and a second Redis certificates. A test that skips fails the job, and the summary of each job names the exact versions.
+`integration` runs six of the nine pairs, 19 with 8.12 and 8.2, 18 with 8.12 and 8.8, and 17 with 8.8 and 8.2, on the images that [COMPATIBILITY.md](COMPATIBILITY.md) section 8 pins. `deploy/tests/run.sh` checks that both files name the same digests, and that no package of npm runs anything in the job that can write. `scripts/live-services.sh pair` puts PgBouncer in front, with the settings that the installer writes, and gives PostgreSQL, PgBouncer and a second Redis certificates. The two pairs with Redis 8.12 also allow prepared transactions, which PostgreSQL does not by itself, so both kinds of server are tested. A test that skips fails the job, and the summary of each job names the exact versions.
 
 ### A whole server
 
