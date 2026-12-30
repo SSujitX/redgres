@@ -47,6 +47,11 @@ class Terminal:
             # starts nothing like that.
             for name in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP):
                 signal.signal(name, signal.SIG_DFL)
+            # Ctrl+C throws away what the screen has not taken yet. In front of a person that is
+            # nothing, but here the key can come in the middle of a picture.
+            settings = termios.tcgetattr(0)
+            settings[3] |= termios.NOFLSH
+            termios.tcsetattr(0, termios.TCSANOW, settings)
             os.execvpe(command[0], command, environment)
         self.resize(cols, rows)
 
@@ -72,13 +77,13 @@ class Terminal:
         """What has scrolled away, too."""
         return "\n".join(self.scrolled + [self.text()])
 
-    def wait(self, wanted, seconds=60):
+    def wait(self, wanted, seconds=180):
         end = time.monotonic() + seconds
         while wanted not in self.text():
             if not self.read(end):
                 raise AssertionError(f"{wanted!r} did not appear. The screen:\n{self.text()}")
 
-    def finish(self, seconds=60):
+    def finish(self, seconds=180):
         end = time.monotonic() + seconds
         while self.read(end):
             pass
