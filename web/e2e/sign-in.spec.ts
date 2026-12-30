@@ -163,6 +163,25 @@ for (const viewport of viewports) {
   });
 }
 
+test("Escape closes a dialog also in the moment in which it takes the place of another one", { tag: "@browsers" }, async ({ shellPage: page }) => {
+  await page.route("**/api/v1/auth/two-step/start", (route) => route.fulfill({ json: start }));
+  await page.goto("/settings");
+  await page.getByRole("region", { name: "Your sign-in" }).getByRole("button", { name: "Turn on" }).click();
+  await expect(page.getByLabel("Your Redgres password")).toBeFocused();
+  await page.evaluate(() => {
+    new MutationObserver((_, observer) => {
+      if (document.querySelector(".app-key")) {
+        observer.disconnect();
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      }
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await page.keyboard.type("secret");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Turn on" })).toBeFocused();
+});
+
 test("a saved password asks for the owner password again, and then shows by itself", { tag: "@browsers" }, async ({ shellPage: page }) => {
   let proved = false;
   let asked = 0;

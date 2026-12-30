@@ -260,7 +260,7 @@ export default function Dialog({
     }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const root = dialogRef.current;
       if (event.key === "Escape" && !event.isComposing && root && ownsKeys(root)) {
