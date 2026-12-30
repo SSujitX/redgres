@@ -194,9 +194,8 @@ redgres_package_version() {
   fi
 }
 
-# dnf has nothing like it: rpm finishes or takes back what was interrupted by itself.
 redgres_package_finish_interrupted() {
-  redgres_is_rhel || redgres_dpkg_finish_interrupted
+  if redgres_is_rhel; then redgres_dnf_finish_interrupted; else redgres_dpkg_finish_interrupted; fi
 }
 
 # The programs the installer itself needs, before it can add a repository.

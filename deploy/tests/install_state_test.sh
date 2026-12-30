@@ -2266,6 +2266,22 @@ t 'AlmaLinux: the next install finishes the list of one that was interrupted' '
   redgres_package_install python3
   # dnf that was killed has forgotten why certbot came, and calls it chosen by hand.
   [[ "$(cat "${W}/state/brought")" == $(printf "certbot\nasked certbot\npython3\nasked python3") ]]'
+t 'AlmaLinux: what an interrupted run brought is installed once more, so that its scripts run' '
+  redgres_is_rhel() { true; }; ran=""
+  here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }
+  redgres_dnf() { [[ -f "${W}/state/coming" ]]; ran+="$*;"; [[ "$1" != "${broken:-}" && "${broken:-}" != all ]]; }
+  redgres_record_before
+  redgres_package_finish_interrupted
+  redgres_record_start; redgres_package_finish_interrupted
+  [[ -z "${ran}" ]]
+  here="bash docker-ce containerd.io gpg-pubkey-1-2"
+  redgres_package_finish_interrupted
+  [[ "${ran}" == "reinstall containerd.io docker-ce;" ]]
+  # The servers answer, but no longer have this version.
+  broken=reinstall; redgres_package_finish_interrupted
+  # They do not answer, so the next run tries it again.
+  broken=all; fails redgres_package_finish_interrupted
+  [[ -f "${W}/state/coming" ]]'
 
 # --- containers do not fill the disk ---
 old_redis_compose='

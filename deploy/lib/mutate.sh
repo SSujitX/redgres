@@ -2147,7 +2147,7 @@ redgres_live_install() {
 
 redgres_finish_interrupted_packages() {
   [[ "${REDGRES_INSTALL_RESUME}" -eq 1 ]] || return 0
-  redgres_package_finish_interrupted || redgres_die 'dpkg --configure -a failed'
+  redgres_package_finish_interrupted || redgres_die 'the packages of the run that was cut off could not be finished'
 }
 
 redgres_live_system_update() {

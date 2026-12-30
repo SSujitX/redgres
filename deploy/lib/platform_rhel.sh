@@ -60,6 +60,25 @@ redgres_dnf_install() {
   redgres_log "installed ${pkg}=$(redgres_rpm_version "${pkg}")"
 }
 
+# rpm calls a package installed before its own script ran, and after a power cut its files can
+# be empty. So everything that an interrupted run brought is installed once more.
+redgres_dnf_finish_interrupted() {
+  local dir names
+  local -a again
+  dir="$(redgres_state_dir)"
+  [[ -f "${dir}/coming" && ! -L "${dir}/coming" ]] || return 0
+  names="$(redgres_record_names)" || return 1
+  mapfile -t again < <(LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}" | /usr/bin/grep -v '^gpg-pubkey-')
+  [[ "${#again[@]}" -gt 0 ]] || return 0
+  redgres_log "installed once more after the interruption: ${again[*]}"
+  redgres_dnf reinstall "${again[@]}" || {
+    # A version that the servers no longer have must not stop the installation for good.
+    redgres_package_refresh || return 1
+    redgres_log "NOT installed once more. If something of them does not work: dnf reinstall ${again[*]}"
+  }
+  /usr/bin/sync -f /usr 2>/dev/null || true
+}
+
 # In the version of the server that is installed. Without it dnf takes the newest, and
 # a new server with it, which then restarts. ARGS: MAJOR
 redgres_rhel_add_contrib() {
