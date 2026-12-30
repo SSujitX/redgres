@@ -67,7 +67,7 @@ func CheckServer(ctx context.Context, conn net.Conn, accounts ...string) error {
 		if err != nil {
 			return err
 		}
-		// A list that changes while it is read can lack a line. So nobody at all has to be there twice.
+		// A list that changes while it is read can lack a line. So the other end has to be away twice.
 		if done && (seen.end != nil || elsewhere) {
 			return nil
 		}
@@ -102,11 +102,12 @@ func (v view) judge(allowed func(uid uint32) bool) (bool, error) {
 		return false, otherAccount(v.waiter)
 	case !v.mine || v.end != nil && !v.end.open:
 		return false, errClosed
-	case v.end != nil:
+	// Without anybody who listens nothing says who gets what is sent: the port is free for all.
+	case v.end != nil || v.waiter == nil:
 		return false, nil
 	}
 	// No program of this server has the other end. The firewall leads the connection elsewhere,
-	// as Docker does it without its proxy, and only root sets that up.
+	// as Docker does it without its proxy. Docker then keeps the port for itself.
 	return true, nil
 }
 

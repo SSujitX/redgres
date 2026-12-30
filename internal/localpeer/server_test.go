@@ -54,7 +54,7 @@ func TestWhoHoldsTheOtherEnd(t *testing.T) {
 	}{
 		"the proxy of Docker":                       {v4: []string{waits("0100007F", "0"), mine, end("01", "0", "500")}},
 		"Docker without its proxy keeps the port":   {v4: []string{waits("0100007F", "0"), mine}},
-		"a rule of the firewall and nobody":         {v4: []string{mine}},
+		"nobody listens and nobody has it":          {v4: []string{mine}, want: wait},
 		"another account took it":                   {v4: []string{waits("0100007F", "3999999999"), mine, end("01", "3999999999", "500")}, want: thief},
 		"it listens everywhere":                     {v4: []string{waits("00000000", "3999999999"), mine, end("01", "3999999999", "500")}, want: thief},
 		"for both kinds of address":                 {v4: []string{mine}, v6: []string{waits(none, "3999999999"), mappedMine}, want: thief},
@@ -69,8 +69,8 @@ func TestWhoHoldsTheOtherEnd(t *testing.T) {
 		"this end is gone":                          {v4: []string{waits("0100007F", "0")}, want: errClosed.Error()},
 		"another account only listens for IPv6":     {v4: []string{waits("0100007F", "0"), mine, end("01", "0", "500")}, v6: []string{waits(none, "3999999999")}},
 		"also while Docker has not taken it":        {v4: []string{waits("0100007F", "0"), mine, end("01", "0", "0")}, v6: []string{waits(none, "3999999999")}, want: wait},
-		"another account at another address":        {v4: []string{waits("0200007F", "3999999999"), mine}},
-		"another connection of this port is no end": {v4: []string{mine, strings.Replace(end("01", "3999999999", "500"), "9C40", "9C41", 1)}},
+		"another account at another address":        {v4: []string{waits("0100007F", "0"), waits("0200007F", "3999999999"), mine}},
+		"another connection of this port is no end": {v4: []string{waits("0100007F", "0"), mine, strings.Replace(end("01", "3999999999", "500"), "9C40", "9C41", 1)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			kernelSays(t, tc.v4, tc.v6)
