@@ -2633,7 +2633,7 @@ release_gate_err="$(
     /usr/bin/grep -Fxq '      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4' "${workflows}/${name}.yml" || exit 1
   done
   publish="$(/usr/bin/awk '/^  linux-amd64:/ { on = 1 } on' "${workflows}/release.yml")"
-  /usr/bin/grep -Fq 'needs: [gate, root, web, installer, copies, integration]' <<<"${publish}" || exit 1
+  /usr/bin/grep -Fq 'needs: [gate, root, web, installer, copies, integration, servers]' <<<"${publish}" || exit 1
   /usr/bin/grep -Fq "if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" <<<"${publish}" || exit 1
   # What Bun does in the job with the write token: it comes with a checked sum, installs what the
   # lock file names, and runs neither an install script of a package nor another program of one.

@@ -4,7 +4,7 @@
 #   Actions → release → Run workflow → bump = current | patch | minor | major
 #
 # Starts from root VERSION (1.0.0). No free-typed semver.
-# It runs from the default branch only. The gate, root, web, installer and integration jobs (read-only
+# It runs from the default branch only. The gate, root, web, installer, copies, integration and servers jobs (read-only
 # token) must pass first: Go, web, and installer tests, and the live tests against
 # PostgreSQL 17 to 19 and Redis 8.2, 8.8 and 8.12, on the exact commit being released. The publish
 # job, where no package of npm runs anything, then:
@@ -242,8 +242,15 @@ jobs:
           REDGRES_TEST_REDIS_EXPECTED_SERIES: ${{ matrix.redis_series }}
         run: python3 scripts/go-tests.py pair -count=1 ./integration
 
+  # Extensions with their real packages, a backup and the way back, as in ci.yml, and more kills.
+  servers:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    uses: ./.github/workflows/servers.yml
+    with:
+      every-step: true
+
   linux-amd64:
-    needs: [gate, root, web, installer, copies, integration]
+    needs: [gate, root, web, installer, copies, integration, servers]
     timeout-minutes: 30
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest

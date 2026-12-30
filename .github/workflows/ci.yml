@@ -290,6 +290,10 @@ jobs:
           REDGRES_TEST_REDIS_EXPECTED_SERIES: ${{ matrix.redis_series }}
         run: python3 scripts/go-tests.py pair -count=1 ./integration
 
+  # Extensions with their real packages, a backup and the way back: servers.yml has the parts.
+  servers:
+    uses: ./.github/workflows/servers.yml
+
   playwright:
     name: playwright (${{ matrix.part }}/3)
     runs-on: ubuntu-latest

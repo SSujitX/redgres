@@ -225,7 +225,7 @@ The `integration` jobs of `ci.yml` and `release.yml` run six pairs on these imag
 - **A certificate** for PostgreSQL and PgBouncer, from an authority that only the job knows. `sslmode=verify-full` works with it and fails without it.
 - **A second Redis** that takes encrypted connections only. Redgres does not know who signed its certificate and refuses it.
 
-Each job prints the exact versions of the system, PostgreSQL, its extensions, PgBouncer and Redis, with the digests of the images. PgBouncer is not pinned, so that table says which one was tested.
+Each job prints the exact versions of the system, PostgreSQL, its extensions, PgBouncer and Redis, with the digests of the images. PgBouncer is not pinned, so that table says which one was tested. The [tests of a whole server](TESTING.md#a-whole-server) do the same with PostgreSQL 17, 18 and 19 and the extensions as packages.
 
 Sources: [Docker Official Image `postgres`](https://hub.docker.com/_/postgres), [Docker Official Image `redis`](https://hub.docker.com/_/redis), and the release notes of [PostgreSQL](https://www.postgresql.org/docs/release/) and Redis [8.12](https://github.com/redis/redis/blob/8.12/00-RELEASENOTES), [8.8](https://github.com/redis/redis/blob/8.8/00-RELEASENOTES) and [8.2](https://github.com/redis/redis/blob/8.2/00-RELEASENOTES).
 

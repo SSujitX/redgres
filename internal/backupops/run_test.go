@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -145,7 +146,11 @@ func wantFailure(t *testing.T, r *runner, err error, code string) {
 	if run == nil || run.Outcome != backup.OutcomeFailed || run.FailureCode == nil || *run.FailureCode != code || run.FinishedAt == nil {
 		t.Fatalf("status = %+v, want failure %s (run error: %v)", run, code, err)
 	}
-	if left, _ := os.ReadDir(r.scratchRoot); len(left) != 0 {
+	left, _ := os.ReadDir(r.scratchRoot)
+	if r.scratchRoot == scratchRoot { // of a whole server, where others have folders too
+		left = slices.DeleteFunc(left, func(entry os.DirEntry) bool { return !strings.HasPrefix(entry.Name(), "redgres-") })
+	}
+	if len(left) != 0 {
 		t.Fatalf("scratch left behind: %v", left)
 	}
 	for _, dir := range []string{r.catalogDir, filepath.Join(r.catalogDir, setsName)} {

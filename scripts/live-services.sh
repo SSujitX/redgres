@@ -6,8 +6,12 @@
 #       gives the container POSTGRES a certificate and lets it count its queries, puts PgBouncer in
 #       front of it, starts a Redis that encrypts, and leaves the variables of the tests in
 #       FOLDER/env
-#   live-services.sh server MAJOR                       PostgreSQL and PgBouncer as packages, with
-#       what the tests of internal/backupops and internal/carejob need of a server
+#   live-services.sh postgres MAJOR                     PostgreSQL as a package and the accounts of
+#       Redgres, for the tests of a backup and of the extensions
+#   live-services.sh extensions MAJOR                   and the packages of all extensions that the
+#       console offers and PostgreSQL does not bring
+#   live-services.sh server MAJOR                       the same with the vault and PgBouncer, for
+#       the tests of a restore
 #   live-services.sh versions [POSTGRES REDIS_IMAGE]    the exact versions of all of it as a table
 # Ubuntu or Debian, as root. It removes the PostgreSQL that the machines of GitHub bring.
 set -euo pipefail
@@ -85,6 +89,7 @@ pair() {
   say 'PgBouncer in front of it, with the settings of the installer'
   packages >/dev/null
   redgres_package_install pgbouncer
+  redgres_pgbouncer_is_tested "$(redgres_package_version pgbouncer)"
   # The account of the console, which PgBouncer uses to ask for the passwords of all others.
   redgres_postgres_control() { docker exec -i "${container}" psql -q -U postgres -d postgres -v ON_ERROR_STOP=1 "$@"; }
   redgres_postgres_control >/dev/null <<EOF
@@ -129,29 +134,42 @@ EOF
   chown -R "${SUDO_UID:-0}:${SUDO_GID:-0}" "${folder:?}"
 }
 
-server() {
+postgres() {
   local package
-  postgres_version="$1" redis_version="${2:-8.12}"
+  postgres_version="$1" redis_version=8.12
   redgres_state_prepare_dir
-  say "PostgreSQL ${postgres_version} and PgBouncer, as the installer sets them up"
+  say "PostgreSQL ${postgres_version}, as the installer sets it up"
   packages >/dev/null
-  for package in $(redgres_postgres_packages "${postgres_version}" | tac) pgbouncer; do redgres_package_install "${package}"; done
+  for package in $(redgres_postgres_packages "${postgres_version}" | tac); do redgres_package_install "${package}"; done
   redgres_ensure_identity
   redgres_ensure_postgres_cluster
   redgres_postgres_memory
   redgres_postgres_limits "${postgres_version}"
   redgres_enable_postgres_loopback_ssl
   redgres_postgres_health
-  redgres_create_postgres_admin
-  redgres_write_tls_targets "${postgres_version}" fresh
-  redgres_configure_fresh_pgbouncer
-  # What the tests need beside it: the account that tries a backup, the password where they look
-  # for it, and prepared transactions, which nobody has by default.
+  redgres_write_tls_targets "${postgres_version}" disabled
+  # What the tests need beside it: the account that tries a backup, and prepared
+  # transactions, which nobody has by default.
   getent passwd redgres-restore >/dev/null || useradd --system --user-group --no-create-home --shell /usr/sbin/nologin redgres-restore
-  install -m 600 -o redgres -g redgres /etc/redgres/postgres.pass /etc/redgres/secrets/postgres-password
   redgres_write_file "/etc/postgresql/${postgres_version}/main/conf.d/zz-live-tests.conf" 644 postgres:postgres <<<'max_prepared_transactions = 10'
   systemctl restart "postgresql@${postgres_version}-main"
   redgres_postgres_health
+}
+
+extensions() {
+  local package
+  for package in pgvector postgis-3 postgis-3-scripts h3 ip4r hypopg; do redgres_package_install "postgresql-$1-${package}"; done
+}
+
+server() {
+  postgres "$1"
+  say 'the vault, and PgBouncer in front'
+  redgres_package_install pgbouncer
+  redgres_create_postgres_admin
+  redgres_write_tls_targets "$1" fresh
+  redgres_configure_fresh_pgbouncer
+  # The tests look for the password here.
+  install -m 600 -o redgres -g redgres /etc/redgres/postgres.pass /etc/redgres/secrets/postgres-password
 }
 
 versions() {
@@ -167,18 +185,21 @@ versions() {
   while read -r package; do
     printf '| Package %s | %s |\n' "${package}" "$(dpkg-query -W -f '${Version}' "${package}")"
   done < <(dpkg-query -W -f '${db:Status-Status} ${Package}\n' 'postgresql*' pgbouncer 'docker*' openssh-server 2>/dev/null | awk '$1 == "installed" { print $2 }')
-  [[ -z "${image}" ]] ||
-    printf '| Redis | %s |\n| Image of Redis | %s |\n' "$(docker run --rm --entrypoint redis-server "${image}" --version)" "${image}"
+  # Without a pair: the images that the tests fetched.
+  for image in ${image:-$(docker image ls --format '{{.Repository}} {{.ID}}' 2>/dev/null | awk '$1 == "redis" { print $2 }' | sort -u)}; do
+    printf '| Redis | %s |\n| Image of Redis | %s |\n' "$(docker run --rm --entrypoint redis-server "${image}" --version)" \
+      "$(docker image inspect -f '{{index .RepoDigests 0}}' "${image}")"
+  done
 }
 
 command="${1:-}"
 [[ "$#" -eq 0 ]] || shift
 case "${command}" in
   pair) [[ "$#" -eq 3 ]] && pair "$@" ;;
-  server) [[ "$#" -eq 1 ]] && server "$@" ;;
+  postgres | extensions | server) [[ "$#" -eq 1 ]] && "${command}" "$@" ;;
   versions) versions "$@" ;;
   *)
-    sed -n '2,14p' "$0"
+    sed -n '2,/^set /{/^#/p}' "$0"
     exit 2
     ;;
 esac
