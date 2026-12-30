@@ -1225,36 +1225,37 @@ def hide():
         print("       | " + ("[a line about a password]" if re.search("owner login|password( *[:=]|  )", line, re.I) else line.rstrip()[:300]))
 
 
-command, rest = sys.argv[1], sys.argv[2:]
-if command == "hide":
-    hide()
-    sys.exit()
-if command == "account":
-    account()
-    sys.exit()
-if command == "named":
-    named()
-    sys.exit()
-if command == "fetch":
-    fetch(rest[0])
-    sys.exit()
-if command == "url":
-    print(saved()["urls"][rest[0]])
-    sys.exit()
-sign_in()
-if command == "open":
-    access(True, {"open": True, "address": rest[0], "sources": rest[1:], "owner_password": owner()})
-elif command == "close":
-    access(False, {"open": False})
-elif command == "redis":
-    redis_url(rest[0])
-elif command == "download":
-    download(rest[0])
-elif command == "extended":
-    extended(*rest)
-elif command == "activity":
-    activity(*rest)
-else:
-    {"seed": seed, "data": data, "by-hand": by_hand, "terminal": terminal, "twostep": twostep, "alerts": alerts, "calm": calm, "extensions": extensions,
-     "packages": packages, "backup": backup, "without": without, "restores": restores, "schedule": schedule, "copies": copies, "copied": copied, "logs": logs,
-     "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted, "pgadmin": pgadmin, "waiting": waiting, "reaches": reaches}[command]()
+if __name__ == "__main__":
+    command, rest = sys.argv[1], sys.argv[2:]
+    if command == "hide":
+        hide()
+        sys.exit()
+    if command == "account":
+        account()
+        sys.exit()
+    if command == "named":
+        named()
+        sys.exit()
+    if command == "fetch":
+        fetch(rest[0])
+        sys.exit()
+    if command == "url":
+        print(saved()["urls"][rest[0]])
+        sys.exit()
+    sign_in()
+    if command == "open":
+        access(True, {"open": True, "address": rest[0], "sources": rest[1:], "owner_password": owner()})
+    elif command == "close":
+        access(False, {"open": False})
+    elif command == "redis":
+        redis_url(rest[0])
+    elif command == "download":
+        download(rest[0])
+    elif command == "extended":
+        extended(*rest)
+    elif command == "activity":
+        activity(*rest)
+    else:
+        {"seed": seed, "data": data, "by-hand": by_hand, "terminal": terminal, "twostep": twostep, "alerts": alerts, "calm": calm, "extensions": extensions,
+         "packages": packages, "backup": backup, "without": without, "restores": restores, "schedule": schedule, "copies": copies, "copied": copied, "logs": logs,
+         "updates": updates, "memory": memory, "reboot": reboot, "rebooted": rebooted, "pgadmin": pgadmin, "waiting": waiting, "reaches": reaches}[command]()
