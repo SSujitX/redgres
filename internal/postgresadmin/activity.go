@@ -618,7 +618,10 @@ func (c PoolCatalog) ActivityNow(ctx context.Context) (ActivityFacts, error) {
 			var one ConnectionsOfBase
 			var database uint32
 			err := row.Scan(&database, &one.Used, &one.Running, &one.Open)
-			one.Database, one.Owner = known.bases[database].name, known.bases[database].owner
+			base, named := known.bases[database]
+			if one.Database, one.Owner = base.name, base.owner; !named {
+				one.Database = unnamed
+			}
 			return one, err
 		})
 		if err != nil {
@@ -810,8 +813,8 @@ func (s *Service) Activity(ctx context.Context) (Activity, error) {
 	}
 	out.Connections.Databases = []ConnectionsOfBase{}
 	for _, base := range facts.Connections.Databases {
-		// Somebody is connected, so it is open for connections.
-		base.Project = s.policy.Manageable(CatalogRow{Name: base.Database, Owner: base.Owner, AllowConn: true})
+		// Somebody is connected, so it is open for connections. One without a name has no owner here.
+		base.Project = base.Owner != "" && s.policy.Manageable(CatalogRow{Name: base.Database, Owner: base.Owner, AllowConn: true})
 		base.Database = readable(base.Database)
 		out.Connections.Used += base.Used
 		out.Connections.Databases = append(out.Connections.Databases, base)

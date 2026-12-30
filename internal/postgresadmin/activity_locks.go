@@ -130,6 +130,9 @@ type names struct {
 
 type baseName struct{ name, owner string }
 
+// unnamed stands for a database or a role that was made after the last look at the names.
+const unnamed = "?"
+
 type roleName struct {
 	name                  string
 	superuser, replicates bool
@@ -188,6 +191,15 @@ func (c PoolCatalog) namesNow(ctx context.Context, conn *pgxpool.Conn) (names, e
 	return found, err
 }
 
+// learnNames is for a database that was just made. Its website can fill the room for locks
+// before the next look, and then PostgreSQL does not say any more whose connections these are.
+func (c PoolCatalog) learnNames(ctx context.Context) {
+	_ = c.watched(ctx, func(ctx context.Context, conn *pgxpool.Conn) error {
+		_, err := c.namesNow(ctx, conn)
+		return err
+	})
+}
+
 // ordinary are the roles that are neither a superuser nor for copies of the server.
 func (n names) ordinary() []uint32 {
 	out := make([]uint32, 0, len(n.roles))
@@ -199,18 +211,20 @@ func (n names) ordinary() []uint32 {
 	return out
 }
 
-// complete puts the names to the numbers. A role that is not known yet is somebody else's.
+// complete puts the names to the numbers. What has no name yet is not one of a project.
 func (n names) complete(facts *SessionFacts, database, role uint32) {
-	facts.Database = n.bases[database].name
+	base, baseKnown := n.bases[database]
+	one, roleKnown := n.roles[role]
+	facts.Database, facts.User, facts.Superuser, facts.Replicates = base.name, one.name, one.superuser, one.replicates
 	if role == 0 {
 		return
 	}
-	one, known := n.roles[role]
-	if !known {
-		facts.User, facts.Backend = "?", ""
-		return
+	if !baseKnown && database != 0 {
+		facts.Database, facts.Backend = unnamed, ""
 	}
-	facts.User, facts.Superuser, facts.Replicates = one.name, one.superuser, one.replicates
+	if !roleKnown {
+		facts.User, facts.Backend = unnamed, ""
+	}
 }
 
 // LockUse also lets PostgreSQL go once through what the page Activity asks, about the

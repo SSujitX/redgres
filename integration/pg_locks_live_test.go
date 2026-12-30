@@ -173,26 +173,51 @@ func TestLiveOneWebsiteTakesTheRoomForLocks(t *testing.T) {
 		cutOff(t, "the busy program", conn, done)
 	})
 
-	// Each has only a few more than PostgreSQL makes room for with a connection.
-	t.Run("many connections", func(t *testing.T) {
+	// The console made it after its last look, and the room is full before the next one.
+	t.Run("a new website", func(t *testing.T) {
 		console := console(t)
-		mustExec(t, l.super, "ALTER ROLE "+owner+" CONNECTION LIMIT -1")
-		var share, most int
-		if err := l.super.QueryRow(ctx, "SELECT current_setting('max_locks_per_transaction')::int, current_setting('max_connections')::int").Scan(&share, &most); err != nil {
-			t.Fatal(err)
+		blog, writer := "blog_"+liveSuffix(t), "app_blog_"+liveSuffix(t)
+		l.dropLater(t, []string{blog}, []string{writer})
+		made, err := console.svc.Create(ctx, blog, writer)
+		if err != nil {
+			t.Fatalf("Create: %v", err)
 		}
-		opened := 0
+		conn := livePGConn(t, l.host, l.port, blog, writer, made.Password)
+		takeRoom(t, conn, advisory, 1000)
+		if got := use(t, console); got.Percent < 90 || got.Database != blog || got.User != writer {
+			t.Fatalf("LockUse = %+v", got)
+		}
 		all := console.activity(t)
-		for ; all.Locks.Percent < 50; all = console.activity(t) {
-			if opened++; opened > most*3/4 {
-				t.Fatalf("%d connections take %d%%", opened, all.Locks.Percent)
+		one, seen := sessionOf(all, conn)
+		if !seen || one.Database != blog || one.User != writer || !one.MayEnd {
+			t.Fatalf("holder = %+v of %+v", one, all)
+		}
+		if ended, err := console.svc.EndConnection(ctx, sessionID(t, one)); err != nil || !ended.Stopped {
+			t.Fatalf("end = %+v %v", ended, err)
+		}
+	})
+
+	// Somebody else made it, so the console does not know its names. It says so, and lets it be.
+	t.Run("a database that has no name yet", func(t *testing.T) {
+		console := console(t)
+		blog := "blog_" + liveSuffix(t)
+		l.dropLater(t, []string{blog}, nil)
+		mustExec(t, l.super, "CREATE DATABASE "+blog+" OWNER "+owner)
+		conn := livePGConn(t, l.host, l.port, blog, owner, created.Password)
+		takeRoom(t, conn, advisory, 1000)
+		if got := use(t, console); got.Percent < 90 || got.Database != "" || got.User != owner {
+			t.Fatalf("LockUse = %+v", got)
+		}
+		all := console.activity(t)
+		if one, seen := sessionOf(all, conn); !seen || one.Database != "?" || one.User != owner || one.Who != postgresadmin.SessionOther || one.MayEnd {
+			t.Fatalf("holder = %+v of %+v", one, all)
+		}
+		for _, base := range all.Connections.Databases {
+			if base.Database == "" || base.Database == "?" && base.Project {
+				t.Fatalf("connections = %+v", all.Connections)
 			}
-			mustExec(t, open(t), fmt.Sprintf(advisory, 1, share+5))
 		}
-		if len(all.Sessions) != opened {
-			t.Fatalf("%d of %d connections are there: %+v", len(all.Sessions), opened, all.Sessions)
-		}
-		end(t, console, all.Sessions[0])
+		mustExec(t, l.super, fmt.Sprintf("SELECT pg_terminate_backend(%d, 10000)", conn.PgConn().PID()))
 	})
 
 	// It belongs to no connection, so nobody can be named, least of all the console.
@@ -214,6 +239,28 @@ func TestLiveOneWebsiteTakesTheRoomForLocks(t *testing.T) {
 			}
 		})
 	}
+
+	// Each has only a few more than PostgreSQL makes room for with a connection.
+	t.Run("many connections", func(t *testing.T) {
+		console := console(t)
+		mustExec(t, l.super, "ALTER ROLE "+owner+" CONNECTION LIMIT -1")
+		var share, most int
+		if err := l.super.QueryRow(ctx, "SELECT current_setting('max_locks_per_transaction')::int, current_setting('max_connections')::int").Scan(&share, &most); err != nil {
+			t.Fatal(err)
+		}
+		opened := 0
+		all := console.activity(t)
+		for ; all.Locks.Percent < 50; all = console.activity(t) {
+			if opened++; opened > most*3/4 {
+				t.Fatalf("%d connections take %d%%", opened, all.Locks.Percent)
+			}
+			mustExec(t, open(t), fmt.Sprintf(advisory, 1, share+5))
+		}
+		if len(all.Sessions) != opened {
+			t.Fatalf("%d of %d connections are there: %+v", len(all.Sessions), opened, all.Sessions)
+		}
+		end(t, console, all.Sessions[0])
+	})
 
 	// The console starts while there is no room. It cannot sign in, and the alert says why.
 	t.Run("no connection", func(t *testing.T) {
