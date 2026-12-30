@@ -50,7 +50,7 @@ func from(files []*os.File) *Set {
 			_ = listener.Close()
 			continue
 		}
-		set.held = append(set.held, listener)
+		set.held = append(set.held, held{listener})
 	}
 	return set
 }
@@ -74,6 +74,20 @@ func (s *Set) Listen(network, address string) (net.Listener, error) {
 		s.own = append(s.own, address)
 	}
 	return listener, err
+}
+
+// held leaves out who gave up while the console did not run. The request still waits in the
+// socket, and to delete something minutes after the owner turned away would be a surprise.
+type held struct{ net.Listener }
+
+func (l held) Accept() (net.Conn, error) {
+	for {
+		conn, err := l.Listener.Accept()
+		if err != nil || !gaveUp(conn) {
+			return conn, err
+		}
+		_ = conn.Close()
+	}
 }
 
 // port makes addresses equal that are the same to net.Listen: 0.0.0.0 and :: both listen on
