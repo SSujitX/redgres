@@ -555,6 +555,19 @@ redgres_dpkg_finish_interrupted() {
   made=/etc/postgresql-common/root.crt
   ! redgres_file_is_lost "${made}" || { /usr/bin/rm -f "${made}" &&
     redgres_run_quiet dpkg-reconfigure redgres_dpkg_run /usr/sbin/dpkg-reconfigure -fnoninteractive postgresql-common; }
+  redgres_dpkg_fix_postgres_gecos || return 1
+}
+
+# A power cut during the first run of systemd-sysusers can make the postgres user without the
+# comment that the package declares; sysusers never changes a user that is there already. A smooth
+# installation has the comment, so it is set to match. Only when the file that declares it is whole.
+redgres_dpkg_fix_postgres_gecos() {
+  local conf='/usr/lib/sysusers.d/postgresql-common.conf' gecos have
+  [[ -f "${conf}" ]] && ! redgres_file_is_lost "${conf}" || return 0
+  have="$(/usr/bin/getent passwd postgres)" || return 0
+  gecos="$(/usr/bin/sed -n 's/^u[[:space:]]\{1,\}postgres[[:space:]]\{1,\}[^[:space:]]\{1,\}[[:space:]]\{1,\}"\([^"]*\)".*/\1/p' "${conf}")"
+  [[ -n "${gecos}" && "$(printf '%s' "${have}" | /usr/bin/cut -d: -f5)" != "${gecos}" ]] || return 0
+  redgres_run_quiet 'usermod postgres' /usr/sbin/usermod -c "${gecos}" postgres || return 1
 }
 
 # ARGS: PACKAGE [newest]. One that is there stays as it is, also one that the owner holds back.

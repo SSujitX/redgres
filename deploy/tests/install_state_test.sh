@@ -2856,6 +2856,24 @@ t 'settings of postgresql-common that a power cut took come back before a script
   grep -q "dpkg-reconfigure -fnoninteractive postgresql-common$" "${W}/again"
   # The folders that a script makes are open to those who need them, as when apt runs it.
   umask 077; [[ "$(redgres_dpkg_run /bin/sh -c umask)" == 0022 && "$(umask)" == 0077 ]]'
+t 'the postgres user keeps its comment when a power cut hit the first run of sysusers' '
+  conf="${W}/sysusers.conf"
+  printf "%s\n" "u postgres - \"PostgreSQL administrator\" /var/lib/postgresql /bin/bash" "m postgres ssl-cert" >"${conf}"
+  eval "$(declare -f redgres_dpkg_fix_postgres_gecos | sed "s#/usr/lib/sysusers.d/postgresql-common.conf#${conf}#")"
+  /usr/bin/getent() { [[ "$1 $2" == "passwd postgres" ]] || return 2; grep "^postgres:" "${W}/passwd" || return 2; }
+  /usr/sbin/usermod() { [[ "$1" == -c ]] && sed -i "s#^\(postgres:x:[0-9]*:[0-9]*:\)[^:]*#\1$2#" "${W}/passwd"; echo "$*" >>"${W}/umod"; }
+  redgres_run_quiet() { shift; "$@"; }
+  echo "postgres:x:103:105::/var/lib/postgresql:/bin/bash" >"${W}/passwd"
+  redgres_dpkg_fix_postgres_gecos
+  [[ "$(grep "^postgres:" "${W}/passwd")" == "postgres:x:103:105:PostgreSQL administrator:/var/lib/postgresql:/bin/bash" ]]
+  # Once it is right it is left alone, and a file a power cut emptied is not read.
+  rm -f "${W}/umod"; redgres_dpkg_fix_postgres_gecos; [[ ! -e "${W}/umod" ]]
+  echo "postgres:x:103:105::/var/lib/postgresql:/bin/bash" >"${W}/passwd"; printf "\0\0" >"${conf}"
+  redgres_dpkg_fix_postgres_gecos
+  [[ "$(grep "^postgres:" "${W}/passwd")" == "postgres:x:103:105::/var/lib/postgresql:/bin/bash" && ! -e "${W}/umod" ]]
+  # No user yet, nothing is done.
+  printf "%s\n" "u postgres - \"PostgreSQL administrator\" /var/lib/postgresql /bin/bash" >"${conf}"; : >"${W}/passwd"
+  redgres_dpkg_fix_postgres_gecos; [[ ! -e "${W}/umod" ]]'
 t 'AlmaLinux: firewalld starts without the zone that a power cut left empty, and keeps those of the owner' '
   mkdir -p "${W}/wall/"{zones,policies}; mkdir -m 700 "${W}/state"; printf "path /etc/firewalld/zones/home.xml\nend\n" >"${W}/state/before"
   eval "$(declare -f redgres_firewalld_finish_interrupted | sed "s#in /etc/firewalld/#in ${W}/wall/#; s#path \${file}#path /etc/firewalld/\${file\#${W}/wall/}#")"
