@@ -3,6 +3,8 @@ package hostterm
 import (
 	"bytes"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"syscall"
@@ -22,6 +24,11 @@ func startReal(t *testing.T) *realShell {
 	t.Helper()
 	if os.Geteuid() != 0 {
 		t.Skip("needs root")
+	}
+	// A shell takes over what this program ignores, and after nohup that is the hang-up. systemd starts
+	// the helper without it. A signal that somebody waits for counts again, in the shell too.
+	if signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
 	}
 	sh, err := startShell(120, 32)
 	if err != nil {
@@ -63,11 +70,20 @@ func (r *realShell) want(pattern string) []string {
 }
 
 func TestLoginShellOfRoot(t *testing.T) {
+	// Not the language of this machine: it can be any.
+	before := envFiles
+	t.Cleanup(func() { envFiles = before })
+	envFiles = []string{filepath.Join(t.TempDir(), "locale")}
+	if err := os.WriteFile(envFiles[0], []byte("LANG=\"C.utf8\"\nLC_TIME=C.utf8\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	r := startReal(t)
 	r.typeLine(`shopt -q login_shell && echo "login=$?" "me=$(id -un)" "home=$HOME" "in=$PWD" "term=$TERM" "size=$(stty size)" "web=$REDGRES_TERMINAL"`)
 	r.want(`login=0 me=root home=/root in=/root term=xterm-256color size=32 120 web=1`)
-	r.typeLine(`tty; echo "lang=$LANG ü"; echo "$PATH"`)
-	r.want(`/dev/pts/\d+\r\nlang=C.UTF-8 ü\r\n/usr/local/sbin:`)
+	// The tty of Ubuntu 26.04 ends without a new line.
+	r.typeLine(`echo "tty=$(tty)"; echo "lang=$LANG ü"; echo "$PATH"`)
+	// The machine can have another language, and folders of its own in front of the usual ones.
+	r.want(`tty=/dev/pts/\d+\r\nlang=\S+(?i:utf-?8) ü\r\n(?:\S+:)?/usr/local/sbin:`)
 	// SIGPIPE has to end a writer quietly, as in any other shell.
 	r.typeLine(`yes | head -1; echo "pipe=${PIPESTATUS[0]}"`)
 	r.want(`pipe=141`)
@@ -78,8 +94,8 @@ func TestLoginShellOfRoot(t *testing.T) {
 	if err := r.Resize(90, 20); err != nil {
 		t.Fatal(err)
 	}
-	r.typeLine(`echo "now=$(stty size)"`)
-	r.want(`now=20 90`)
+	r.typeLine(`echo "now=$(stty size)" "times=$LC_TIME"`)
+	r.want(`now=20 90 times=C\.utf8`)
 	r.typeLine("exit 7")
 	if code := r.Wait(); code != 7 {
 		t.Fatalf("exit code = %d", code)

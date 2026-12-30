@@ -42,9 +42,10 @@ class Terminal:
         environment = {name: value for name, value in environment.items() if value is not None}
         self.pid, self.fd = pty.fork()
         if self.pid == 0:
-            # Tests that a shell started with "&" have these switched off, and so would
-            # everything below them. A real terminal starts nothing like that.
-            for name in (signal.SIGINT, signal.SIGQUIT):
+            # Tests that a shell started with "&" have these switched off, and those that
+            # nohup started the last one, and so would everything below them. A real terminal
+            # starts nothing like that.
+            for name in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP):
                 signal.signal(name, signal.SIG_DFL)
             os.execvpe(command[0], command, environment)
         self.resize(cols, rows)
