@@ -171,15 +171,17 @@ redgres_extract_release_staging() {
   fi
 }
 
+# Without -x: that says no to every program where /tmp is mounted noexec. Nothing is started
+# here, and redgres_stage_release_dir gives it the right.
 redgres_locate_extracted_binary() {
   local staging="$1"
-  if [[ -f "${staging}/redgres" && -x "${staging}/redgres" && ! -L "${staging}/redgres" ]]; then
+  if [[ -f "${staging}/redgres" && ! -L "${staging}/redgres" ]]; then
     printf '%s' "${staging}/redgres"
     return 0
   fi
   local nested
   nested="$(/usr/bin/find "${staging}" -maxdepth 2 -type f -name redgres 2>/dev/null | /usr/bin/head -n 1 || true)"
-  [[ -n "${nested}" && -x "${nested}" && ! -L "${nested}" ]] || redgres_die 'release archive is missing redgres binary'
+  [[ -n "${nested}" && ! -L "${nested}" ]] || redgres_die 'release archive is missing redgres binary'
   printf '%s' "${nested}"
 }
 

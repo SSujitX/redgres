@@ -1390,6 +1390,11 @@ steps='
   put_in_order() { before "finish_restore 1.5.0" "stop redgres.service"; before "stop redgres.service" "drop_backup_requests 1.5.0"; at "fit_older_backup_timer 1.5.0" >/dev/null; }
   REDGRES_OPT_ROOT=/opt/redgres REDGRES_UNFINISHED=0
 '
+t 'a release is taken also where /tmp is mounted noexec' '
+  # There -x says no to every file, as to one without the right.
+  mkdir -p "${W}/flat" "${W}/deep/redgres_1" "${W}/link"; echo program >"${W}/flat/redgres"; echo program >"${W}/deep/redgres_1/redgres"
+  [[ "$(redgres_locate_extracted_binary "${W}/flat")" == "${W}/flat/redgres" && "$(redgres_locate_extracted_binary "${W}/deep")" == "${W}/deep/redgres_1/redgres" ]]
+  ln -s /bin/sh "${W}/link/redgres"; fails redgres_locate_extracted_binary "${W}/link"; said "release archive is missing redgres binary"'
 t 'an update to a version without restores finishes the last one, and leaves no request' "${steps}"'
   program "${W}/from" "backup run"; echo 1.4.0 >"${W}/from/VERSION"
   ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; [[ "$(readlink "${link}")" == "${releases}/1.4.0" ]]; put_in_order
