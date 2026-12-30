@@ -537,9 +537,15 @@ func (s *Server) handleConfirm(w http.ResponseWriter, r *http.Request) {
 		s.writeDecodeError(w, r, err)
 		return
 	}
-	if s.reauthenticate(w, r, body.OwnerPassword, "owner.confirm", sessionFrom(r).Username, nil) {
-		w.WriteHeader(http.StatusNoContent)
+	owner := sessionFrom(r).Username
+	if !s.reauthenticate(w, r, body.OwnerPassword, "owner.confirm", owner, nil) {
+		return
 	}
+	if err := s.recordCall(r, "owner.confirm", owner, "success", nil); err != nil {
+		s.writeStorageError(w, r)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // requireProof stops a request for a saved password when the owner password was typed too

@@ -78,3 +78,7 @@ Forbidden in SQLite `result_json` / `error_json` and in GET JSON: password, cred
 - Duplicate POST is 202 after enqueue. Crash during TEMPLATE cannot safely retry CREATE DATABASE; interrupted work is inspected, not blindly retried.
 - Multi-instance HA still requires a future ADR (leases/heartbeats).
 - Audit `postgres.database.duplicate` stays in the worker (backend-integration), fail-closed after cluster+vault. Optional metadata key `operation_id`. Audit failure after worker success keeps `succeeded` and does not compensate a complete clone.
+
+### Every end of a copy is in the audit log (2026-12-30, 1.6.3)
+
+The worker wrote an event only when a copy had succeeded, so a copy that failed was nowhere in the audit log. Now the store of the operations writes them: `started` in the transaction that accepts the copy, and one end (`success`, `failure`, or `no_answer` for `indeterminate`) in the transaction that ends it. The worker writes none any more. Nothing in the tables changed. A copy that 1.6.2 accepted has no `started` and gets its end all the same; one that 1.6.3 accepted and 1.6.2 ends after a rollback gets its end only when it succeeds.

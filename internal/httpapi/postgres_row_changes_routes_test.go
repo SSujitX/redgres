@@ -170,8 +170,8 @@ func TestPostgresRowChangesAreOffBeforeTheBodyIsRead(t *testing.T) {
 			t.Errorf("%s %s = %d %+v", tc.method, tc.path, rec.Code, got)
 		}
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Errorf("a refused change was audited: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+4 {
+		t.Errorf("audit events of four refused changes: %d -> %d", before, after)
 	}
 
 	// The owner's own switch opens inserts and edits, and nothing else.
@@ -280,20 +280,21 @@ func TestPostgresRowsUpdateLimits(t *testing.T) {
 		}
 		return "[" + strings.Join(items, ",") + "]"
 	}
-	for _, changes := range []string{
+	refused := []string{
 		`[]`, `null`, many(101),
 		`[{"ref":"5.16384.16390.0.1.700","set":{}}]`,
 		`[{"ref":"5.16384.16390.0.1.700"}]`,
 		`[{"ref":"nope","set":{"name":"x"}}]`,
 		`[{"ref":"5.16384.16390.0.1.700","set":{"name":"x"}},{"ref":"5.16384.16390.0.1.700","set":{"id":"2"}}]`,
-	} {
+	}
+	for _, changes := range refused {
 		rec := call(h, http.MethodPatch, postgresItemsPath+"/rows", cookie, csrf, patchJSON(ownerPassword, changes))
 		if rec.Code != http.StatusBadRequest || errorOf(t, rec).Fields["changes"] != "invalid" {
 			t.Errorf("%.60s = %d %s", changes, rec.Code, rec.Body.String())
 		}
 	}
-	if cat.LastChangeKey != "" || countAuditEvents(t, srv) != before {
-		t.Error("an invalid request was used or audited")
+	if cat.LastChangeKey != "" || countAuditEvents(t, srv) != before+len(refused) {
+		t.Error("an invalid request was used, or not written down")
 	}
 	// The largest batch passes the checks and fits the body limit.
 	if rec := call(h, http.MethodPatch, postgresItemsPath+"/rows", cookie, csrf, patchJSON(ownerPassword, many(100))); rec.Code != http.StatusConflict {

@@ -219,14 +219,15 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 	defer cancel()
 	actor := actorFrom(r)
 	meta := redisCreateAuditMeta(body.Username, body.KeyPattern, body.Preset, body.QueueKind)
+	if redisadmin.ValidateUsername(body.Username) == nil {
+		callIsAbout(r, body.Username, meta)
+	}
 	if s.redis == nil {
-		_ = s.audit.Record(actor, "redis.user.create", body.Username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	created, err := s.redis.CreateUser(ctx, body.Username, body.KeyPattern, body.Preset, body.QueueKind, body.Commands)
 	if err != nil {
-		_ = s.audit.Record(actor, "redis.user.create", body.Username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeRedisCreateError(w, r, err)
 		return
 	}
@@ -272,14 +273,13 @@ func (s *Server) handleRedisUserPatch(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	actor := actorFrom(r)
 	meta := redisUpdateAuditMeta(username, body.KeyPattern, body.Preset, body.QueueKind)
+	callIsAbout(r, username, meta)
 	if s.redis == nil {
-		_ = s.audit.Record(actor, "redis.user.update", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisUnavailableMessage)
 		return
 	}
 	user, err := s.redis.UpdatePermissions(ctx, username, body.KeyPattern, body.Preset, body.QueueKind, body.Commands, body.DropRules)
 	if err != nil {
-		_ = s.audit.Record(actor, "redis.user.update", username, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeRedisUpdateError(w, r, err)
 		return
 	}
@@ -487,8 +487,8 @@ func (s *Server) writeRedisUpdateError(w http.ResponseWriter, r *http.Request, e
 
 func redisUpdateAuditMeta(username, keyPattern, preset, queueKind string) map[string]any {
 	meta := map[string]any{"username": username}
-	if keyPattern != "" {
-		meta["key_pattern"] = keyPattern
+	if pattern, err := redisadmin.NormalizePrefix(keyPattern); err == nil {
+		meta["key_pattern"] = pattern
 	}
 	switch preset {
 	case redisadmin.PresetApp, redisadmin.PresetCacheReadWrite, redisadmin.PresetReadOnly, redisadmin.PresetCustom:
@@ -527,9 +527,9 @@ func (s *Server) writeRedisCreateError(w http.ResponseWriter, r *http.Request, e
 }
 
 func redisCreateAuditMeta(username, keyPattern, preset, queueKind string) map[string]any {
-	meta := map[string]any{
-		"username":    username,
-		"key_pattern": keyPattern,
+	meta := map[string]any{"username": username}
+	if pattern, err := redisadmin.NormalizePrefix(keyPattern); err == nil {
+		meta["key_pattern"] = pattern
 	}
 	if preset == "" {
 		preset = redisadmin.PresetCacheReadWrite

@@ -1078,7 +1078,7 @@ func TestRedisUserEnableDisable200NoStore(t *testing.T) {
 	}
 }
 
-func TestRedisUserEnableInvalidUsernameNoEchoNoAudit(t *testing.T) {
+func TestRedisUserEnableInvalidUsernameNoEcho(t *testing.T) {
 	mem := &redisadmin.MemoryClient{ACLLines: []string{enableUserACLLine}}
 	srv := testServerWithRedis(t, redisadmin.NewService(mem))
 	seedOwner(t, srv)
@@ -1111,8 +1111,8 @@ func TestRedisUserEnableInvalidUsernameNoEchoNoAudit(t *testing.T) {
 	if len(mem.ACLSetUserCalls) != 0 {
 		t.Fatalf("SETUSER on invalid username: %#v", mem.ACLSetUserCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("400 wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+len(cases) {
+		t.Fatalf("400, audit events: %d -> %d", before, after)
 	}
 }
 
@@ -1438,14 +1438,13 @@ func TestRedisUserRotate200Envelope(t *testing.T) {
 	seedOwner(t, srv)
 	h := srv.Handler()
 	cookie, csrf := login(t, h)
-	before := countAuditEvents(t, srv)
-
 	// Nobody chooses the password.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, authed(http.MethodPost, rotatePath, cookie, csrf, `{"password":"canary-secret"}`))
 	if rec.Code != http.StatusBadRequest || len(mem.ACLSetUserCalls) != 0 || strings.Contains(rec.Body.String(), "canary-secret") {
 		t.Fatalf("a password of its own: %d %s", rec.Code, rec.Body.Bytes())
 	}
+	before := countAuditEvents(t, srv)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, authed(http.MethodPost, rotatePath, cookie, csrf, ""))
 	if rec.Code != http.StatusOK {
@@ -1539,7 +1538,7 @@ func TestRedisUserRotateIncludesPublicURLWhenHostAndPortSet(t *testing.T) {
 	}
 }
 
-func TestRedisUserRotateInvalidUsernameNoEchoNoAudit(t *testing.T) {
+func TestRedisUserRotateInvalidUsernameNoEcho(t *testing.T) {
 	mem := &redisadmin.MemoryClient{ACLLines: []string{enableUserACLLine}}
 	srv := testServerWithRedis(t, redisadmin.NewService(mem))
 	seedOwner(t, srv)
@@ -1572,8 +1571,8 @@ func TestRedisUserRotateInvalidUsernameNoEchoNoAudit(t *testing.T) {
 	if len(mem.ACLSetUserCalls) != 0 {
 		t.Fatalf("SETUSER on invalid username: %#v", mem.ACLSetUserCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("400 wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+len(cases) {
+		t.Fatalf("400, audit events: %d -> %d", before, after)
 	}
 }
 
@@ -2089,8 +2088,7 @@ func TestRedisUserPatchUnknownFieldsAndValidation(t *testing.T) {
 	if len(mem.ACLSetUserCalls) != 0 {
 		t.Fatalf("SETUSER on validation reject: %#v", mem.ACLSetUserCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before+9 {
-		// path validation and unknown-field/decode errors must not audit; service field errors do.
+	if after := countAuditEvents(t, srv); after != before+len(cases) {
 		t.Fatalf("audit events = %d -> %d", before, after)
 	}
 }
@@ -2474,7 +2472,7 @@ func TestRedisUserDeleteRequiresCSRF(t *testing.T) {
 	}
 }
 
-func TestRedisUserDeleteConfirmationMismatchNoAuditNoRedis(t *testing.T) {
+func TestRedisUserDeleteConfirmationMismatchNoRedis(t *testing.T) {
 	mem := &redisadmin.MemoryClient{ACLLines: []string{enableUserACLLine}}
 	srv := testServerWithRedis(t, redisadmin.NewService(mem))
 	seedOwner(t, srv)
@@ -2505,8 +2503,8 @@ func TestRedisUserDeleteConfirmationMismatchNoAuditNoRedis(t *testing.T) {
 	if len(mem.ACLDelUserCalls) != 0 || mem.ACLListCalls != 0 {
 		t.Fatalf("Redis on confirmation fail: del=%#v list=%d", mem.ACLDelUserCalls, mem.ACLListCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("confirmation wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+3 {
+		t.Fatalf("confirmation, audit events: %d -> %d", before, after)
 	}
 }
 
@@ -2532,8 +2530,8 @@ func TestRedisUserDeleteUnknownFieldNoRedis(t *testing.T) {
 	if len(mem.ACLDelUserCalls) != 0 {
 		t.Fatalf("DELUSER on unknown field: %#v", mem.ACLDelUserCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("unknown field wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+1 {
+		t.Fatalf("unknown field, audit events: %d -> %d", before, after)
 	}
 }
 
@@ -2783,7 +2781,7 @@ func TestRedisUserDelete200RequestIDOnly(t *testing.T) {
 	}
 }
 
-func TestRedisUserDeleteInvalidUsernameNoEchoNoAudit(t *testing.T) {
+func TestRedisUserDeleteInvalidUsernameNoEcho(t *testing.T) {
 	mem := &redisadmin.MemoryClient{ACLLines: []string{enableUserACLLine}}
 	srv := testServerWithRedis(t, redisadmin.NewService(mem))
 	seedOwner(t, srv)
@@ -2816,8 +2814,8 @@ func TestRedisUserDeleteInvalidUsernameNoEchoNoAudit(t *testing.T) {
 	if len(mem.ACLDelUserCalls) != 0 {
 		t.Fatalf("DELUSER on invalid username: %#v", mem.ACLDelUserCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("400 wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+len(cases) {
+		t.Fatalf("400, audit events: %d -> %d", before, after)
 	}
 }
 

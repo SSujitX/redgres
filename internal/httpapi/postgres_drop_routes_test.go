@@ -133,8 +133,8 @@ func TestPostgresDropFlagOffBeforeDecode(t *testing.T) {
 	if cat.DropCalls != 0 || cat.TerminateCalls != 0 || cat.DropDatabaseCalls != 0 {
 		t.Fatalf("PostgreSQL on flag off: drop=%d terminate=%d compensate=%d", cat.DropCalls, cat.TerminateCalls, cat.DropDatabaseCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("flag off wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+1 {
+		t.Fatalf("flag off, audit events: %d -> %d", before, after)
 	}
 }
 
@@ -193,12 +193,12 @@ func TestPostgresDropUnknownFields(t *testing.T) {
 	if cat.DropCalls != 0 || cat.TerminateCalls != 0 {
 		t.Fatalf("SQL on unknown field: drop=%d terminate=%d", cat.DropCalls, cat.TerminateCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("unknown field wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+6 {
+		t.Fatalf("unknown field, audit events: %d -> %d", before, after)
 	}
 }
 
-func TestPostgresDropConfirmationMismatchNoAudit(t *testing.T) {
+func TestPostgresDropConfirmationMismatch(t *testing.T) {
 	cat := dropCatalog()
 	srv := dropServer(t, cat, true)
 	seedOwner(t, srv)
@@ -229,8 +229,8 @@ func TestPostgresDropConfirmationMismatchNoAudit(t *testing.T) {
 	if cat.DropCalls != 0 || cat.TerminateCalls != 0 {
 		t.Fatalf("PostgreSQL on confirmation fail: drop=%d terminate=%d", cat.DropCalls, cat.TerminateCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("confirmation wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+3 {
+		t.Fatalf("confirmation, audit events: %d -> %d", before, after)
 	}
 }
 

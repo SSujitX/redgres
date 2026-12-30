@@ -121,8 +121,8 @@ func TestPostgresDuplicateUnknownFieldIs400(t *testing.T) {
 	if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.database.duplicate'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
-		t.Fatalf("unknown field must not audit: %d", n)
+	if n != 5 {
+		t.Fatalf("events of five refused calls: %d", n)
 	}
 }
 
@@ -622,7 +622,7 @@ func TestPostgresDuplicateWorkerSucceedsWithoutPOSTCredential(t *testing.T) {
 	if !ok {
 		t.Fatal("postgres inventory must be *Service")
 	}
-	if err := postgresadmin.RunQueuedDuplicates(context.Background(), srv.operations, svc, srv.audit); err != nil {
+	if err := postgresadmin.RunQueuedDuplicates(context.Background(), srv.operations, svc); err != nil {
 		t.Fatal(err)
 	}
 	if cat.CreateDatabaseTemplateCalls != 1 || cat.InsertCalls != 1 {

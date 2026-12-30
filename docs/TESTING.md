@@ -27,6 +27,7 @@
 - `Cache-Control: no-store` on every credential-bearing response and error path.
 - Protected/destructive confirmations and reauthentication.
 - No credential in GET responses or audit metadata.
+- Every changing route of the catalogue once so that it succeeds and once so that it is refused: both leave an audit event with who, what, which request and from where, and no event holds a value that was sent. A route without an entry in `changingCalls` (`internal/httpapi/change_audit_test.go`) fails the test.
 
 ### Frontend tests
 

@@ -76,8 +76,8 @@ func TestPostgresTruncateFlagOffBeforeDecode(t *testing.T) {
 	if cat.TruncateCalls != 0 || cat.LastTablesDB != "" {
 		t.Fatalf("PostgreSQL on flag off: calls=%d tables=%q", cat.TruncateCalls, cat.LastTablesDB)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("flag off wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+1 {
+		t.Fatalf("flag off, audit events: %d -> %d", before, after)
 	}
 }
 
@@ -135,12 +135,12 @@ func TestPostgresTruncateUnknownFields(t *testing.T) {
 	if cat.TruncateCalls != 0 {
 		t.Fatalf("SQL on unknown field: %d", cat.TruncateCalls)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("unknown field wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+5 {
+		t.Fatalf("unknown field, audit events: %d -> %d", before, after)
 	}
 }
 
-func TestPostgresTruncateConfirmationMismatchNoAudit(t *testing.T) {
+func TestPostgresTruncateConfirmationMismatch(t *testing.T) {
 	cat := truncateCatalog()
 	srv := truncateServer(t, cat, true)
 	seedOwner(t, srv)
@@ -171,8 +171,8 @@ func TestPostgresTruncateConfirmationMismatchNoAudit(t *testing.T) {
 	if cat.TruncateCalls != 0 || cat.LastTablesDB != "" {
 		t.Fatalf("PostgreSQL on confirmation fail: calls=%d tables=%q", cat.TruncateCalls, cat.LastTablesDB)
 	}
-	if after := countAuditEvents(t, srv); after != before {
-		t.Fatalf("confirmation wrote audit: %d -> %d", before, after)
+	if after := countAuditEvents(t, srv); after != before+3 {
+		t.Fatalf("confirmation, audit events: %d -> %d", before, after)
 	}
 }
 

@@ -154,7 +154,7 @@ func TestPostgresRotateSuccessEnvelope(t *testing.T) {
 	}
 }
 
-func TestPostgresRotateUnknownFieldIs400NoAudit(t *testing.T) {
+func TestPostgresRotateUnknownFieldIs400(t *testing.T) {
 	fx := loadPython49(t)
 	cat := rotateMemory(t)
 	srv := rotateServer(t, cat, secrets.DeriveVaultKey(fx.SessionSecret))
@@ -180,12 +180,12 @@ func TestPostgresRotateUnknownFieldIs400NoAudit(t *testing.T) {
 	if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.credential.rotate'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
+	if n != 1 {
 		t.Fatalf("audit count = %d", n)
 	}
 }
 
-func TestPostgresRotateConfirmationMismatchIs400NoAudit(t *testing.T) {
+func TestPostgresRotateConfirmationMismatchIs400(t *testing.T) {
 	fx := loadPython49(t)
 	cat := rotateMemory(t)
 	srv := rotateServer(t, cat, secrets.DeriveVaultKey(fx.SessionSecret))
@@ -214,7 +214,7 @@ func TestPostgresRotateConfirmationMismatchIs400NoAudit(t *testing.T) {
 	if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.credential.rotate'`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
-	if n != 0 {
+	if n != 1 {
 		t.Fatalf("audit count = %d", n)
 	}
 }

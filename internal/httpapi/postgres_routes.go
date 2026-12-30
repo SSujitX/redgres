@@ -99,15 +99,14 @@ func (s *Server) handlePostgresDatabasesCreate(w http.ResponseWriter, r *http.Re
 		s.writeErrorFields(w, r, http.StatusBadRequest, CodeValidationError, msg, fields)
 		return
 	}
+	callIsAbout(r, body.Database, map[string]any{"database": body.Database, "owner": body.Owner})
 	policy := postgresadmin.NewPolicy(s.liveConfig())
 	if policy.DatabaseDenied(body.Database) || policy.OwnerDenied(body.Owner) {
 		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 		return
 	}
 	actor := actorFrom(r)
-	meta := map[string]any{"database": body.Database, "owner": body.Owner}
 	if s.postgres == nil {
-		_ = s.audit.Record(actor, "postgres.database.create", body.Database, "failure", requestID(r), requestClientIP(r), meta)
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}

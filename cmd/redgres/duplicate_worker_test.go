@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/SSujitX/redgres/internal/audit"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/database"
 	"github.com/SSujitX/redgres/internal/operations"
@@ -56,7 +55,7 @@ func TestCopiesWaitForPostgres(t *testing.T) {
 	catalog := &postgresadmin.MemoryCatalog{PingErr: errors.New("connection refused")}
 	var log bytes.Buffer
 	worker := &duplicateWorker{store: store, pg: postgresadmin.NewService(catalog, postgresadmin.NewPolicy(config.Config{})),
-		auditor: audit.Store{DB: db}, log: slog.New(slog.NewTextHandler(&log, nil))}
+		log: slog.New(slog.NewTextHandler(&log, nil))}
 	now := time.Now()
 	for range 50 {
 		worker.tick(t.Context(), now)

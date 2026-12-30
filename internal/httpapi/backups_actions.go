@@ -33,7 +33,9 @@ const (
 	auditBackupForget   = "backup.kept.delete"
 	auditBackupDelete   = "backup.delete"
 	auditBackupDownload = "backup.download"
+	auditBackupFile     = "backup.file.send"
 	auditBackupOpen     = "backup.file.open"
+	auditBackupUnsend   = "backup.file.forget"
 
 	keptRedisName = "redis"
 

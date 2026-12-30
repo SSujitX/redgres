@@ -287,7 +287,7 @@ func (f *backupsFixture) gone(path string) {
 
 func (f *backupsFixture) audited() []string {
 	f.Helper()
-	rows, err := f.srv.db.Query(`SELECT COALESCE(actor, '') || ' ' || action || ' [' || COALESCE(target, '') || '] ' || outcome || ' ' || metadata FROM audit_events WHERE action LIKE 'backup.%' ORDER BY id`)
+	rows, err := f.srv.db.Query(`SELECT COALESCE(actor, '') || ' ' || action || ' [' || COALESCE(target, '') || '] ' || outcome || ' ' || metadata FROM audit_events WHERE action LIKE 'backup.%' AND ` + ownWords + ` ORDER BY id`)
 	if err != nil {
 		f.Fatal(err)
 	}
