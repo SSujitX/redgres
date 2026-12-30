@@ -69,6 +69,8 @@ type fakeJournal struct {
 	t    *testing.T
 	root string
 	ran  []string
+	old  bool // as in Ubuntu 22.04: the files in use do not count
+	grow int  // so many units come to the file in use before it counts
 }
 
 const unit = 64 << 10 // the size of a file is a number of these
@@ -96,9 +98,17 @@ func (j *fakeJournal) journalctl(_ context.Context, args ...string) error {
 		return fmt.Errorf("called with %q", args)
 	}
 	j.ran = append(j.ran, filepath.Base(dir)[:4])
+	if j.grow > 0 {
+		info, _ := os.Stat(filepath.Join(dir, "system.journal"))
+		j.put("var/log/journal/"+ownID+"/system.journal", int(info.Size()/unit)+j.grow)
+	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*@*"))
+	count := files
+	if !j.old {
+		count, _ = filepath.Glob(filepath.Join(dir, "*.journal*"))
+	}
 	sum := int64(0)
-	for _, f := range files {
+	for _, f := range count {
 		info, _ := os.Stat(f)
 		sum += info.Size()
 	}
@@ -134,26 +144,51 @@ func TestJournal(t *testing.T) {
 		{"what redgres.service wrote pushes nothing out", map[string]int{own + "system.journal": 8, own + "system@1.journal": 8, "var/log/journal/" + ownID + ".redgres/system@1.journal": 40}, "", 56},
 		{"but that of another machine goes", map[string]int{own + "system.journal": 8, own + "system@1.journal": 4, "var/log/journal/" + otherID + ".redgres/system@1.journal": 40}, "0123", 12},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			j := &fakeJournal{t: t, root: t.TempDir()}
-			for name, units := range c.files {
-				j.put(name, units)
-			}
-			if err := errors.Join(os.Mkdir(filepath.Join(j.root, "etc"), 0o755), os.WriteFile(filepath.Join(j.root, "etc/machine-id"), []byte(ownID+"\n"), 0o644)); err != nil {
-				t.Fatal(err)
-			}
-			var out bytes.Buffer
-			job := tidier{root: j.root, out: &out, journalctl: j.journalctl}
-			if err := job.journal(context.Background(), 16*unit); err != nil {
-				t.Fatal(err)
-			}
-			dirs, err := journals(context.Background(), j.root)
-			if err != nil || total(dirs) != int64(c.left)*unit || strings.Join(j.ran, " ") != c.ran {
-				t.Errorf("%d are left after %q, want %d after %q, %v", total(dirs)/unit, j.ran, c.left, c.ran, err)
-			}
-			if (out.Len() > 0) != (c.ran != "") {
-				t.Errorf("printed %q", &out)
-			}
-		})
+		for _, old := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, Ubuntu 22.04 %v", c.name, old), func(t *testing.T) {
+				j := &fakeJournal{t: t, root: t.TempDir(), old: old}
+				out := j.tidy(c.files)
+				dirs, err := journals(context.Background(), j.root)
+				if old { // the second round is that of the same journal
+					j.ran = slices.Compact(j.ran)
+				}
+				if err != nil || total(dirs) != int64(c.left)*unit || strings.Join(j.ran, " ") != c.ran {
+					t.Errorf("%d are left after %q, want %d after %q, %v", total(dirs)/unit, j.ran, c.left, c.ran, err)
+				}
+				if (out != "") != (c.ran != "") {
+					t.Errorf("printed %q", out)
+				}
+			})
+		}
+	}
+}
+
+// tidy makes the files and brings them under 16 units.
+func (j *fakeJournal) tidy(files map[string]int) string {
+	j.t.Helper()
+	for name, units := range files {
+		j.put(name, units)
+	}
+	if err := errors.Join(os.Mkdir(filepath.Join(j.root, "etc"), 0o755), os.WriteFile(filepath.Join(j.root, "etc/machine-id"), []byte(ownID+"\n"), 0o644)); err != nil {
+		j.t.Fatal(err)
+	}
+	var out bytes.Buffer
+	job := tidier{root: j.root, out: &out, journalctl: j.journalctl, step: unit}
+	if err := job.journal(context.Background(), 16*unit); err != nil {
+		j.t.Fatal(err)
+	}
+	return out.String()
+}
+
+// A log that runs over is when the job has most to do, and when the file in use grows meanwhile.
+func TestTheNewestJournalStaysWhileTheOneInUseGrows(t *testing.T) {
+	const own = "var/log/journal/" + ownID + "/"
+	for _, old := range []bool{false, true} {
+		j := &fakeJournal{t: t, root: t.TempDir(), old: old, grow: 1}
+		j.tidy(map[string]int{own + "system.journal": 17, own + "system@1.journal": 20})
+		left, _ := filepath.Glob(filepath.Join(j.root, own, "*@*"))
+		if len(left) != 1 || filepath.Base(left[0]) != "system@9.journal" {
+			t.Errorf("Ubuntu 22.04 %v: %q are left after %q, want the one from the rotation", old, left, j.ran)
+		}
 	}
 }
