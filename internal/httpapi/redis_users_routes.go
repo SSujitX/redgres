@@ -455,6 +455,8 @@ func (s *Server) writeRedisEnableError(w http.ResponseWriter, r *http.Request, e
 		s.writeError(w, r, http.StatusNotFound, CodeNotFound, "Not found")
 	case errors.Is(err, redisadmin.ErrInvalidUsername):
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid username")
+	case errors.Is(err, redisadmin.ErrOutcomeUnknown): // of a rotation
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeOutcomeUnknown, redisPasswordUnknown)
 	default:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisProblem(err))
 	}

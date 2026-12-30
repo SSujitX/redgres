@@ -1675,6 +1675,25 @@ func TestRedisUserRotateProtectedNotFoundUnavailable(t *testing.T) {
 	t.Run("setuser_modifier", func(t *testing.T) {
 		mem := &redisadmin.MemoryClient{
 			ACLLines:      []string{enableUserACLLine},
+	t.Run("lost_answer", func(t *testing.T) {
+		srv := testServerWithRedis(t, redisadmin.NewService(&redisadmin.MemoryClient{
+			ACLLines:      []string{enableUserACLLine},
+			ACLSetUserErr: redisadmin.ErrOutcomeUnknown,
+		}))
+		seedOwner(t, srv)
+		h := srv.Handler()
+		cookie, csrf := login(t, h)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, authed(http.MethodPost, rotatePath, cookie, csrf, ""))
+		var body errorBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusServiceUnavailable || body.Error.Code != CodeOutcomeUnknown || body.Error.Message != redisPasswordUnknown {
+			t.Fatalf("%d %+v", rec.Code, body.Error)
+		}
+		assertAuditRotateSafe(t, srv, "failure", "")
+	})
 			ACLSetUserErr: errors.New("ERR Error in ACL SETUSER modifier '>canary-secret': Syntax error"),
 		}
 		srv := testServerWithRedis(t, redisadmin.NewService(mem))

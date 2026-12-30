@@ -19,6 +19,8 @@ const saveRedisPasswordTimeout = 5 * time.Second
 
 const redisPasswordNotSaved = "Redgres has no password for this user that works. Rotate makes a new one"
 
+const redisPasswordUnknown = "Redis did not answer in time, so the password may have been changed. Reveal shows the old one if it still works."
+
 type redisConnectionBody struct {
 	Username        string                        `json:"username"`
 	SavedCredential postgresadmin.SavedCredential `json:"saved_credential" jsonschema:"present when a password was saved, and the reveal call checks whether Redis still takes it. missing when only a new password helps"`

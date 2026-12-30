@@ -2309,6 +2309,7 @@ Success `200` when SETUSER and the success audit both succeed:
 | 403 | `protected_resource` | Reserved or configured administrator. No SETUSER. Failure audit. |
 | 404 | `not_found` | Username absent from `ACL LIST`. Message `Not found`. No SETUSER. Failure audit. |
 | 503 | `dependency_unavailable` | Nil adapter, `ErrNotConfigured`, Redis failure, public-URL build failure, or audit insert fail after SETUSER. No `reason` key. Never Redis `ERR` / `err.Error()` / `>password`. |
+| 503 | `outcome_unknown` | The answer to SETUSER was lost, and `ACL LIST` does not have the new password or did not answer either. Redis may still set it. Failure audit. |
 
 The action is `redis.user.rotate`; target is the username; metadata is `username` and `persisted`, and `connections_ended` when it ended some. Passwords, URLs, and CSRF values are never audited. If SETUSER succeeds but the audit insert fails, the handler returns `503` and does not return `credential`, `password`, or `user`. Rotation invalidates the previous password immediately. If the response is lost, reveal shows the new password; when it was not saved, rotate again.
 

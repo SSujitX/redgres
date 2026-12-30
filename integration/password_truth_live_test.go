@@ -1,14 +1,19 @@
 package integration
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -158,6 +163,83 @@ func TestLiveVaultRefusesARedisPassword(t *testing.T) {
 		t.Fatal("the password was not saved")
 	}
 	post(path+"/connection/reveal", "{}", http.StatusOK)
+}
+
+// silentAfter leads to target and keeps every answer back once a request has word in it.
+func silentAfter(t *testing.T, target, word string) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	forward := func(from, to net.Conn, wanted func([]byte) bool) {
+		defer from.Close()
+		defer to.Close()
+		buffer := make([]byte, 64*1024)
+		for {
+			n, err := from.Read(buffer)
+			if err != nil {
+				return
+			}
+			if !wanted(buffer[:n]) {
+				continue
+			}
+			if _, err := to.Write(buffer[:n]); err != nil {
+				return
+			}
+		}
+	}
+	go func() {
+		for {
+			client, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", target)
+			if err != nil {
+				_ = client.Close()
+				continue
+			}
+			var silent atomic.Bool
+			go forward(server, client, func([]byte) bool { return !silent.Load() })
+			go forward(client, server, func(request []byte) bool {
+				if bytes.Contains(request, []byte(word)) {
+					silent.Store(true)
+				}
+				return true
+			})
+		}
+	}()
+	return listener.Addr().String()
+}
+
+// TestLiveRedisLosesTheAnswer: Redis took the new password and nobody heard it. The old
+// one is gone then, so the new one may not be thrown away.
+func TestLiveRedisLosesTheAnswer(t *testing.T) {
+	if _, ok := liveRedisEnv(t); !ok {
+		t.Skip(skipLiveEnv)
+	}
+	urlFile := filepath.Join(t.TempDir(), "redis-url")
+	if err := os.WriteFile(urlFile, []byte("redis://"+silentAfter(t, redisAddr(t), "resetpass")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, cookie, csrf, pgHost, pgPort, _ := buildLivePostgresHTTPServer(t, urlFile, nil)
+	username := "unheard_" + liveSuffix(t)
+	forgetLiveRedisUser(t, livePG{host: pgHost, port: pgPort}.vault(t), username)
+	path := "/api/v1/redis/users/" + username
+	if rec := liveAuthed(t, h, http.MethodPost, "/api/v1/redis/users", cookie, csrf, `{"username":"`+username+`","key_pattern":"`+username+`","preset":"app"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d", rec.Code)
+	}
+	var rotated, shown liveCredential
+	rec := liveAuthed(t, h, http.MethodPost, path+"/credentials/rotate", cookie, csrf, "{}")
+	if decodeBody(t, rec, &rotated); rec.Code != http.StatusOK || !signsInToRedis(t, username, rotated.Credential.Password) {
+		t.Fatalf("rotate = %d %+v", rec.Code, rotated.Error)
+	}
+	rec = liveAuthed(t, h, http.MethodPost, path+"/connection/reveal", cookie, csrf, "{}")
+	if decodeBody(t, rec, &shown); rec.Code != http.StatusOK || shown.Credential.Password != rotated.Credential.Password {
+		t.Fatalf("reveal = %d %+v", rec.Code, shown.Error)
+	}
 }
 
 // TestLiveTwoPasswordChangesAtOnce: two consoles on one server do not see each other's
@@ -348,6 +430,10 @@ func TestLivePasswordChangedByHand(t *testing.T) {
 			t.Fatalf("%s: %d", who, status)
 		}
 	}
+	rec = liveAuthed(t, h, http.MethodPost, path+"/credentials/rotate", cookie, csrf, `{"confirmation":"`+name+`"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "VALID UNTIL") {
+		t.Fatalf("a new password that PostgreSQL refuses: %d", rec.Code)
+	}
 	mustExec(t, live.super, "ALTER ROLE "+role+" VALID UNTIL 'infinity'")
 	shows("without an end")
 
@@ -362,7 +448,3 @@ func TestLivePasswordChangedByHand(t *testing.T) {
 		mustExec(t, live.super, change.undo)
 	}
 }
-	rec = liveAuthed(t, h, http.MethodPost, path+"/credentials/rotate", cookie, csrf, `{"confirmation":"`+name+`"}`)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "VALID UNTIL") {
-		t.Fatalf("a new password that PostgreSQL refuses: %d", rec.Code)
-	}
