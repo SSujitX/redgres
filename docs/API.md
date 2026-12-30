@@ -374,13 +374,13 @@ Every key is always present. Times are RFC 3339 UTC with optional fractional sec
 |---|---|
 | `no_connections` | The database accepts no connections (`ALLOW_CONNECTIONS false`), so it cannot be dumped |
 | `interrupted_drop` | A `DROP DATABASE` was interrupted; PostgreSQL lets nobody in, and it can only be dropped again |
-| `dump_failed` | Its dump failed or took too long |
+| `dump_failed` | Its dump failed, took too long, or had no room on the disk |
 | `restore_failed` | Its dump did not pass the restore test |
 
 | `failure_code` | Meaning |
 |---|---|
 | `not_supported` | PostgreSQL or Redis does not run on this host, its version has no tools here, or the configured port is not the installed cluster's |
-| `disk_full` | Not enough free space before the start, or the disk was about to fill up |
+| `disk_full` | Not enough free space before the start, or the disk was about to fill up. When that was during the backup, the new set has what did fit, and `failed_databases` and `without` name the rest |
 | `postgres_unavailable` | The local PostgreSQL socket did not answer |
 | `postgres_backup_failed` | The dump of the roles failed, or at least one database has no dump. When others have one, they are in a new set and `failed_databases` names the rest |
 | `redis_unavailable` | Redis or its container did not answer |

@@ -286,7 +286,8 @@ export function Backups() {
       <Cmd id="logs-backup" />
       <Terms>
         <Term name={<code>disk_full</code>}>
-          There is not enough room for the backup. Make room, or keep fewer days. When only its test does not fit, which
+          There is not enough room for the backup. Make room, or keep fewer days. When the room goes while it is made,
+          it stops in time, and what did fit is a backup that names the rest. When only its test does not fit, which
           needs about twice the largest database, the backup is made and says that nobody tested it.
         </Term>
         <Term name={<code>postgres_unavailable</code>}>PostgreSQL did not answer. Start it, then make a backup.</Term>
@@ -786,7 +787,7 @@ export function OpenBackupFile() {
           <code>brew install age</code>
         </Term>
         <Term name="Windows">
-          <code>winget install --id FiloSottile.age</code>
+          <code>winget install --id FiloSottile.age</code>, then open a new window of PowerShell.
         </Term>
       </Terms>
       <Example title="On macOS or Windows">

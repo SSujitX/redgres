@@ -371,12 +371,13 @@ export function backupEnd(run: BackupRun, backups: Backup[]): BackupEnd {
   const without = made ? lacksOf(made) : "";
   if (made && without.length > 0) {
     const reasons = [...leftOutOf(made).map(({ reason }) => whyMissing(reason)), ...made.without.map(whyWithout)];
+    const full = run.failed === "disk_full";
     return {
       kind: "partly",
       title: ["The backup is done, but without ", ...(typeof without === "string" ? [without] : without), "."],
       reason: {
-        text: reasons.length > 1 ? "They could not be saved." : sentence(reasons[0]),
-        way: made.without.some(({ reason }) => reason === "disk_full") ? "room" : "logs",
+        text: reasons.length > 1 ? "They could not be saved." : full ? "There was not enough room." : sentence(reasons[0]),
+        way: full || made.without.some(({ reason }) => reason === "disk_full") ? "room" : "logs",
       },
     };
   }

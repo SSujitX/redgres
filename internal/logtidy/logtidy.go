@@ -63,6 +63,7 @@ type tidier struct {
 	root       string
 	out        io.Writer
 	journalctl func(ctx context.Context, args ...string) error
+	step       int64 // by how much journald makes a file longer, also while this runs
 }
 
 // Run brings the logs under limit, in bytes: half of it for the journals, a
@@ -70,7 +71,7 @@ type tidier struct {
 // writes one line to out for everything it removed or shortened. A part that
 // fails does not stop the others. root is "" outside tests.
 func Run(ctx context.Context, root string, limit int64, out io.Writer) error {
-	t := tidier{root: root, out: out, journalctl: runJournalctl}
+	t := tidier{root: root, out: out, journalctl: runJournalctl, step: 8 << 20}
 	return t.run(ctx, limit)
 }
 

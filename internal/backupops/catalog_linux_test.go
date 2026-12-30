@@ -2,6 +2,7 @@ package backupops
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -29,7 +30,7 @@ func fullSet(t *testing.T, r *runner, c *catalog, inventory bool) *backupSet {
 		{backup.ArtifactKindPostgresDatabase, vaultDatabase, "postgres-0002.dump"}, {backup.ArtifactKindRedisRDB, "rdb", "redis.rdb"},
 		{backup.ArtifactKindRedisACL, "acl", "redis-users.acl"}, {backup.ArtifactKindRedgresSQLite, "state", "redgres.sqlite"},
 	} {
-		if _, err := set.add(t.Context(), file.kind, file.name, file.path, func(f *os.File) error { _, err := f.WriteString(file.name); return err }); err != nil {
+		if _, err := set.add(t.Context(), file.kind, file.name, file.path, func(_ context.Context, f *os.File) error { _, err := f.WriteString(file.name); return err }); err != nil {
 			t.Fatal(err)
 		}
 	}
