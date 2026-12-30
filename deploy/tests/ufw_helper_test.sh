@@ -159,10 +159,39 @@ ln -s /nowhere "${work}/state/bootstrap.closed"
 bash "${work}/helper.sh" >/dev/null 2>&1
 check 'a planted symlink at the marker became the regular marker file' test -f "${work}/state/bootstrap.closed" -a ! -L "${work}/state/bootstrap.closed"
 
+# The web process can ask for this job again whenever it likes. The marker of root stays the same
+# file then: taking it away first would leave a moment in which the web process puts its own there.
+seed
+: >"${FAKE_UFW}/inactive"
+printf '1\n' >"${work}/state/bootstrap.closed"
+inode="$(stat -c %i "${work}/state/bootstrap.closed")"
+bash "${work}/helper.sh" >/dev/null 2>&1
+check 'a marker of root is left alone' test "$(stat -c %i "${work}/state/bootstrap.closed"):$(state)" == "${inode}:bootstrap.closed "
+if [[ "${EUID}" -eq 0 ]]; then
+  seed
+  : >"${FAKE_UFW}/inactive"
+  printf '1\n' >"${work}/state/bootstrap.closed"
+  chown 12345:12345 "${work}/state/bootstrap.closed"
+  inode="$(stat -c %i "${work}/state/bootstrap.closed")"
+  bash "${work}/helper.sh" >/dev/null 2>&1
+  check 'one of the web process becomes a new file of root' test "$(stat -c '%u %a' "${work}/state/bootstrap.closed")" == '0 640' -a "$(stat -c %i "${work}/state/bootstrap.closed")" != "${inode}"
+fi
+# The web process makes the directory again as fast as it can. Root wins, or the job says no and the
+# request stays, so that it runs again.
+seed
+: >"${FAKE_UFW}/inactive"
+( while [[ ! -e "${work}/race-ends" ]]; do mkdir "${work}/state/bootstrap.closed" 2>/dev/null || true; done ) &
+racer="$!"
+rc=0
+bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
+: >"${work}/race-ends"
+wait "${racer}" || true
+check 'a race for the marker never ends as a false success' test "${rc}:$(find "${work}/state/bootstrap.closed" -maxdepth 0 -printf %y)" == 0:f -o "${rc}:$(find "${work}/state" -name bootstrap-ufw-remove.requested -printf %f)" == 1:bootstrap-ufw-remove.requested
+
 # The scratch file the marker is built through must have an unpredictable name. A fixed name (the
 # old .next) let a taken-over web process plant a symlink there in the window before root's write,
 # so root's write would follow the link and land on an arbitrary path it does not own (ADR-038).
-# A symlink at the old fixed scratch name must now be cleaned away and never written through.
+# A symlink at the old fixed scratch name must never be written through.
 seed
 : >"${FAKE_UFW}/inactive"
 printf 'target-must-survive\n' >"${work}/state/race-sentinel"

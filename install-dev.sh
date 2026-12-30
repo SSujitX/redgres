@@ -870,13 +870,16 @@ redgres_own_closed_marker() {
   if next="$(mktemp -- "${marker}.XXXXXXXX")"; then
     if printf '%s\n' 1 >"${next}" && chmod 0640 "${next}"; then
       chown root:redgres "${next}" 2>/dev/null || true
-      # Only a folder has to go first. Anything else is replaced in one step, so it is never gone.
-      [[ ! -d "${marker}" || -L "${marker}" ]] || rm -rf -- "${marker}" || true
-      ! mv -fT -- "${next}" "${marker}" || return 0
+      # Only a folder has to go first, again when the web process makes the next one meanwhile.
+      # Anything else is replaced in one step, so it is never gone.
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [[ ! -d "${marker}" || -L "${marker}" ]] || rm -rf -- "${marker}" || true
+        ! mv -fT -- "${next}" "${marker}" 2>/dev/null || return 0
+      done
     fi
     rm -f -- "${next}"
   fi
-  printf '%s\n' "${marker} could not be given to root. The setup address stays closed, but run the update again." >&2
+  printf '%s\n' "${marker} could not be given to root, so the console could have port 8989 opened again. Run upgrade.sh with --repair to try again" >&2
 }
 
 # ARGS: BINARY. The containers have their folders inside the one of the web process,
@@ -1280,31 +1283,33 @@ if [[ -e "${socket}" ]]; then
   systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
-# The setup port is closed for good. Write the marker owned by root, so the web process (account
-# redgres, in the sticky state directory it owns) can no longer delete it to have
-# redgres-setup.socket created again at the next start (ADR-024, ADR-038, invariant 18). The web
-# process can create a name that does not exist yet in that group-writable directory, so remove
-# anything it may have planted there first: a directory (which a plain write could not overwrite)
-# or a symlink, at the marker and at the old fixed scratch name. Then build the marker through an
-# unpredictable mktemp name, never a name the web process can guess: it creates the file root-owned
-# with O_EXCL, so a write to a fixed scratch name can no longer be made to follow a symlink the web
-# process planted in the window and reach an arbitrary root-writable path (ADR-038). The sticky bit
-# stops redgres replacing root's file, and mv -fT replaces whatever sits at the marker atomically.
-# Written before the request is cleared, so a write that fails (the mktemp assignment under set -e,
-# too) is tried again by the .path unit instead of leaving the port reopenable. The success path
-# only: fail() exits earlier. Keep the literal path; the unit test rewrites /var/lib/redgres to its
-# temp directory.
+# The setup port is closed for good, and the marker that says so belongs to root: the web process
+# (account redgres) can write to the sticky state directory, but cannot delete a file of root there
+# to have redgres-setup.socket made again at the next start (ADR-024, ADR-038, invariant 18).
+# One of root stays as it is. The web process can ask for this job at any time, so taking it away
+# and making it again would give it a moment without any.
+# What the web process made there counts as closed, too, and is replaced: through a mktemp name that
+# it cannot guess, so that no write of root follows a link of it, and with one mv, so that a file or
+# a link is never gone. Only a directory has to go first; it is tried again when the web process
+# makes the next one meanwhile. All this is before the request is cleared: when it fails, the .path
+# unit starts the job again. Keep the literal path; the unit test rewrites /var/lib/redgres.
 closed=/var/lib/redgres/bootstrap.closed
-# Only while the sticky state directory is still there. A run after it was already removed (a
-# retry of an uninstall, or a later one) has nothing the web process could reopen the port from,
-# so there is no marker to write and the missing directory is no failure.
-if [[ -d "${state_dir}" ]]; then
-  rm -rf -- "${closed}" "${closed}.next"
+roots_marker() { [[ -f "${closed}" && ! -L "${closed}" && "$(stat -c %u -- "${closed}")" == "${EUID}" ]]; }
+# Without the state directory (an uninstall that is tried again) nothing can open the port.
+if [[ -d "${state_dir}" ]] && ! roots_marker; then
   marker_tmp="$(mktemp -- "${closed}.XXXXXXXX")"
   printf '%s\n' 1 >"${marker_tmp}"
   chown root:redgres "${marker_tmp}" 2>/dev/null || true
   chmod 0640 "${marker_tmp}"
-  mv -fT -- "${marker_tmp}" "${closed}"
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    [[ ! -d "${closed}" || -L "${closed}" ]] || rm -rf -- "${closed}" || true
+    ! mv -fT -- "${marker_tmp}" "${closed}" 2>/dev/null || break
+  done
+  if ! roots_marker; then
+    rm -f -- "${marker_tmp}"
+    printf '%s\n' 'bootstrap-ufw-remove: the marker of the closed port could not be written' >&2
+    exit 1
+  fi
 fi
 
 rm -rf -- "${request}" "${failed}"

@@ -14,8 +14,10 @@ failures=0
 
 # Runs BODY in a fresh `set -e` shell with the installer libraries loaded, so a
 # failed step anywhere in the body fails the test.
+# REDGRES_TEST_ONLY=TEXT runs the cases with TEXT in their name.
 t() {
   local name="$1" body="$2" out rc=0
+  [[ "${name}" == *"${REDGRES_TEST_ONLY:-}"* ]] || return 0
   mkdir -p "${work}/case"
   out="$(REPO="${repo}" W="${work}/case" bash -c '
     set -euo pipefail
@@ -1347,7 +1349,9 @@ t 'every start of a release gives the marker of the closed setup address to root
     rm -rf "${marker}"; redgres_set_state_folder "${W}/new"; [[ ! -e "${marker}" ]]
     # What 1.6.2 left: a file of the web process.
     echo 1 >"${marker}"; chmod 600 "${marker}"; as_console "${marker}"
-    redgres_set_state_folder "${W}/new"; is_roots
+    was="$(stat -c %i "${marker}")"; redgres_set_state_folder "${W}/new"; is_roots
+    # A new file, not the old one with another owner: that one could be a link by then.
+    [[ "$(stat -c %i "${marker}")" != "${was}" ]]
     # A second start changes nothing, and in the folder of an older release it stays as it is.
     if [[ "${EUID}" -eq 0 ]]; then
       was="$(stat -c %i "${marker}")"; redgres_set_state_folder "${W}/new"; [[ "$(stat -c %i "${marker}")" == "${was}" ]]

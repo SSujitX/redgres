@@ -616,13 +616,16 @@ redgres_own_closed_marker() {
   if next="$(/usr/bin/mktemp -- "${marker}.XXXXXXXX")"; then
     if printf '%s\n' 1 >"${next}" && /usr/bin/chmod 0640 "${next}"; then
       /usr/bin/chown root:redgres "${next}" 2>/dev/null || true
-      # Only a folder has to go first. Anything else is replaced in one step, so it is never gone.
-      [[ ! -d "${marker}" || -L "${marker}" ]] || /usr/bin/rm -rf -- "${marker}" || true
-      ! /usr/bin/mv -fT -- "${next}" "${marker}" || return 0
+      # Only a folder has to go first, again when the web process makes the next one meanwhile.
+      # Anything else is replaced in one step, so it is never gone.
+      for _ in 1 2 3 4 5 6 7 8 9 10; do
+        [[ ! -d "${marker}" || -L "${marker}" ]] || /usr/bin/rm -rf -- "${marker}" || true
+        ! /usr/bin/mv -fT -- "${next}" "${marker}" 2>/dev/null || return 0
+      done
     fi
     /usr/bin/rm -f -- "${next}"
   fi
-  printf '%s\n' "${marker} could not be given to root. The setup address stays closed, but run the update again." >&2
+  printf '%s\n' "${marker} could not be given to root, so the console could have port 8989 opened again. Run upgrade.sh with --repair to try again" >&2
 }
 
 # ARGS: BINARY. The containers have their folders inside the one of the web process,
