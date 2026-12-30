@@ -15,17 +15,20 @@ const (
 	ReasonAuthFailed         = "auth_failed"
 	ReasonPermissionDenied   = "permission_denied"
 	ReasonWrongVersion       = "wrong_version"
+	ReasonOtherProgram       = "other_program"
 )
 
 // Unavailable is a 503 that knows why: PostgreSQL or PgBouncer runs and has answered,
-// but let the console not do what it asked for. Message is made here and
-// never the text of the server.
+// but let the console not do what it asked for, or another program is in its place. Message
+// is made here and never the text of the server.
 type Unavailable struct {
 	Reason  string
 	Message string
 	// Limit is the number of connections that PostgreSQL or PgBouncer takes, when it is
 	// known and all of them are in use.
 	Limit int
+	// Account is the one of this server that the other program runs as.
+	Account string
 }
 
 func (e Unavailable) Error() string { return e.Message }
@@ -33,7 +36,17 @@ func (e Unavailable) Error() string { return e.Message }
 // StatusReason is for platform.Collect.
 func (e Unavailable) StatusReason() string { return e.Reason }
 
+// HeldBy is for the alerts.
+func (e Unavailable) HeldBy() string { return e.Account }
+
 func (Unavailable) Unwrap() error { return ErrUnavailable }
+
+func otherProgram(service, account string) Unavailable {
+	return Unavailable{
+		Reason: ReasonOtherProgram, Account: account,
+		Message: "Another program of this server has the port of " + service + ". It runs as the account " + account + ". Redgres did not send it the password. End it, then restart " + service + ".",
+	}
+}
 
 const (
 	startingMessage         = "PostgreSQL is starting or stopping. Try again in a moment."
