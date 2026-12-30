@@ -961,6 +961,15 @@ func TestALateLookAtARedisThatWasCutOff(t *testing.T) {
 			t.Errorf("it had not stopped after %d calls", stopping)
 		}
 	}
+	f, r = cut() // one that takes longer to end than a look waits
+	f.stopping = 1 << 30
+	_, _, _ = r.Versions(t.Context())
+	f.stopping = 1
+	if from, to, err := r.Versions(t.Context()); err != nil || from != "8.2.9" || to == "" {
+		t.Errorf("the look after that: %q to %q, %v", from, to, err)
+	}
+	f.is("one that ended after the look", old)
+	f.noNote("one that ended after the look", r)
 	f, r = cut()
 	f.status = "removing"
 	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
