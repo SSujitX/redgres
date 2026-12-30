@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# The ports of the console on the virtual machine (ADR-038), as root, about 40 seconds.
+# The ports of the console on the virtual machine (ADR-038), as root, about 20 seconds.
 # usage: ports.py         an account without rights tries to take them while the console restarts,
 #                         is stopped, and does not start; and what becomes of the requests
 #        ports.py watch   asks the console until SIGTERM, then says how long it did not answer
