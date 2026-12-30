@@ -597,10 +597,24 @@ func TestASecondDownloadDoesNotGoOnWithTheFirst(t *testing.T) {
 	if again := begin("short.age", 6, []byte("xbcdef")); again.ID == id || again.ReceivedBytes != 0 {
 		t.Errorf("%+v", again)
 	}
+
+	// Two windows with one download each: the piece that is still on its way belongs to nobody.
+	id = begin(fileName, size, first[:256]).ID
+	other = begin(fileName, size, second[:256])
+	if rec := f.piece(id, 0, string(first[:half])); rec.Code != http.StatusNotFound || other.ID == id {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := f.piece(other.ID, 0, string(second[:half])); rec.Code != http.StatusOK {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+
 	f.refused(f.call(http.MethodPost, filePath, fmt.Sprintf(`{"name":%q,"size_bytes":%d,"begins":"no Base64"}`, fileName, size)), http.StatusBadRequest, CodeValidationError, "")
 	body, _ := json.Marshal(map[string]any{"name": fileName, "size_bytes": size, "begins": first[:maxFirstBytes+1]})
 	if got := f.refused(f.call(http.MethodPost, filePath, string(body)), http.StatusBadRequest, CodeValidationError, ""); got.Fields["begins"] != "invalid" {
 		t.Errorf("%+v", got)
+	}
+	if again := begin(fileName, size, second[:256]); again.ID != other.ID || again.ReceivedBytes != int64(half) {
+		t.Errorf("what was refused changed %+v", again)
 	}
 }
 

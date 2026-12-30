@@ -290,7 +290,12 @@ func (s *Server) beginFile(w http.ResponseWriter, r *http.Request, name string, 
 		return nil, 0, false
 	}
 	received, freed := int64(0), int64(0)
-	goesOn := file != nil && file.Name == name && file.Bytes == size && !file.useless()
+	if file != nil {
+		received = s.receivedBytes(file)
+	}
+	// Without a byte of it there is nothing to go on with, and the first piece of another
+	// window may be on its way.
+	goesOn := received > 0 && file.Name == name && file.Bytes == size && !file.useless()
 	if goesOn {
 		here, err := s.firstOfIncoming(file, len(first))
 		if err != nil {
@@ -298,10 +303,8 @@ func (s *Server) beginFile(w http.ResponseWriter, r *http.Request, name string, 
 		}
 		goesOn = bytes.HasPrefix(first, here)
 	}
-	if goesOn {
-		received = s.receivedBytes(file)
-	} else if file != nil {
-		freed = s.receivedBytes(file)
+	if !goesOn {
+		received, freed = 0, received
 	}
 	// It is there twice until it is open: locked, and with what is in it.
 	if free := b.host.free(existingFolder(b.host.incoming)); free != nil && received < size {
