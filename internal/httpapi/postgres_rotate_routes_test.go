@@ -355,6 +355,9 @@ func TestPostgresRotateAuditFailClosed(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
 	}
+	if !strings.Contains(rec.Body.String(), "The password was changed. The new password is saved, but not shown") {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
 	if strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), `"password"`) {
 		t.Fatalf("audit failure returned credential: %s", rec.Body.String())
 	}

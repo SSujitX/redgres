@@ -361,6 +361,9 @@ func TestPostgresCreateAuditFailClosed(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
 	}
+	if !strings.Contains(rec.Body.String(), "The database was made. The new password is saved, but not shown") {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
 	if strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), `"password"`) {
 		t.Fatalf("audit failure returned credential: %s", rec.Body.String())
 	}

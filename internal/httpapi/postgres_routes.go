@@ -124,7 +124,7 @@ func (s *Server) handlePostgresDatabasesCreate(w http.ResponseWriter, r *http.Re
 		URLs:     s.postgresPlace(r.Context()).urls(created.Owner, created.Password, created.Database),
 	}
 	if err := s.audit.Record(actor, "postgres.database.create", created.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": created.Database, "owner": created.Owner}); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+		s.writePasswordHidden(w, r, "The database was made.", true)
 		return
 	}
 	s.writeJSON(w, r, http.StatusCreated, postgresRevealResponse{
@@ -237,7 +237,7 @@ func (s *Server) handlePostgresConnectionReveal(w http.ResponseWriter, r *http.R
 	actor := actorFrom(r)
 	meta := map[string]any{"database": revealed.Database, "owner": revealed.Owner}
 	if err := s.audit.Record(actor, "postgres.credential.reveal", revealed.Database, "success", requestID(r), requestClientIP(r), meta); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, postgresRevealResponse{
@@ -291,7 +291,7 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 		URLs:     s.postgresPlace(r.Context()).urls(rotated.Owner, rotated.Password, rotated.Database),
 	}
 	if err := s.audit.Record(actor, "postgres.credential.rotate", rotated.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": rotated.Database, "owner": rotated.Owner}); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+		s.writePasswordHidden(w, r, "The password was changed.", true)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, postgresRevealResponse{
