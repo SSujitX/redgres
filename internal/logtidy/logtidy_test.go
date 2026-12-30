@@ -185,7 +185,7 @@ func TestTheNewestJournalStaysWhileTheOneInUseGrows(t *testing.T) {
 	const own = "var/log/journal/" + ownID + "/"
 	for _, old := range []bool{false, true} {
 		j := &fakeJournal{t: t, root: t.TempDir(), old: old, grow: 1}
-		j.tidy(map[string]int{own + "system.journal": 17, own + "system@1.journal": 20})
+		j.tidy(map[string]int{own + "system.journal": 20, own + "system@1.journal": 5})
 		left, _ := filepath.Glob(filepath.Join(j.root, own, "*@*"))
 		if len(left) != 1 || filepath.Base(left[0]) != "system@9.journal" {
 			t.Errorf("Ubuntu 22.04 %v: %q are left after %q, want the one from the rotation", old, left, j.ran)
