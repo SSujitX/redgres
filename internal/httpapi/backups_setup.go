@@ -93,6 +93,7 @@ func (s *Server) handleSetupFile(w http.ResponseWriter, r *http.Request) {
 		Token     string `json:"token"`
 		Name      string `json:"name"`
 		SizeBytes int64  `json:"size_bytes"`
+		Begins    []byte `json:"begins"`
 	}
 	now := time.Now().UTC()
 	if !s.readSetup(w, r, maxSetupBytes, &body) || !s.checkSetupLink(w, r, body.Token, now) || !s.setupIsFree(w, r) || !s.backupsReady(w, r, false) {
@@ -107,7 +108,7 @@ func (s *Server) handleSetupFile(w http.ResponseWriter, r *http.Request) {
 		}
 		body.Name, body.SizeBytes = here.Name, here.SizeBytes
 	}
-	file, received, ok := s.beginFile(w, r, body.Name, body.SizeBytes)
+	file, received, ok := s.beginFile(w, r, body.Name, body.SizeBytes, body.Begins)
 	if !ok {
 		return
 	}
@@ -119,8 +120,14 @@ func (s *Server) handleSetupFile(w http.ResponseWriter, r *http.Request) {
 		s.writeIncomingError(w, r, err)
 		return
 	}
+	// The page may go on with the key alone, and has to know which file is here.
+	first, err := s.firstOfIncoming(file, firstBytes)
+	if err != nil {
+		s.writeIncomingError(w, r, err)
+		return
+	}
 	answer := beganFile(r, file, received)
-	answer["key"], answer["name"], answer["size_bytes"] = key, file.Name, file.Bytes
+	answer["key"], answer["name"], answer["size_bytes"], answer["begins"] = key, file.Name, file.Bytes, append([]byte{}, first...)
 	s.writeJSON(w, r, http.StatusOK, answer)
 }
 

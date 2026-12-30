@@ -542,6 +542,66 @@ func TestAPieceThatDoesNotFitIsTakenBack(t *testing.T) {
 	}
 }
 
+// The same backup, downloaded twice, has the same name and size and is another file.
+func TestASecondDownloadDoesNotGoOnWithTheFirst(t *testing.T) {
+	f := newBackupsFixture(t)
+	begin := func(name string, size int, begins []byte) beganBody {
+		t.Helper()
+		body, _ := json.Marshal(map[string]any{"name": name, "size_bytes": size, "begins": begins})
+		rec := f.call(http.MethodPost, filePath, string(body))
+		var began beganBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &began); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		return began
+	}
+	first, second := f.downloaded(testSet{id: setA, at: daysAgo(3)}), f.downloaded(testSet{id: setA, at: daysAgo(3)})
+	if len(first) != len(second) {
+		t.Fatalf("%d and %d bytes", len(first), len(second))
+	}
+	size, half := len(first), len(first)/2
+	id := begin(fileName, size, first[:256]).ID
+	if rec := f.piece(id, 0, string(first[:half])); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	f.restart()
+	for what, begins := range map[string][]byte{"the same file": first[:256], "a page that does not know": nil} {
+		if again := begin(fileName, size, begins); again.ID != id || again.ReceivedBytes != int64(half) {
+			t.Errorf("%s: %+v", what, again)
+		}
+	}
+	other := begin(fileName, size, second[:256])
+	if other.ID == id || other.ReceivedBytes != 0 {
+		t.Fatalf("the other file goes on with %+v", other)
+	}
+	if rec := f.piece(other.ID, 0, string(second)); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if got := f.opened(other.ID); got != nil {
+		t.Fatalf("%+v", got)
+	}
+
+	// All of it is here, and still it is not the other one. A few bytes are enough to see it.
+	id = f.arrived("short.age", []byte("abcdef"))
+	if again := begin("short.age", 6, []byte("abcdef")); again.ID != id || again.ReceivedBytes != 6 {
+		t.Errorf("%+v", again)
+	}
+	id = begin("short.age", 6, []byte("abcxyz")).ID
+	if rec := f.piece(id, 0, "ab"); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if again := begin("short.age", 6, []byte("abcdef")); again.ID != id || again.ReceivedBytes != 2 {
+		t.Errorf("%+v", again)
+	}
+	if again := begin("short.age", 6, []byte("xbcdef")); again.ID == id || again.ReceivedBytes != 0 {
+		t.Errorf("%+v", again)
+	}
+	body, _ := json.Marshal(map[string]any{"name": fileName, "size_bytes": size, "begins": first[:maxFirstBytes+1]})
+	if got := f.refused(f.call(http.MethodPost, filePath, string(body)), http.StatusBadRequest, CodeValidationError, ""); got.Fields["begins"] != "invalid" {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestAFileThatIsNoGoodBackup(t *testing.T) {
 	f := newBackupsFixture(t)
 	good := f.downloaded(testSet{id: setA, at: daysAgo(3)})

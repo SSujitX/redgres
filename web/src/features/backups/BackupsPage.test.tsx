@@ -1640,7 +1640,7 @@ it("asks for no password on an address that others can read along", async () => 
 
 /* -------------------------------------------------------- To bring back */
 
-const file = new File([new Uint8Array(20)], "redgres-db1-2026-12-14.age");
+const file = new File(["0123456789".repeat(2)], "redgres-db1-2026-12-14.age");
 const nowDoing = () => text(screen.getByRole("region", { name: "What the server does now" }));
 
 it("sends a file in pieces and opens it with its password", async () => {
@@ -1659,7 +1659,7 @@ it("sends a file in pieces and opens it with its password", async () => {
   await confirm("Upload");
   await settle(500);
   expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /file", `PUT /file/${id}?offset=0`, `POST /file/${id}/open`]);
-  expect(sent[0].body).toEqual({ name: file.name, size_bytes: 20 });
+  expect(sent[0].body).toEqual({ name: file.name, size_bytes: 20, begins: btoa("0123456789".repeat(2)) });
   expect(sent[2].body).toEqual({ file_password: "the password of the file", owner_password: "owner pw" });
   expect(nowDoing()).toMatch(/^Checking redgres-db1-2026-12-14\.age/);
 

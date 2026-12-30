@@ -136,6 +136,40 @@ func TestTheFirstPageSendsABackupFile(t *testing.T) {
 	setup.answers("after a day", setup.send(withUploadKey(http.MethodGet, "", again.Key, "")), http.StatusForbidden, CodeSetupLinkInvalid)
 }
 
+// The page goes on with the key alone, so it has to know how the file on the server begins.
+func TestTheFirstPageLearnsWhichFileIsHere(t *testing.T) {
+	f, s := newServerFixture(t)
+	token := s.link(time.Now())
+	begins := func(what string, body map[string]any) []byte {
+		t.Helper()
+		rec := s.send(setupHTTP(setupFilePath, body))
+		s.expect(what, rec, http.StatusOK, "")
+		var answer struct {
+			Key    string `json:"key"`
+			Begins []byte `json:"begins"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || answer.Begins == nil {
+			t.Fatalf("%s: %v %s", what, err, rec.Body)
+		}
+		if what == "a new file" {
+			s.answers("a piece", s.send(withUploadKey(http.MethodPut, "?offset=0", answer.Key, strings.Repeat("a", 300))), http.StatusOK, "")
+		}
+		return answer.Begins
+	}
+	file := setupFileBody(token, 1000)
+	file["begins"] = []byte("aaaa")
+	if got := begins("a new file", file); len(got) != 0 {
+		t.Errorf("%q", got)
+	}
+	if got := begins("what is here", setupFileBody(token, 0)); string(got) != strings.Repeat("a", firstBytes) {
+		t.Errorf("%q", got)
+	}
+	file["begins"] = []byte("abaa")
+	if got := begins("another file", file); len(got) != 0 || f.srv.incomingView().ReceivedBytes != 0 {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestWhoMaySendAFileBeforeThereIsAnOwner(t *testing.T) {
 	f, setup := newServerFixture(t)
 	token := setup.link(time.Now())

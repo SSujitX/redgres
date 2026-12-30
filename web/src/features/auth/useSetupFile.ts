@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, isAnswer, type ApiErrorBody, type ApiResult } from "../../api/client";
+import { beginsOf } from "../../api/backups";
 import { beginSetupFile, fetchSetupFile, type SetupFile, type SetupFilePlace } from "../../api/setupFile";
 import { fileSender, useFileSender, type Sending } from "../backups/fileSender";
 import { amountIs } from "../backups/backupText";
@@ -19,7 +20,8 @@ const silent = "Redgres did not answer. Try it again.";
 const beginning = "age-encryption.org/v1";
 
 /** What the server has of a file. */
-type Here = { name: string; size: number; received: number };
+/** `begins` has its first bytes, and is empty while nothing of it is on the server. */
+type Here = { name: string; size: number; received: number; begins: string };
 
 /**
  * `asking` waits for an answer about the file. `choosing` waits for the owner. While `following`, the server has all
@@ -52,8 +54,8 @@ export type SetupUpload = {
   pause: () => void;
 };
 
-function isSame(here: Here, file: File): boolean {
-  return here.name === file.name && here.size === file.size;
+async function isSame(here: Here, file: File): Promise<boolean> {
+  return here.name === file.name && here.size === file.size && (here.begins === "" || here.begins === (await beginsOf(file)));
 }
 
 /** How a sentence about the chosen file begins. Beside another one that is here, "this" would be that one. */
@@ -125,6 +127,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
     setOffering(file?.name ?? "");
     setProblem("");
     const result = await beginSetupFile(token, file, controller.signal).catch(() => null);
+    const begins = file ? await beginsOf(file) : (result?.body.begins ?? "");
     if (controller.signal.aborted) {
       return;
     }
@@ -132,7 +135,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
     if (result?.status === 200 && result.body.key) {
       place.current = result.body;
       const { name = "", size_bytes: size = 0, received_bytes: received = 0 } = result.body;
-      setHere({ name, size, received });
+      setHere({ name, size, received, begins });
       if (file) {
         send(file, received);
       } else if (received === size) {
@@ -285,7 +288,7 @@ export function useSetupFile(token: string, onRefused: (why: "refused" | "restor
   const arrived = sending?.received ?? here?.received ?? 0;
 
   async function take(file: File) {
-    const same = here !== null && isSame(here, file);
+    const same = here !== null && (await isSame(here, file));
     const beside = !same && arrived > 0;
     const why = await whyNoBackup(file, subjectOf(beside));
     if (why) {

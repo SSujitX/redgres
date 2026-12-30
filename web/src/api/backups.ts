@@ -294,13 +294,30 @@ export function downloadPath(ticket: string): string {
 
 export type FilePlace = { id?: string; received_bytes?: number; piece_bytes?: number } & ApiErrorBody;
 
-/** Begins to send a file, or goes on with the one of the same name and size. */
-export function beginFile(file: { name: string; size: number }, csrf: string, signal?: AbortSignal) {
+/**
+ * The first bytes of a file. A backup that is downloaded twice has the same name and size, but is locked differently
+ * each time, and these differ. A file that cannot be read says so with its first piece.
+ */
+export async function beginsOf(file: File): Promise<string> {
+  const bytes = await file
+    .slice(0, 256)
+    .arrayBuffer()
+    .catch(() => new ArrayBuffer(0));
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+}
+
+/** What the server is told about a file, so that it goes on only with the same one. */
+export async function fileFacts(file: File) {
+  return { name: file.name, size_bytes: file.size, begins: await beginsOf(file) };
+}
+
+/** Begins to send a file, or goes on with it. */
+export async function beginFile(file: File, csrf: string, signal?: AbortSignal) {
   return apiRequest<FilePlace>("/api/v1/backups/file", {
     method: "POST",
     csrf,
     signal,
-    body: JSON.stringify({ name: file.name, size_bytes: file.size }),
+    body: JSON.stringify(await fileFacts(file)),
   });
 }
 
