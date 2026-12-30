@@ -785,7 +785,16 @@ redgres_uninstall_enter_safe_cwd() {
   cd / || cd /tmp || return 1
 }
 
-# The data only when the server is down. ARGS: VERSION/main or a data folder
+# The data only when the server is down. What is in there, not the folder: it can be a disk of
+# its own, or a link. As postgres, because that account can put a link here, to anything.
+# PG_VERSION last, so that a run that was cut short finds the folder again. ARGS: FOLDER
+redgres_uninstall_empty_data() {
+  ! grep -Fxq -- "$(realpath -m -- "$1")" <<<"$(redgres_uninstall_running_data)" || return 0
+  redgres_uninstall_in_data "$1" \
+    bash -c 'find . -mindepth 1 -maxdepth 1 ! -name PG_VERSION -execdir rm -rf -- {} +; rm -f PG_VERSION' 2>/dev/null || true
+}
+
+# ARGS: VERSION/main or a data folder
 redgres_uninstall_drop_rhel_cluster() {
   local unit data
   [[ "$1" =~ ^([0-9]+/main|/.+)$ ]] || return 0
@@ -795,13 +804,8 @@ redgres_uninstall_drop_rhel_cluster() {
     systemctl disable --now "${unit}" >/dev/null 2>&1 || true
     ! systemctl is-active --quiet "${unit}" || return 0
   fi
-  ! grep -Fxq -- "$(realpath -m -- "${data}")" <<<"$(redgres_uninstall_running_data)" || return 0
-  # What is in there, not the folder: it can be a disk of its own, or a link. As postgres,
-  # because that account can put a link here, to anything. PG_VERSION last, so that a run
-  # that was cut short finds the folder again.
-  redgres_uninstall_in_data "${data}" \
-    bash -c 'find . -mindepth 1 -maxdepth 1 ! -name PG_VERSION -execdir rm -rf -- {} +; rm -f PG_VERSION' 2>/dev/null || true
-  [[ "$1" != /* ]] || return 0
+  redgres_uninstall_empty_data "${data}"
+  [[ "$1" != /* && ! -e "${data}/PG_VERSION" ]] || return 0
   rm -rf -- "/etc/postgresql/${1%%/*}/main"
   rmdir "/etc/postgresql/${1%%/*}" /etc/postgresql 2>/dev/null || true
 }
@@ -819,6 +823,12 @@ redgres_uninstall_drop_postgres_clusters() {
       pg_ctlcluster "${ver}" "${name}" stop -m fast 2>/dev/null ||
         pg_ctlcluster "${ver}" "${name}" stop -m immediate 2>/dev/null || true
       pg_dropcluster --stop "${ver}" "${name}" 2>/dev/null || true
+      # An installation that was cut off can leave the data alone, and that is no cluster for
+      # pg_dropcluster.
+      if [[ ! -e "/etc/postgresql/${ver}/${name}/postgresql.conf" ]]; then
+        redgres_uninstall_empty_data "/var/lib/postgresql/${ver}/${name}"
+        redgres_uninstall_as_postgres rmdir "/var/lib/postgresql/${ver}/${name}" 2>/dev/null || true
+      fi
     fi
     if grep -Fxq -- "${cluster}" <<<"$(redgres_uninstall_list_clusters)"; then
       redgres_uninstall_note "PostgreSQL ${cluster} could not be deleted."

@@ -42,6 +42,7 @@ case "${me}" in
     [[ ! -e "${R}/drop-fails" ]] || exit 1
     [[ ! -e "${R}/slow" ]] || sleep 30
     [[ "$1" != --stop ]] || shift
+    [[ -e "${R}/etc/postgresql/$1/$2/postgresql.conf" ]] || { echo 'Error: specified cluster does not exist' >&2; exit 1; }
     awk -v v="$1" -v n="$2" '!($1 == v && $2 == n)' "${R}/clusters" >"${R}/clusters.next"
     mv "${R}/clusters.next" "${R}/clusters"
     rm -rf "${R}/var/lib/postgresql/$1/$2" "${R}/etc/postgresql/$1/$2"

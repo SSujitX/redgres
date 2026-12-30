@@ -78,6 +78,34 @@ uninstall -y
 check 'a data directory unknown to pg_lsclusters blocks the package purge' not_called '^apt-get .*purge.*postgres'
 check 'and is left in place' kept /var/lib/postgresql/18/restored/PG_VERSION
 
+# Killed while pg_createcluster made its files: the data is there, and no configuration.
+for other in '' 16; do
+  new_host "cut-off-cluster${other}"
+  full_stack_files 18
+  manifest postgres_cluster=18/main postgres_packages=installed
+  cluster 18 main 5432
+  : >"${R}/clusters"
+  rm "${R}/etc/postgresql/18/main/postgresql.conf"
+  mkdir -p "${R}/var/lib/postgresql/18/main/base"
+  [[ -z "${other}" ]] || cluster 16 main 5433
+  uninstall -y
+  check "a cluster that was never finished goes, too${other:+, beside another one}" gone /var/lib/postgresql/18/main
+  check "and nobody hears that it could not be deleted${other:+ there}" eval 'not_printed "could not be deleted" && [[ "${rc}" -eq 0 ]]'
+done
+check 'the other cluster keeps its data and the packages' eval 'kept /var/lib/postgresql/16/main/PG_VERSION && not_called "^apt-get .*purge.*postgres"'
+new_host cut-off-but-running
+full_stack_files 18
+manifest postgres_cluster=18/main postgres_packages=installed
+cluster 18 main 5432
+rm "${R}/etc/postgresql/18/main/postgresql.conf"
+mkdir -p "${R}/proc/77/ns"
+ln -s "$(readlink /proc/self/ns/pid)" "${R}/proc/77/ns/pid"
+ln -s "${R}/var/lib/postgresql/18/main" "${R}/proc/77/cwd"
+echo 77 >"${R}/running"
+uninstall -y
+check 'data in which a PostgreSQL runs stays, whatever its configuration' kept /var/lib/postgresql/18/main/PG_VERSION
+check 'and that is said' printed 'PostgreSQL 18/main could not be deleted'
+
 new_host records-disagree
 full_stack_files 18
 sed -i 's/=18$/=17/' "${R}/etc/redgres/redgres.env"
