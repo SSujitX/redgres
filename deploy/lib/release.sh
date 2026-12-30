@@ -988,7 +988,8 @@ redgres_lock_releases() {
     redgres_die "another update or rollback of Redgres is running on this server${holder}, so nothing was changed. Try again when it is done"
   fi
   printf '%s\n' "$$" >"${dir}/lock"
-  # Of an update that was cut off. Nobody else is at work now.
+  # Of a run that was cut off. No other one is at work now, but a job of the console can be writing.
+  /usr/bin/find /etc -xdev -type f \( -name '*.redgres.??????~' -o -path '/etc/redgres/redis-compose.yml.??????' \) -mmin +1 -delete 2>/dev/null || true
   /usr/bin/rm -rf -- "${TMPDIR:-/tmp}"/redgres-update.??????
 }
 

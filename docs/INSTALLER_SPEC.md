@@ -202,9 +202,18 @@ A power cut can still leave files with nothing in them, or with zeros in place o
 - When the server has started again since then, it loads the lists of packages of apt or dnf anew. Neither of them gets over an empty list by itself.
 - On Debian and Ubuntu it makes the self-signed certificate `ssl-cert-snakeoil` again when it or its key is empty. PostgreSQL does not start with that. `createcluster.conf` and `root.crt` of `postgresql-common` come back, too: with zeros in the first one no cluster can be made, and without its settings a cluster has no `conf.d`. That happens before `dpkg --configure -a`, because the script of a server reads it.
 - On AlmaLinux it removes the files that `rpm` had not renamed yet (`postgres;6b34ab16`), and empty settings of the packages that it installs once more, because `rpm` would keep them as if the owner had changed them. `firewalld` does not start with an empty zone or policy, and Docker does not start without `firewalld`: such files in `/etc/firewalld` go when they were not there before, and both start again. After Docker has given `firewalld` its zone, the installation waits for the disk.
+- It removes what a killed run had begun to write in `/etc` (`*.redgres.XXXXXX~`) when it is older than a minute. So does every update and rollback.
 - After an uninstall that was cut off, it installs on AlmaLinux once more what that had on its list (`packages-go`) and what `rpm` still calls installed: a killed `rpm` has taken the files away before it says so. A package whose repository is gone by then cannot come back this way. So the uninstall should go to its end first, and says so.
 
 Docker does not wait for the disk either when it unpacks an image, and a new download keeps the damaged layers. So the journal also has `boot`, the start of the server in which the run wrote it. A run that goes on after another start empties `/var/lib/docker` and `/var/lib/containerd` once and loads the images again. It does so only when Redgres brought Docker, both folders were not there before, and Docker has no container, volume, network or image of anybody else. The data of Redis and of the tools is not in there.
+
+What stays after an interruption, and hurts nothing:
+
+- On Debian 13 `postgresql-common-dev`, when the run was killed between the arrival of this package and its removal. The uninstaller takes it along.
+- After a cut in the seconds in which a package runs its script, single notes of the system: the account `postgres` without its long name and the links of `certbot.timer` on Debian and Ubuntu, `customizable_types` of SELinux on AlmaLinux. An uninstall does not take back the last two, because the system has forgotten that they belong to the package.
+- A run that is killed after its last step, before it shows the link for the account. The same command then says that Redgres is installed, and names the command for a link.
+
+Nobody can promise more than that after a power cut: a program that does not wait for the disk can lose any file that it wrote in the last half minute, and there are files of the system that no step looks at. When the same command does not go on, `uninstall.sh` and a new installation do.
 
 A resumed run keeps PostgreSQL and PgBouncer as the console set them: it writes neither `listen_addresses` nor the listen and HBA lines of PgBouncer back to closed when they are open, because the rules in `pg_hba.conf` and UFW belong to the same setting. The report says when they are open.
 

@@ -87,7 +87,7 @@ redgres_journal_begin() {
   fi
   redgres_validate_trusted_path 'installer journal' "${journal}" file
   if [[ "$(redgres_journal_get state || true)" == 'complete' ]]; then
-    redgres_die 'Redgres is already installed on this host by this installer. Use upgrade.sh to update it, or uninstall.sh to remove it first.'
+    redgres_die "Redgres is already installed on this host by this installer. Use upgrade.sh to update it, or uninstall.sh to remove it first. If it has no account yet, this shows the link that creates it: $(redgres_sudo)/opt/redgres/current/redgres setup-link"
   fi
   for key in mode postgres_version redis_mode redis_version pgbouncer_mode; do
     want="${!key}"

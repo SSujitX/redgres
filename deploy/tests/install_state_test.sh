@@ -127,7 +127,9 @@ t 'resuming with another selection stops and names the recorded one' '
   fails redgres_journal_begin; said "postgres_version=18"'
 t 'a completed install is not restarted' '
   redgres_journal_begin; redgres_journal_start; redgres_journal_set state complete
-  fails redgres_journal_begin; said "already installed"'
+  fails redgres_journal_begin; said "already installed"
+  # It was killed before it could show the link for the account.
+  said "/opt/redgres/current/redgres setup-link"'
 t 'the choices are written in one go, so a run that is stopped leaves all of them or none' '
   redgres_journal_begin; writes=0
   eval "as_written_$(declare -f redgres_state_set)"
@@ -2144,7 +2146,12 @@ t 'only one update or rollback runs at a time' '
   wait
   # What an update that was cut off has unpacked goes, before an update and before a rollback.
   export TMPDIR="${W}"; mkdir -p "${W}/redgres-update.aB3dE6/installer"
+  # And what it had begun to write in /etc, unless somebody writes it right now.
+  eval "$(declare -f redgres_lock_releases | sed "s#find /etc #find ${W}/etc #; s#/etc/redgres/redis#${W}/etc/redgres/redis#")"
+  mkdir -p "${W}/etc/pgbouncer" "${W}/etc/redgres"; touch "${W}/etc/pgbouncer/pgbouncer.ini.redgres.aB3dE6~"
+  touch -d "2 minutes ago" "${W}/etc/pgbouncer/"{pgbouncer.ini.redgres.S7d3Tb~,pgbouncer.ini,old.ini~} "${W}/etc/redgres/"{redis-compose.yml.7q5lTP,redis-compose.yml,redgres.env.sqlite}
   ( redgres_lock_releases; redgres_lock_releases ); [[ ! -e "${W}/redgres-update.aB3dE6" ]]
+  [[ "$(ls "${W}/etc/pgbouncer" "${W}/etc/redgres" | grep "[a-z]$\|~$" | xargs)" == "old.ini~ pgbouncer.ini pgbouncer.ini.redgres.aB3dE6~ redgres.env.sqlite redis-compose.yml" ]]
   lock="$(redgres_release_lock_dir)"; [[ "$(stat -c %a "${lock}")" == 700 ]]
   mkdir "${W}/victim"; chmod 755 "${W}/victim"; rm -r "${lock}"; ln -s "${W}/victim" "${lock}"
   fails redgres_lock_releases; said "not the folder"; [[ "$(stat -c %a "${W}/victim")" == 755 && -z "$(ls "${W}/victim")" ]]
