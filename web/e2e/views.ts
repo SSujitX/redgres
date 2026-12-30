@@ -336,6 +336,15 @@ export const doors: View[] = [
     },
   },
   {
+    name: "setup, a new account instead",
+    open: async (page) => {
+      await newServer(page, { file: { name: backupFile().name, size: 4_096, received: 4_096 } });
+      await openRestore(page);
+      await button(page, "Create a new account instead").click();
+      await expect(page.getByRole("dialog", { name: "Create a new account instead?" })).toBeVisible();
+    },
+  },
+  {
     name: "setup, the file waits for its password",
     open: async (page) => {
       await newServer(page, { file: { name: backupFile().name, size: 4_096, received: 4_096 } });
@@ -972,6 +981,11 @@ export const views: View[] = [
     (page) => button(page, "Delete key"),
   ),
   windowIn(
+    "a field",
+    (page) => openKey(page, "bookshop:rates:eur"),
+    (page) => button(page, /^Open usd/),
+  ),
+  windowIn(
     "a new field",
     (page) => openKey(page, "bookshop:rates:eur"),
     (page) => button(page, /^Add/),
@@ -1175,6 +1189,19 @@ export const views: View[] = [
     },
   ),
   windowOf("Turn off the second step", "/settings", (page) => button(page.getByRole("region", { name: "Your sign-in" }), "Turn off")),
+  {
+    name: "many lines for the shell",
+    shell: true,
+    open: async (page) => {
+      await openTerminal(page);
+      await page.locator(".xterm-helper-textarea").evaluate((area) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", "cd /srv/bookshop\ntar czf /root/files.tar.gz uploads\nls -l /root/files.tar.gz\n");
+        area.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+      });
+      await expect(page.getByRole("dialog", { name: "Paste 3 lines?" })).toBeVisible();
+    },
+  },
   {
     name: "End the shell",
     shell: true,
