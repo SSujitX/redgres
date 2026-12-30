@@ -308,7 +308,8 @@ uninstall -y
 check 'the name of a database carries no control characters' printed ': shop?[2J, a?b, back?033[0m, café?2J'
 check 'nor does that of a cluster, which still counts' printed 'PostgreSQL 18/x?]0;y? (not from Redgres)'
 check 'nor the closing words' test "$(grep -cF 'PostgreSQL 18/x?]0;y? (not from Redgres)' "${R}/out")" -eq 2
-check 'only the colours of the script are left' test "$(sed 's/\x1b\[[0-9;]*m//g' "${R}/out" | grep -c $'[\x01-\x08\x0b-\x1f\x7f]')" -eq 0
+# In the order of the bytes: in en_US.UTF-8, for example, this is no range for grep.
+check 'only the colours of the script are left' test "$(sed 's/\x1b\[[0-9;]*m//g' "${R}/out" | LC_ALL=C grep -c $'[\x01-\x08\x0b-\x1f\x7f]')" -eq 0
 
 # The repositories. apt-get update fails for an entry whose key went with postgresql-common.
 apt_files() {
