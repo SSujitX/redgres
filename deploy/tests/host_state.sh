@@ -156,6 +156,7 @@ reasons() {
 files /var/log/(journal(/[^/]*)?(/(system|user-[0-9]+)(@[^/]*)?\.journal)?|dpkg\.log|alternatives\.log|apt(/.*)?|dnf.*|hawkey\.log|syslog|messages|auth\.log|secure|kern\.log|cron(\.log)?|daemon\.log|user\.log|maillog|mail\.log|debug|wtmp(\.db)?|btmp|lastlog|ufw\.log|firewalld|audit(/.*)?|cloud-init.*|unattended-upgrades(/.*)?|sssd(/.*)?|tuned(/.*)?|chrony(/.*)?|sysstat(/.*)?|sa(/.*)?|dmesg|README|[^/]*(\.[0-9]+(\.gz)?|-[0-9]{8}))	logs of the system
 files /var/lib/(dpkg|rpm|dnf|apt|swcatalog|PackageKit|update-notifier|ubuntu-release-upgrader|unattended-upgrades|command-not-found|ucf|needrestart)(/.*)?	lists of the package manager
 files /usr/lib/sysimage(/.*)?	lists of the package manager
+files /var/backups/(apt|dpkg|alternatives)\..*	copies that a daily job of the system makes of its lists
 files /var/cache/(debconf|man|ldconfig|fontconfig|app-info|swcatalog|PackageKit|snapd|cracklib|apparmor|fwupd|fwupdmgr|private/fwupdmgr|motd-news)(/.*)?	caches that the system makes again
 files /usr/lib/python3[^/]*/(.*/)?__pycache__(/.*)?	caches that the system makes again
 files /usr/share/info/dir(\.old)?	caches that the system makes again
