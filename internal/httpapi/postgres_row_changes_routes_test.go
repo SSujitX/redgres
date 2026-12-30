@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SSujitX/redgres/internal/audit"
 	"github.com/SSujitX/redgres/internal/changes"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
@@ -328,7 +329,7 @@ func TestPostgresUnknownOutcomeSaysSo(t *testing.T) {
 		if got := errorOf(t, rec); rec.Code != http.StatusServiceUnavailable || got.Code != "outcome_unknown" || got.Message != lost.Message {
 			t.Errorf("%s = %d %+v", path, rec.Code, got)
 		}
-		if got := lastAuditEvent(t, srv); !strings.Contains(got, "|failure|") {
+		if got := lastAuditEvent(t, srv); !strings.Contains(got, "|"+audit.NoAnswer+"|") {
 			t.Errorf("%s audit = %s", path, got)
 		}
 	}

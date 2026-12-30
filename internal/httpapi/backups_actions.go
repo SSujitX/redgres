@@ -257,7 +257,7 @@ func (s *Server) handleBackupStop(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("backup stop not written", slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 		outcome = "failure"
 	}
-	auditErr := s.audit.Record(sessionFrom(r).Username, auditBackupStop, target, outcome, requestID(r), requestClientIP(r), map[string]any{})
+	auditErr := s.recordCall(r, auditBackupStop, target, outcome, map[string]any{})
 	switch {
 	case err != nil:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, backupsUnwritten)
@@ -510,7 +510,7 @@ func (s *Server) handleBackupDelete(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("backup not deleted", slog.String("backup", one.id), slog.String("error", err.Error()), slog.String("request_id", requestID(r)))
 		outcome = "failure"
 	}
-	auditErr := s.audit.Record(sessionFrom(r).Username, auditBackupDelete, target, outcome, requestID(r), requestClientIP(r), meta)
+	auditErr := s.recordCall(r, auditBackupDelete, target, outcome, meta)
 	switch {
 	case err != nil:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, backupNotDeleted)

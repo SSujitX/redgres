@@ -68,11 +68,11 @@ func TestPostgresRevealAsksPostgreSQLFirst(t *testing.T) {
 		change  func(*postgresadmin.MemoryCatalog)
 		status  int
 		has     string
-		audited int
+		outcome string
 	}{
-		"works":             {func(*postgresadmin.MemoryCatalog) {}, http.StatusOK, `"one_time":false}`, 1},
-		"changed by hand":   {func(m *postgresadmin.MemoryCatalog) { m.Password = "another" }, http.StatusConflict, "no longer the one that PostgreSQL has", 0},
-		"cannot be checked": {func(m *postgresadmin.MemoryCatalog) { m.TryPasswordErr = postgresadmin.ErrUnavailable }, http.StatusOK, `"unchecked":true`, 1},
+		"works":             {func(*postgresadmin.MemoryCatalog) {}, http.StatusOK, `"one_time":false}`, "success"},
+		"changed by hand":   {func(m *postgresadmin.MemoryCatalog) { m.Password = "another" }, http.StatusConflict, "no longer the one that PostgreSQL has", "failure"},
+		"cannot be checked": {func(m *postgresadmin.MemoryCatalog) { m.TryPasswordErr = postgresadmin.ErrUnavailable }, http.StatusOK, `"unchecked":true`, "success"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cat := revealMemory(t, fx)
@@ -89,12 +89,12 @@ func TestPostgresRevealAsksPostgreSQLFirst(t *testing.T) {
 			if shown := strings.Contains(rec.Body.String(), fx.ASCII.Plaintext); shown != (tc.status == http.StatusOK) {
 				t.Fatalf("password shown = %v", shown)
 			}
-			var audited int
-			if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.credential.reveal'`).Scan(&audited); err != nil {
+			var outcomes string
+			if err := srv.db.QueryRow(`SELECT group_concat(outcome) FROM audit_events WHERE action = 'postgres.credential.reveal'`).Scan(&outcomes); err != nil {
 				t.Fatal(err)
 			}
-			if audited != tc.audited {
-				t.Fatalf("audit events = %d", audited)
+			if outcomes != tc.outcome {
+				t.Fatalf("audit = %s", outcomes)
 			}
 		})
 	}

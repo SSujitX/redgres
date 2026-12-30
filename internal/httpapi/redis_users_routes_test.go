@@ -1691,7 +1691,7 @@ func TestRedisUserRotateProtectedNotFoundUnavailable(t *testing.T) {
 		if rec.Code != http.StatusServiceUnavailable || body.Error.Code != CodeOutcomeUnknown || body.Error.Message != redisPasswordUnknown {
 			t.Fatalf("%d %+v", rec.Code, body.Error)
 		}
-		assertAuditRotateSafe(t, srv, "failure", "")
+		assertAuditRotateSafe(t, srv, audit.NoAnswer, "")
 	})
 	t.Run("setuser_modifier", func(t *testing.T) {
 		mem := &redisadmin.MemoryClient{

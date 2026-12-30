@@ -19,6 +19,8 @@ const saveRedisPasswordTimeout = 5 * time.Second
 
 const redisPasswordNotSaved = "Redgres has no password for this user that works. Rotate makes a new one"
 
+const redisUserUnknown = "Redis did not answer in time. The change may have been made. Load the users again before you repeat it."
+
 const redisPasswordUnknown = "Redis did not answer in time, so the password may have been changed. Reveal shows the old one if it still works."
 
 type redisConnectionBody struct {

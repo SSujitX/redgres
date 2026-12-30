@@ -20,6 +20,7 @@ import (
 	"github.com/SSujitX/redgres/internal/audit"
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/changes"
+	"github.com/SSujitX/redgres/internal/redisadmin"
 )
 
 // typed is a password that somebody put into the wrong field.
@@ -668,5 +669,57 @@ func TestACallThatFailsWithoutAWordIsWrittenDown(t *testing.T) {
 	}
 	if got := f.audited("postgres.credential.rotate"); len(got) != 1 || !strings.HasPrefix(got[0], "admin|project_a|failure|") {
 		t.Fatalf("audit = %q", got)
+	}
+}
+
+// Nobody knows whether a change was made when the answer to it got lost. The log says that,
+// and not that it failed.
+func TestALostAnswerIsNoFailureInTheAuditLog(t *testing.T) {
+	lost := func(f *keyFixture) { f.redis.ACLSetUserLost = true }
+	for _, tc := range []struct {
+		method, path, body, action string
+		lose                       func(f *keyFixture)
+	}{
+		{"POST", postgresCreatePath + "/project_a/credentials/rotate", `{"confirmation":"project_a"}`, "postgres.credential.rotate", func(f *keyFixture) { f.pg.AlterRolePasswordLost = true }},
+		{"POST", "/api/v1/redis/users", redisCreateBody, "redis.user.create", lost},
+		{"PATCH", "/api/v1/redis/users/worker", `{"key_pattern":"jobs","preset":"read-only"}`, "redis.user.update", lost},
+		{"POST", "/api/v1/redis/users/worker/disable", "", "redis.user.disable", lost},
+		{"DELETE", "/api/v1/redis/users/worker", redisDeleteJSON("worker", ownerPassword), "redis.user.delete", func(f *keyFixture) { f.redis.ACLDelUserErr = redisadmin.ErrOutcomeUnknown }},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			f := projectAFixture(t)
+			c := f.changing(tc.path, tc.body, "")
+			tc.lose(f)
+			if status, answer := c.send(tc.method, tc.path, tc.body); status != http.StatusServiceUnavailable || !strings.Contains(answer, CodeOutcomeUnknown) {
+				t.Fatalf("%d %s", status, answer)
+			}
+			if got := f.audited(tc.action); len(got) != 1 || !strings.Contains(got[0], "|"+audit.NoAnswer+"|") {
+				t.Fatalf("audit = %q", got)
+			}
+		})
+	}
+}
+
+// Another process can hold the file of the log at the moment when a change is written down.
+// The change was made all the same, so a second try must not call it a failure.
+func TestAnEventThatIsWrittenLateIsTheSame(t *testing.T) {
+	const project = postgresCreatePath + "/project_a"
+	for _, tc := range []struct{ method, path, body, action, says string }{
+		{"POST", project + "/credentials/rotate", `{"confirmation":"project_a"}`, "postgres.credential.rotate", "The password was changed."},
+		{"POST", project + "/truncate", truncateJSON("project_a", ownerPassword), "postgres.database.truncate", postgresChangeUnauditedMessage},
+		{"DELETE", project, dropJSON("project_a", ownerPassword), "postgres.database.drop", postgresChangeUnauditedMessage},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			f := projectAFixture(t)
+			c := f.changing("", "", "")
+			execSQL(t, f.srv, `CREATE TABLE tries (n INTEGER)`)
+			execSQL(t, f.srv, `CREATE TRIGGER busy BEFORE INSERT ON audit_events WHEN NEW.outcome = 'success' AND NOT EXISTS (SELECT 1 FROM tries) BEGIN INSERT INTO tries VALUES (1); SELECT RAISE(FAIL, 'busy'); END`)
+			if status, answer := c.send(tc.method, tc.path, tc.body); status != http.StatusServiceUnavailable || !strings.Contains(answer, tc.says) {
+				t.Fatalf("%d %s", status, answer)
+			}
+			if got := f.audited(tc.action); len(got) == 0 || strings.Contains(strings.Join(got, " "), "|failure|") || !strings.Contains(strings.Join(got, " "), "|project_a|success|") {
+				t.Fatalf("audit = %q", got)
+			}
+		})
 	}
 }

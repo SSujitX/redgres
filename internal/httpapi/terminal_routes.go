@@ -267,7 +267,7 @@ func (s *Server) handleTerminalEnd(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		outcome = "failure"
 	}
-	auditErr := s.audit.Record(caller.Actor, "terminal.end", terminalTarget, outcome, requestID(r), caller.Client, nil)
+	auditErr := s.recordCall(r, "terminal.end", terminalTarget, outcome, nil)
 	switch {
 	case err != nil:
 		s.terminalFailed(r, "end", err)

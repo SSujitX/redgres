@@ -140,7 +140,7 @@ func (s *Server) handleRedisUserKeysClear(w http.ResponseWriter, r *http.Request
 	}
 	// It takes up to a minute, and the console can be stopped meanwhile. Keys that are gone
 	// then have at least this entry.
-	if s.audit.Record(actorFrom(r), action, username, "started", requestID(r), requestClientIP(r), meta) != nil {
+	if s.recordCall(r, action, username, "started", meta) != nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
@@ -150,13 +150,13 @@ func (s *Server) handleRedisUserKeysClear(w http.ResponseWriter, r *http.Request
 	cleared, err := s.redis.ClearUserKeys(ctx, username, body.PrefixConfirmation)
 	outcome := "success"
 	if err != nil {
-		outcome = "failure"
+		outcome = howItFailed(err)
 	}
 	if cleared.Prefix != "" {
 		meta["key_pattern"] = cleared.Prefix + "*"
 		meta["deleted"], meta["complete"] = cleared.Deleted, cleared.Complete
 	}
-	recorded := s.audit.Record(actorFrom(r), action, username, outcome, requestID(r), requestClientIP(r), meta)
+	recorded := s.recordCall(r, action, username, outcome, meta)
 	switch {
 	case err != nil && cleared.Deleted > 0:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, fmt.Sprintf("Redis stopped answering after %d keys were deleted. The others are still there.", cleared.Deleted))

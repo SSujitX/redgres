@@ -53,7 +53,7 @@ func (s *Server) updateConfig(change func(*config.Config)) {
 }
 
 func (s *Server) auditDomain(r *http.Request, action, target, outcome string, metadata map[string]any) error {
-	return s.audit.Record(sessionFrom(r).Username, action, target, outcome, requestID(r), requestClientIP(r), metadata)
+	return s.recordCall(r, action, target, outcome, metadata)
 }
 
 type domainFailure struct {

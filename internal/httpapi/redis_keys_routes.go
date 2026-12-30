@@ -312,9 +312,9 @@ func (s *Server) changeRedisKeys(w http.ResponseWriter, r *http.Request, passwor
 	}
 	outcome := "success"
 	if err != nil {
-		outcome = "failure"
+		outcome = howItFailed(err)
 	}
-	recorded := s.audit.Record(actorFrom(r), action, target, outcome, requestID(r), requestClientIP(r), meta)
+	recorded := s.recordCall(r, action, target, outcome, meta)
 	if err != nil {
 		s.writeRedisKeyChangeError(w, r, err)
 		return false

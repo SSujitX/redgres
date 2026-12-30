@@ -299,10 +299,10 @@ func TestPostgresRotateFailureIs503NoCredential(t *testing.T) {
 		cat     postgresadmin.MemoryCatalog
 		code    string
 		message string
-		audited int
+		outcome string
 	}{
-		"nothing changed": {postgresadmin.MemoryCatalog{AlterRolePasswordErr: errors.New(canary)}, CodeDependencyUnavailable, "nothing was changed", 0},
-		"unknown":         {postgresadmin.MemoryCatalog{AlterRolePasswordLost: true}, CodeOutcomeUnknown, "may have been changed. Reveal it", 1},
+		"nothing changed": {postgresadmin.MemoryCatalog{AlterRolePasswordErr: errors.New(canary)}, CodeDependencyUnavailable, "nothing was changed", "failure"},
+		"unknown":         {postgresadmin.MemoryCatalog{AlterRolePasswordLost: true}, CodeOutcomeUnknown, "may have been changed. Reveal it", audit.NoAnswer},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cat := tc.cat
@@ -326,12 +326,12 @@ func TestPostgresRotateFailureIs503NoCredential(t *testing.T) {
 			if strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), `"password"`) || strings.Contains(rec.Body.String(), canary) {
 				t.Fatalf("503 leaked credential: %s", rec.Body.String())
 			}
-			var audited int
-			if err := srv.db.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'postgres.credential.rotate' AND outcome = 'failure' AND metadata NOT LIKE '%canary%'`).Scan(&audited); err != nil {
+			var events string
+			if err := srv.db.QueryRow(`SELECT group_concat(outcome || metadata) FROM audit_events WHERE action = 'postgres.credential.rotate'`).Scan(&events); err != nil {
 				t.Fatal(err)
 			}
-			if audited != tc.audited {
-				t.Fatalf("audit events = %d", audited)
+			if events != tc.outcome+`{"database":"project_a"}` {
+				t.Fatalf("audit = %s", events)
 			}
 		})
 	}
