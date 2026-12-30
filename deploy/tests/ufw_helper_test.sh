@@ -13,6 +13,8 @@ bad() { printf 'not ok - %s\n' "$1"; failures=$((failures + 1)); }
 check() { local name="$1"; shift; if "$@"; then ok "${name}"; else bad "${name}"; fi; }
 
 mkdir -p "${work}/bin" "${work}/state"
+# As on a full server: sticky, and of the one who runs the helper.
+chmod 1770 "${work}/state"
 export FAKE_UFW="${work}/fake"
 mkdir -p "${FAKE_UFW}"
 cat >"${work}/bin/ufw" <<'FAKE'
@@ -163,10 +165,9 @@ check 'a planted symlink at the marker became the regular marker file' test -f "
 # file then: taking it away first would leave a moment in which the web process puts its own there.
 seed
 : >"${FAKE_UFW}/inactive"
-printf '1\n' >"${work}/state/bootstrap.closed"
-inode="$(stat -c %i "${work}/state/bootstrap.closed")"
+echo 'the same file' >"${work}/state/bootstrap.closed"
 bash "${work}/helper.sh" >/dev/null 2>&1
-check 'a marker of root is left alone' test "$(stat -c %i "${work}/state/bootstrap.closed"):$(state)" == "${inode}:bootstrap.closed "
+check 'a marker of root is left alone' test "$(cat "${work}/state/bootstrap.closed"):$(state)" == 'the same file:bootstrap.closed '
 if [[ "${EUID}" -eq 0 ]]; then
   seed
   : >"${FAKE_UFW}/inactive"
@@ -176,6 +177,28 @@ if [[ "${EUID}" -eq 0 ]]; then
   bash "${work}/helper.sh" >/dev/null 2>&1
   check 'one of the web process becomes a new file of root' test "$(stat -c '%u %a' "${work}/state/bootstrap.closed")" == '0 640' -a "$(stat -c %i "${work}/state/bootstrap.closed")" != "${inode}"
 fi
+# In a directory of the web process root makes no file, so there is none that a link could replace.
+seed
+: >"${FAKE_UFW}/inactive"
+chmod 750 "${work}/state"
+[[ "${EUID}" -ne 0 ]] || chown 12345:12345 "${work}/state"
+printf '#!/bin/sh\necho "$*" >>"%s"\nexit 1\n' "${work}/mktemp-calls" >"${work}/bin/mktemp"
+chmod +x "${work}/bin/mktemp"
+rc=0
+bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
+check 'in a directory of the web process root writes no marker' test "${rc}:$(state)" == '0:' -a ! -e "${work}/mktemp-calls"
+if [[ "${EUID}" -eq 0 ]]; then
+  # Sticky alone is not enough: its owner can take that away.
+  seed
+  chmod 1770 "${work}/state"
+  : >"${FAKE_UFW}/inactive"
+  rc=0
+  bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
+  check 'nor in a sticky one of the web process' test "${rc}:$(state)" == '0:' -a ! -e "${work}/mktemp-calls"
+  chown 0:0 "${work}/state"
+fi
+rm -f "${work}/bin/mktemp"
+chmod 1770 "${work}/state"
 # The web process makes the directory again as fast as it can. Root wins, or the job says no and the
 # request stays, so that it runs again.
 seed
@@ -187,6 +210,18 @@ bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
 : >"${work}/race-ends"
 wait "${racer}" || true
 check 'a race for the marker never ends as a false success' test "${rc}:$(find "${work}/state/bootstrap.closed" -maxdepth 0 -printf %y)" == 0:f -o "${rc}:$(find "${work}/state" -name bootstrap-ufw-remove.requested -printf %f)" == 1:bootstrap-ufw-remove.requested
+# With a marker of root there is nothing to win.
+seed
+: >"${FAKE_UFW}/inactive"
+echo 'the same file' >"${work}/state/bootstrap.closed"
+rm -f "${work}/race-ends"
+( while [[ ! -e "${work}/race-ends" ]]; do mkdir "${work}/state/bootstrap.closed" 2>/dev/null || true; done ) &
+racer="$!"
+rc=0
+bash "${work}/helper.sh" >/dev/null 2>&1 || rc=$?
+: >"${work}/race-ends"
+wait "${racer}" || true
+check 'nobody gets the name of a marker of root' test "${rc}:$(cat "${work}/state/bootstrap.closed" 2>&1)" == '0:the same file'
 
 # The scratch file the marker is built through must have an unpredictable name. A fixed name (the
 # old .next) let a taken-over web process plant a symlink there in the window before root's write,

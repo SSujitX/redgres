@@ -138,11 +138,15 @@ fi
 # it cannot guess, so that no write of root follows a link of it, and with one mv, so that a file or
 # a link is never gone. Only a directory has to go first; it is tried again when the web process
 # makes the next one meanwhile. All this is before the request is cleared: when it fails, the .path
-# unit starts the job again. Keep the literal path; the unit test rewrites /var/lib/redgres.
+# unit starts the job again, a few times. Keep the literal path; the unit test rewrites /var/lib/redgres.
 closed=/var/lib/redgres/bootstrap.closed
 roots_marker() { [[ -f "${closed}" && ! -L "${closed}" && "$(stat -c %u -- "${closed}")" == "${EUID}" ]]; }
-# Without the state directory (an uninstall that is tried again) nothing can open the port.
-if [[ -d "${state_dir}" ]] && ! roots_marker; then
+# Only where the directory belongs to root and is sticky, as on a full server. In one of the web
+# process (the application alone, or an older version) it could put a link in the place of the mktemp
+# file, and chown and chmod would follow it to any file of the server. A marker of root protects
+# nothing there either; the one of the web process itself stays. No directory, after an uninstall,
+# needs no marker.
+if [[ -k "${state_dir}" && "$(stat -c %u -- "${state_dir}")" == "${EUID}" ]] && ! roots_marker; then
   marker_tmp="$(mktemp -- "${closed}.XXXXXXXX")"
   printf '%s\n' 1 >"${marker_tmp}"
   chown root:redgres "${marker_tmp}" 2>/dev/null || true

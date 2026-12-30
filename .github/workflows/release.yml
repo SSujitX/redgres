@@ -116,6 +116,11 @@ jobs:
           check-latest: false
           cache: true
       - run: python3 scripts/go-tests.py root -exec "bash $PWD/scripts/test-as-root.sh" ./...
+      - name: the marker of the closed setup address belongs to root
+        run: |
+          sudo REDGRES_TEST_ONLY='marker of the closed setup address' bash deploy/tests/install_state_test.sh | tee marker.out
+          grep -q '^ok - ' marker.out
+          sudo bash deploy/tests/ufw_helper_test.sh
 
   web:
     timeout-minutes: 15
