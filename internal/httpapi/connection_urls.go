@@ -36,6 +36,16 @@ type postgresPlace struct {
 	reach                reach
 }
 
+// pooledUnsafeFor are the drivers that lose rows or mix up answers behind PgBouncer as they
+// are, often without an error (ADR-033). Programs read these words, so they stay.
+var pooledUnsafeFor = []string{"php_pdo", "go_lib_pq", "python_pg8000"}
+
+// pooledNeeds tells an assistant what to do about them.
+const pooledNeeds = "pooled_unsafe_for names the drivers that lose rows or mix up answers at the pooled address without one more setting, often without an error. " +
+	"php_pdo is PHP with PDO: turn on PDO::ATTR_EMULATE_PREPARES, or in Laravel PDO::PGSQL_ATTR_DISABLE_PREPARES (Pdo\\Pgsql::ATTR_DISABLE_PREPARES from PHP 8.5 on). " +
+	"go_lib_pq is Go with lib/pq, such as Gitea: put binary_parameters=yes into the URL. python_pg8000 has no such setting. " +
+	"Give the direct address to a program whose settings you cannot change."
+
 // postgresPlace names an address that answers: the one from redgres.env, the one
 // that is open to other computers, or the one Redgres uses itself.
 func (s *Server) postgresPlace(ctx context.Context) postgresPlace {
@@ -86,6 +96,7 @@ func (p postgresPlace) urls(owner, password, database string) *postgresRevealURL
 	urls := &postgresRevealURLs{Direct: direct, Reach: p.reach}
 	if p.pooled != "" {
 		urls.Pooled, _ = postgresadmin.ProjectConnectionURL(p.host, p.pooled, owner, password, database)
+		urls.PooledUnsafeFor = pooledUnsafeFor
 	}
 	return urls
 }

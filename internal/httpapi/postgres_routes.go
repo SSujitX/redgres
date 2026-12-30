@@ -154,10 +154,11 @@ func (s *Server) handlePostgresDatabase(w http.ResponseWriter, r *http.Request) 
 
 type postgresConnectionBody struct {
 	postgresadmin.Connection
-	MaskedDirectURL string `json:"masked_direct_url,omitempty"`
-	MaskedPooledURL string `json:"masked_pooled_url,omitempty"`
-	Reach           reach  `json:"reach,omitempty"`
-	RequestID       string `json:"request_id"`
+	MaskedDirectURL string   `json:"masked_direct_url,omitempty"`
+	MaskedPooledURL string   `json:"masked_pooled_url,omitempty"`
+	PooledUnsafeFor []string `json:"pooled_unsafe_for,omitempty" jsonschema:"Drivers that lose rows or mix up answers at the pooled address without one more setting: php_pdo, go_lib_pq, python_pg8000"`
+	Reach           reach    `json:"reach,omitempty"`
+	RequestID       string   `json:"request_id"`
 }
 
 func (s *Server) handlePostgresConnection(w http.ResponseWriter, r *http.Request) {
@@ -182,6 +183,7 @@ func (s *Server) handlePostgresConnection(w http.ResponseWriter, r *http.Request
 		body.MaskedDirectURL, _ = postgresadmin.MaskedProjectConnectionURL(place.host, place.direct, conn.Owner, conn.Database)
 		if place.pooled != "" {
 			body.MaskedPooledURL, _ = postgresadmin.MaskedProjectConnectionURL(place.host, place.pooled, conn.Owner, conn.Database)
+			body.PooledUnsafeFor = pooledUnsafeFor
 		}
 	}
 	s.writeJSON(w, r, http.StatusOK, body)
@@ -193,9 +195,10 @@ type postgresRevealResource struct {
 }
 
 type postgresRevealURLs struct {
-	Direct string `json:"direct,omitempty"`
-	Pooled string `json:"pooled,omitempty"`
-	Reach  reach  `json:"reach" jsonschema:"server when the addresses work for programs on this server only, network when other computers can use them"`
+	Direct          string   `json:"direct,omitempty"`
+	Pooled          string   `json:"pooled,omitempty"`
+	PooledUnsafeFor []string `json:"pooled_unsafe_for,omitempty" jsonschema:"Drivers that lose rows or mix up answers at the pooled address without one more setting: php_pdo, go_lib_pq, python_pg8000"`
+	Reach           reach    `json:"reach" jsonschema:"server when the addresses work for programs on this server only, network when other computers can use them"`
 }
 
 type postgresRevealCredential struct {

@@ -1503,7 +1503,7 @@ Capability and manageability match details: invalid identifier is `400` `validat
 
 Always on **200:** `database`, `owner`, `saved_credential` `{status, reason}`, `request_id`.
 
-With `saved_credential.status` `present` the answer also has `masked_direct_url`, `masked_pooled_url` (only with PgBouncer) and `reach`; otherwise these keys are **omitted**. The mask token `********` appears only inside a URL. Project URLs hardcode `sslmode=require` and do not copy `REDGRES_POSTGRES_SSLMODE`. No `sslrootcert` query parameter.
+With `saved_credential.status` `present` the answer also has `masked_direct_url`, `masked_pooled_url` with [`pooled_unsafe_for`](#pooled-unsafe-for) (both only with PgBouncer) and `reach`; otherwise these keys are **omitted**. The mask token `********` appears only inside a URL. Project URLs hardcode `sslmode=require` and do not copy `REDGRES_POSTGRES_SSLMODE`. No `sslrootcert` query parameter.
 
 <a id="connection-addresses"></a>**What a URL names** ([ADR-019](decisions/ADR-019-database-access-from-other-computers.md)), the first that applies:
 
@@ -1527,6 +1527,7 @@ URL shape: `postgresql://{enc_owner}:********@{JoinHostPort(host,port)}/{enc_dat
   "reach": "network",
   "request_id": "<opaque>"
 }
+  "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
 ```
 
 **200 missing / not_available:** no URL and no `reach`; `saved_credential` as on details.
@@ -1563,11 +1564,22 @@ Success `200`:
       "reach": "network"
     }
   },
+      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
   "request_id": "<32 lowercase hex>"
 }
 ```
 
-Always on 200: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. `urls` holds `direct`, `pooled` (only with PgBouncer) and `reach`.
+Always on 200: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. `urls` holds `direct`, `pooled` with `pooled_unsafe_for` (both only with PgBouncer) and `reach`.
+
+<a id="pooled-unsafe-for"></a>**`pooled_unsafe_for`** stands beside every pooled URL (GET connection, reveal, rotate, create). It names the drivers that, as they are, lose rows or mix up answers behind PgBouncer, often without an error ([ADR-033](decisions/ADR-033-limits-for-many-websites.md)). The words stay the same; a new one can come.
+
+| Word | Programs | What they need at the pooled address |
+|---|---|---|
+| `php_pdo` | PHP with PDO, so Laravel too, when PHP is older than 8.4 or its libpq older than 17 | `PDO::ATTR_EMULATE_PREPARES` on; in Laravel `PDO::PGSQL_ATTR_DISABLE_PREPARES` (`Pdo\Pgsql::ATTR_DISABLE_PREPARES` from PHP 8.5 on) |
+| `go_lib_pq` | Go with `lib/pq`, such as Gitea | `binary_parameters=yes` in the URL |
+| `python_pg8000` | Python with `pg8000` | There is no setting. It needs the direct URL |
+
+A program whose settings nobody can change gets the direct URL. The descriptions of the MCP tools say the same.
 
 Reveal in the interface: [UX.md, Reveal and rotate](UX.md#reveal-and-rotate) and [Credential tickets](UX.md#credential-tickets).
 
@@ -1628,6 +1640,7 @@ Success **200** (not 201; same envelope as create/reveal; `one_time` JSON **fals
       "reach": "network"
     }
   },
+      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
   "request_id": "<32 lowercase hex>"
 }
 ```
@@ -1784,6 +1797,7 @@ Success **201** (same envelope as reveal; `one_time` JSON **false** because the 
       "reach": "network"
     }
   },
+      "pooled_unsafe_for": ["php_pdo", "go_lib_pq", "python_pg8000"],
   "request_id": "<32 lowercase hex>"
 }
 ```

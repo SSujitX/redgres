@@ -57,7 +57,7 @@ Servers that run already need this as much as new ones. But a restart of Postgre
 - **Go with lib/pq** sends a statement without a name in one step and its values in the next. The second step can reach another connection: answers get mixed up, and rows land in the wrong table. With `binary_parameters=yes` both go in one step. pg8000 for Python does the same, and so do sqlx with its cache switched off and pgx with `describe_exec`.
 - **PDO of PHP**, and so Laravel, clears a statement with the SQL command `DEALLOCATE` when PHP is older than 8.4 or its libpq older than 17. PgBouncer gave the statement another name, so the command fails and breaks the transaction, and `COMMIT` becomes a rollback that PDO reports as success.
 
-In transaction mode PgBouncer has no setting against either. So the page of a database names both beside its URLs, and the documentation has the setting for each program.
+In transaction mode PgBouncer has no setting against either. So the page of a database names both beside its URLs, and the documentation has the setting for each program. Since 1.6.3 (2026-12-30) the answers of the API name them too, in `pooled_unsafe_for`, and the tools for assistants say what to do about it: an assistant that writes the settings of a website never saw the page.
 
 ## Consequences
 
