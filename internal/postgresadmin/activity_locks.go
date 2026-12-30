@@ -25,7 +25,7 @@ import (
 // LockUse, which the alerts ask every minute, sees to both.
 
 // crowdedPercent is from where the page Activity shows the connections that hold many
-// locks. Many is a hundredth of the room.
+// locks. Many is more than lockShareSQL.
 const crowdedPercent = 50
 
 // LockUse is how much of the room for locks is taken, and who holds the most.
@@ -34,9 +34,13 @@ type LockUse struct {
 	Database, User string
 }
 
+// lockShareSQL is how many locks PostgreSQL makes room for with each connection. While all
+// of them keep to it, there is room. So somebody with more is there when it is full.
+const lockShareSQL = `pg_catalog.current_setting('max_locks_per_transaction')::pg_catalog.int8`
+
 // lockRoomSQL is how many locks fit, as PostgreSQL counts them when it starts. Before
 // PostgreSQL 19 it can take some more out of a reserve that others use too.
-const lockRoomSQL = `(pg_catalog.current_setting('max_locks_per_transaction')::pg_catalog.int8 * (
+const lockRoomSQL = `(` + lockShareSQL + ` * (
 		pg_catalog.current_setting('max_connections')::pg_catalog.int8
 		+ COALESCE(pg_catalog.current_setting('autovacuum_worker_slots', true), pg_catalog.current_setting('autovacuum_max_workers'))::pg_catalog.int8
 		+ pg_catalog.current_setting('max_worker_processes')::pg_catalog.int8
@@ -57,7 +61,8 @@ const heldLocksSQL = `
 
 // activityServerSQL is what the page and the alerts ask first. There is room for twice as
 // many holders as for locks. Many connections that use the same table with thousands of
-// partitions fill that first.
+// partitions fill that first. Who holds the most can also be a transaction that was
+// prepared and never finished. It has no connection, and so no database and no role here.
 const activityServerSQL = `
 WITH held AS MATERIALIZED (` + heldLocksSQL + `
 ), holders AS (
@@ -79,8 +84,7 @@ FROM (SELECT) one
 LEFT JOIN LATERAL (
 	SELECT s.datid, s.usesysid
 	FROM holders h
-	JOIN pg_catalog.pg_stat_get_activity(NULL) s ON s.pid = h.pid
-	WHERE s.usesysid IS NOT NULL
+	LEFT JOIN pg_catalog.pg_stat_get_activity(NULL) s ON s.pid = h.pid
 	GROUP BY s.datid, s.usesysid
 	ORDER BY pg_catalog.sum(h.locks) DESC, s.datid, s.usesysid
 	LIMIT 1
@@ -89,7 +93,7 @@ LEFT JOIN LATERAL (
 
 // ownLocksSQL is how many locks the connection s holds, or 0 when that is not much.
 const ownLocksSQL = `(
-		SELECT CASE WHEN pg_catalog.count(*) * 100 >= ` + lockRoomSQL + ` THEN pg_catalog.count(*) ELSE 0 END
+		SELECT CASE WHEN pg_catalog.count(*) > ` + lockShareSQL + ` THEN pg_catalog.count(*) ELSE 0 END
 		FROM (` + heldLocksSQL + ` AND pid = s.pid) own
 	)`
 
@@ -108,13 +112,8 @@ func (l lockCount) percent() int {
 	return int(min(100, l.taken*100/l.room))
 }
 
-// many is from how many locks on the page names a connection, or 0 while there is room.
-func (l lockCount) many() int64 {
-	if l.percent() < crowdedPercent {
-		return 0
-	}
-	return max(1, (l.room+99)/100)
-}
+// crowded says that the page names the connections that hold many locks.
+func (l lockCount) crowded() bool { return l.percent() >= crowdedPercent }
 
 // noRoomForLocks is where PostgreSQL finds that all of it is taken. The same code stands
 // for a server without memory.
@@ -239,7 +238,7 @@ func (c PoolCatalog) LockUse(ctx context.Context) (LockUse, error) {
 	self, roles := now.asker, slices.Collect(maps.Keys(known.roles))
 	var page, buttons pgx.Batch
 	page.Queue(activityConnectionsSQL)
-	page.Queue(activitySessionsSQL, QuerySlow.Seconds(), TransactionForgotten.Seconds(), 1, now.many())
+	page.Queue(activitySessionsSQL, QuerySlow.Seconds(), TransactionForgotten.Seconds(), 1, now.crowded())
 	buttons.Queue(sessionNowSQL, self.PID, self.BackendStart)
 	buttons.Queue(cancelQuerySQL, self.PID, self.BackendStart, roles, never)
 	buttons.Queue(endSessionSQL, self.PID, self.BackendStart, roles, never, never)

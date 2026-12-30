@@ -498,7 +498,7 @@ const sessionColumns = `
 // Whoever holds another one back is in the list, whatever it does: that is mostly a
 // transaction that nobody ended. So is whoever fills the room for locks. pg_blocking_pids
 // looks through all locks, so it is only asked for a session that waits for one, and the
-// locks are only counted when $4 says from how many on they are many.
+// locks are only counted when $4 says that the room for them gets short.
 const activitySessionsSQL = `
 WITH seen AS MATERIALIZED (
 	SELECT a.*, CASE WHEN a.wait_event_type = 'Lock' THEN pg_catalog.pg_blocking_pids(a.pid) ELSE '{}' END AS blocked_by
@@ -508,9 +508,9 @@ WITH seen AS MATERIALIZED (
 	SELECT DISTINCT pg_catalog.unnest(blocked_by) AS pid FROM seen
 ), crowd AS MATERIALIZED (
 	SELECT pid, pg_catalog.count(*) AS locks
-	FROM (` + heldLocksSQL + ` AND $4::pg_catalog.int8 > 0) held
+	FROM (` + heldLocksSQL + ` AND $4::pg_catalog.bool) held
 	GROUP BY pid
-	HAVING pg_catalog.count(*) >= $4
+	HAVING pg_catalog.count(*) > ` + lockShareSQL + `
 )
 SELECT ` + sessionColumns + `,
 	s.blocked_by,
@@ -606,7 +606,7 @@ func (c PoolCatalog) ActivityNow(ctx context.Context) (ActivityFacts, error) {
 		}
 		batch := &pgx.Batch{}
 		batch.Queue(activityConnectionsSQL)
-		batch.Queue(activitySessionsSQL, QuerySlow.Seconds(), TransactionForgotten.Seconds(), activitySessions+1, locks.many())
+		batch.Queue(activitySessionsSQL, QuerySlow.Seconds(), TransactionForgotten.Seconds(), activitySessions+1, locks.crowded())
 		answers := conn.SendBatch(ctx, batch)
 		defer answers.Close()
 

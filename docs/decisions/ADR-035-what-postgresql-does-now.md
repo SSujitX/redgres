@@ -36,9 +36,10 @@ What makes this more than a list:
 
 One website can take every place that PostgreSQL has for locks ([ADR-033](ADR-033-limits-for-many-websites.md#note-of-2026-12-30-what-has-no-limit)). Up to 1.6.2 the page then got an error itself. It read `pg_stat_activity`, `pg_roles` and `pg_database`, and each of them needs a lock.
 
-- **Right now** also shows who holds many locks, from half of the room on: everybody with a hundredth of it or more. They stand after those that keep others waiting. A session that only holds locks runs nothing and has no transaction, so it was not on the page before.
+- **Right now** also shows who holds many locks, from half of the room on: everybody with more than `max_locks_per_transaction`, for which PostgreSQL makes room with each connection. So when the room is full, somebody is in the list, also when a website spreads its locks over a hundred connections. They stand after those that keep others waiting. A session that only holds locks runs nothing and has no transaction, so it was not on the page before.
 - **End connection** wants the same connection for such a session, not the same transaction as in point 6. The locks of `pg_advisory_lock` belong to the connection and stay when a transaction is over.
 - **The page asks functions and not the views,** and the statements are those that the check `locks` has run on the same connection every minute. So PostgreSQL has their plans and needs no lock. The names of databases and roles, and which of them belong to projects, are those of the last look that got an answer, at most a minute or so before. A database that was made after that has no name on the page until there is room again, and its sessions have no button.
+- **Who is not there:** a transaction that was prepared and never finished. It has no connection, so the check names nobody then, and the page has no button. PostgreSQL allows them only where somebody raised `max_prepared_transactions` ([OPERATIONS.md](../OPERATIONS.md#no-room-for-locks)).
 - What may be ended has not changed (point 5). PostgreSQL checks in the same statement that it is the same session.
 
 ## Consequences

@@ -173,6 +173,48 @@ func TestLiveOneWebsiteTakesTheRoomForLocks(t *testing.T) {
 		cutOff(t, "the busy program", conn, done)
 	})
 
+	// Each has only a few more than PostgreSQL makes room for with a connection.
+	t.Run("many connections", func(t *testing.T) {
+		console := console(t)
+		mustExec(t, l.super, "ALTER ROLE "+owner+" CONNECTION LIMIT -1")
+		var share, most int
+		if err := l.super.QueryRow(ctx, "SELECT current_setting('max_locks_per_transaction')::int, current_setting('max_connections')::int").Scan(&share, &most); err != nil {
+			t.Fatal(err)
+		}
+		opened := 0
+		all := console.activity(t)
+		for ; all.Locks.Percent < 50; all = console.activity(t) {
+			if opened++; opened > most*3/4 {
+				t.Fatalf("%d connections take %d%%", opened, all.Locks.Percent)
+			}
+			mustExec(t, open(t), fmt.Sprintf(advisory, 1, share+5))
+		}
+		if len(all.Sessions) != opened {
+			t.Fatalf("%d of %d connections are there: %+v", len(all.Sessions), opened, all.Sessions)
+		}
+		end(t, console, all.Sessions[0])
+	})
+
+	// It belongs to no connection, so nobody can be named, least of all the console.
+	// PostgreSQL does not allow it from the start.
+	var prepared int
+	if err := l.super.QueryRow(ctx, "SELECT current_setting('max_prepared_transactions')::int").Scan(&prepared); err != nil {
+		t.Fatal(err)
+	}
+	if prepared > 0 {
+		t.Run("a prepared transaction", func(t *testing.T) {
+			conn := open(t)
+			mustExec(t, conn, "BEGIN")
+			mustExec(t, conn, "SELECT count(pg_advisory_xact_lock(g)) FROM generate_series(1, 1000) g")
+			mustExec(t, conn, "PREPARE TRANSACTION 'left'")
+			got := use(t, l)
+			mustExec(t, conn, "ROLLBACK PREPARED 'left'")
+			if got.Percent == 0 || got.Database != "" || got.User != "" {
+				t.Fatalf("LockUse = %+v", got)
+			}
+		})
+	}
+
 	// The console starts while there is no room. It cannot sign in, and the alert says why.
 	t.Run("no connection", func(t *testing.T) {
 		conn := open(t)

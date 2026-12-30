@@ -438,6 +438,7 @@ PostgreSQL has room for about `max_locks_per_transaction` × `max_connections` l
 2. If the page has no connection either, for example because the console was started in the middle of this: stop the application, or restart PostgreSQL on the page **Updates and clean-up**.
 3. A session of `psql` that is still open shows them with `SELECT pid, count(*) FROM pg_lock_status() GROUP BY pid ORDER BY 2 DESC LIMIT 5`, and `SELECT pg_terminate_backend(4242)` ends one.
 4. If the data needs that many: `sudo -u postgres psql -c 'ALTER SYSTEM SET max_locks_per_transaction = 256'`, and a restart of PostgreSQL. With 200 connections that is 10 to 16 MB more of shared memory.
+5. When the page answers and shows nobody who holds many: they belong to transactions of `PREPARE TRANSACTION`, which have no connection. PostgreSQL allows these only where somebody raised `max_prepared_transactions`, which Redgres does not do, and they outlive a restart. Nobody can sign in, so write `max_locks_per_transaction = 256` into a file of its own next to `redgres-limits.conf` and restart PostgreSQL. Then `SELECT gid, database FROM pg_prepared_xacts` shows them, and `ROLLBACK PREPARED '…'` in the database of each ends it.
 
 ## Redis does not start
 

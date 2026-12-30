@@ -1991,7 +1991,7 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 | `sees_all` | False when PostgreSQL hides the sessions of the roles that `redgres_admin` is no member of. It has not been given `pg_read_all_stats` then |
 | `connections` | `used` counts the connections of programs. Of `max`, `kept` are for Redgres and for root. `databases` has the ones of each database: all, those that run a query, and those with an open transaction in which nothing runs. `project` says that the console manages it |
 | `locks` | `percent` is how much is taken of the room that PostgreSQL has for the locks of all databases together |
-| `sessions` | At most 200: those that keep others waiting, then from half of that room on those that hold a hundredth of it or more, then what runs for longer than a second or was left open. `more` says that there are more |
+| `sessions` | At most 200: those that keep others waiting, then from half of that room on those that hold more than `max_locks_per_transaction`, then what runs for longer than a second or was left open. `more` says that there are more |
 | `sessions[].id` | Names this connection, its transaction and its query: the process ID, then when each began, in microseconds, and 0 without a transaction. It is also 0 where `locks` is not 0, because such a lock can outlive the transaction. The two actions take it |
 | `sessions[].who` | `project`, or what it is instead: `redgres` (the console itself), `administrator`, `vacuum`, `restore` (a backup or a restore), `replication`, `system`, `by_hand` (a program whose user was made by hand, so `redgres_admin` has no rights on it) or `other` |
 | `sessions[].client` | An address, or `local` |
@@ -1999,7 +1999,7 @@ What PostgreSQL does right now, what takes the most time and room, and the two w
 | `sessions[].seconds` | For how long that has been so. `transaction_seconds` is for how long its transaction has been open, `null` without one |
 | `sessions[].waits` | `lock` (another session), `disk`, `client` (its program does not take the answer), `timer` (`pg_sleep`), `internal`, or empty |
 | `sessions[].blocked_by` | The process IDs it waits for. 0 is a prepared transaction that nobody finished |
-| `sessions[].locks` | How many locks it holds, while more than half of the room is taken and these are at least a hundredth of it. Otherwise 0 |
+| `sessions[].locks` | How many locks it holds, while half of the room or more is taken and these are more than `max_locks_per_transaction`, for which PostgreSQL makes room with each connection. Otherwise 0 |
 | `sessions[].query` | The start of the query that runs, or of the last one, in one line of at most 600 characters. Everything in quotes is `'…'`, and comments are left out. `cut` says that it goes on. A request with a key gets it only where `who` is `project` and the console manages the database, and an empty text elsewhere |
 | `sessions[].may_end` | It belongs to a project, so the owner can stop it |
 
