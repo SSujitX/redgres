@@ -1741,7 +1741,8 @@ t 'no question to PostgreSQL as its administrator finds a function of a project'
   cd "${REPO}/deploy"
   lines="$(cat lib/*.sh | tr -d "\r" | sed -e ":a" -e "/\\\\$/{N;s/\\\\\n//;ba" -e "}" | grep -F "/usr/bin/psql ")"
   [[ "$(wc -l <<<"${lines}")" -ge 4 ]] || { echo "found: ${lines}"; exit 1; }
-  ! grep -vF "search_path=pg_catalog" <<<"${lines}"'
+  # The database pgbouncer is no PostgreSQL. PgBouncer answers there itself.
+  ! grep -vF -e "search_path=pg_catalog" -e "-d pgbouncer " <<<"${lines}"'
 limits='
   export REDGRES_POSTGRES_CONF_ROOT="${W}/pgconf" REDGRES_MEMINFO="${W}/meminfo" REDGRES_SYSTEMD_UNIT_DIR="${W}/units" REDGRES_ACCESS_LOCK_DIR="${W}/lock" REDGRES_PGBOUNCER_INI="${W}/pgbouncer.ini"
   file="${W}/pgconf/18/main/conf.d/redgres-limits.conf"; mkdir -p "${file%/*}" "${W}/units" "${W}/pg"
@@ -1892,6 +1893,21 @@ t 'the end of an update names the settings that wait for a restart' "${limits}"'
   pg_waits="max_connections, reserved_connections"
   text="$(redgres_limits_notice)"; [[ "${text}" == "NOTICE: some settings of PostgreSQL count from its next restart: ${pg_waits}."* && "${text}" == *"systemctl restart postgresql@18-main.service" ]]
   rm "${W}/etc/tls-targets"; [[ -z "$(redgres_limits_notice)" ]]'
+t 'the end of an update says when PgBouncer waits for a restart, and only then' "${limits}"'
+  printf "%s\n" postgres_cluster=18/main pgbouncer=1 >"${W}/etc/tls-targets"; backlog=128
+  redgres_pgbouncer_config() { printf "%s\n" "admin_users|redgres_admin||yes" "listen_addr|*||no" "listen_backlog|${backlog}|128|no" "listen_port|6432|6432|no"; }
+  redgres_pgbouncer_ini | redgres_pgbouncer_fit 200 >"${W}/pgbouncer.ini"
+  text="$(redgres_limits_notice)"; [[ "${text}" == "NOTICE: PgBouncer has room for 1024 clients that connect at the same moment from its next restart, and for 128 until then."* && "${text}" == *"systemctl restart pgbouncer.service" ]]
+  # PostgreSQL too, or it does not answer.
+  pg_waits=max_connections; [[ "$(redgres_limits_notice | grep -c "^NOTICE: ")" == 2 ]]
+  ( redgres_postgres_ask() { return 1; }; [[ "$(redgres_limits_notice)" == "${text}" ]] ); pg_waits=""
+  backlog=1024; [[ -z "$(redgres_limits_notice)" ]]
+  # A number of the owner, none at all, a PgBouncer that does not answer, and a server without one.
+  sed -i "s/^listen_backlog = .*/listen_backlog=300/" "${W}/pgbouncer.ini"; [[ "$(redgres_limits_notice)" == "NOTICE: PgBouncer has room for 300 "*" 1024 until then."* ]]
+  sed -i /^listen_backlog/d "${W}/pgbouncer.ini"; [[ -z "$(redgres_limits_notice)" ]]
+  redgres_pgbouncer_ini | redgres_pgbouncer_fit 200 >"${W}/pgbouncer.ini"; backlog=128
+  ( redgres_pgbouncer_config() { return 1; }; [[ -z "$(redgres_limits_notice)" ]] )
+  echo postgres_cluster=18/main >"${W}/etc/tls-targets"; [[ -z "$(redgres_limits_notice)" ]]'
 t 'the job for extensions knows the numbers that wait for a restart' '
   job="${REPO}/internal/carejob/extension_database.go"
   if [[ -d "${REPO}/internal" ]]; then

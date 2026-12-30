@@ -336,6 +336,7 @@ limits() {
   if [[ "${1:-}" == updated ]]; then
     is 'the update restarted neither PostgreSQL nor PgBouncer' "$(<runs.before)" "$(runs)"
     is 'its end names what waits for a restart' 1 "$(grep -c 'from its next restart: max_connections, reserved_connections' last.log)"
+    is 'also the room of PgBouncer for clients that all come at once' 1 "$(grep -c 'PgBouncer has room for 1024 clients that connect at the same moment from its next restart, and for 128' last.log)"
     is 'the numbers of connections wait' 'max_connections reserved_connections' "$(root_sql 'SELECT name FROM pg_settings WHERE pending_restart ORDER BY 1' | xargs)"
   else
     is 'PostgreSQL takes 200 connections, 10 of them for the console' '200 10' "$(root_sql "SELECT current_setting('max_connections'), current_setting('reserved_connections')")"
