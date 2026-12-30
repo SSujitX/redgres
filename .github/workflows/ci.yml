@@ -179,6 +179,33 @@ jobs:
           cache: true
       - run: bash scripts/copies-check.sh
 
+  # 500 databases and 5,000 Redis users, and how long the answers of the console then take
+  # (docs/TESTING.md, "Capacity and speed").
+  capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: bash scripts/capacity-check.sh
+
+  # BullMQ, Celery, Django, Laravel, Rails, Sidekiq and WordPress as Redis users of Redgres (ADR-029).
+  libraries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - run: bash scripts/redis-libraries-check.sh
+
   # Disposable CI only. Not production, not COMPATIBILITY.md §6.
   integration:
     name: integration (${{ matrix.pg_major }}-${{ matrix.redis_series }})

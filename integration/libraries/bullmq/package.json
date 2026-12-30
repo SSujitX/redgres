@@ -1,0 +1,9 @@
+{
+  "name": "redgres-check-bullmq",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "bullmq": "6.9.8",
+    "ioredis": "6.2.0"
+  }
+}

@@ -47,23 +47,23 @@ Containers on the same server could not reach Redis at all: it listens on `127.0
 
 ## How each library is given its prefix
 
-Tried with the real library against a user of the preset `app` on 8.2.13, or read from its source where that is said.
+Tried with the real library against a user of the preset `app` on 8.2.13. Those of the last section run in a job of `ci.yml`.
 
 | Library | Setting for the prefix `shop` |
 |---|---|
-| BullMQ | `prefix: "shop:bull"` for every `Queue`, `Worker` and `QueueEvents`. Not `keyPrefix` of ioredis, which BullMQ refuses |
+| BullMQ | `prefix: "shop:bull"` for every `Queue`, `Worker` and `QueueEvents`. Not `keyPrefix` of ioredis, which BullMQ refuses. `getWorkers()` needs `CLIENT LIST` and is refused |
 | Bull 4 | `prefix: "shop:bull"`. Its events `waiting`, `duplicated` and `debounced`, and with `global:` also `active` and `stalled`, need a pattern and are refused (point 7) |
 | ioredis | `keyPrefix: "shop:"`. It does not reach the channels of `publish` and `subscribe` |
 | Socket.IO, `@socket.io/redis-adapter` | `key: "shop:socket.io"`, for the main namespace only (point 7); the sharded adapter, for every namespace: `channelPrefix: "shop:socket.io"`; `@socket.io/redis-streams-adapter`: `streamName: "shop:socket.io"`, `sessionKeyPrefix: "shop:socket.io:session:"` and `channelPrefix: "shop:socket.io"` |
 | Celery | `global_keyprefix: "shop:"` in `broker_transport_options` and in `result_backend_transport_options` |
 | RQ | None. Its keys begin with `rq:`, so its user gets the prefix `rq` |
-| django-redis | `KEY_PREFIX: "shop"`. `cache.clear()` needs `FLUSHDB` and is refused; `delete_pattern` works |
+| django-redis | `KEY_PREFIX: "shop"`. `cache.clear()` needs `FLUSHDB` and is refused; `delete_pattern` works. `cache.keys()` needs `KEYS` and is refused; `iter_keys()` works |
 | channels_redis | `prefix: "shop:asgi"` |
 | Dramatiq | `namespace="shop:dramatiq"` |
 | Laravel | `REDIS_PREFIX=shop:`, with Horizon also `HORIZON_PREFIX=shop:horizon:`. `cache:clear` on the store `redis` sends `FLUSHDB` and is refused |
-| WordPress, Redis Object Cache | `WP_REDIS_PREFIX` `shop:` and `WP_REDIS_SELECTIVE_FLUSH` `true` (from its source) |
-| Rails | `namespace: "shop"` for the cache store (from its source). Action Cable does not fit: from 7.2 to 8.1 it subscribes to the fixed channel `_action_cable_internal` whatever `channel_prefix` says, and Redis refuses that. Solid Cable and its adapter for PostgreSQL work without Redis; the second one listens on the connection of `database.yml`, which has to be the direct one |
-| Sidekiq | None since version 7: it does not fit (from its source) |
+| WordPress, Redis Object Cache | `WP_REDIS_PREFIX` `shop:` and `WP_REDIS_SELECTIVE_FLUSH` `true`, with `WP_REDIS_HOST`, `_PORT`, `_USERNAME` and `_PASSWORD`. Turned on with its button: `wp redis enable` sends `FLUSHDB` first and gives up when that is refused, and the button goes on without it. So the entries from before stay, and **Flush Cache**, which keeps to the prefix, takes them away |
+| Rails | `namespace: "shop"` for the cache store, with fragments, `rate_limit` and sessions in it. Action Cable does not fit: from 7.2 to 8.1 it subscribes to the fixed channel `_action_cable_internal` whatever `channel_prefix` says, Redis refuses that, and the thread that listens ends the program. Solid Cable and its adapter for PostgreSQL work without Redis; the second one listens on the connection of `database.yml`, which has to be the direct one |
+| Sidekiq | None since version 7: it does not fit |
 
 ## Consequences
 
@@ -82,3 +82,20 @@ Tried with the real library against a user of the preset `app` on 8.2.13, or rea
 - **A network for each user of Redis, made by Redgres.** It would keep websites apart without a thought of the owner. The web process has no rights in Docker, so it needs a root job that takes orders for networks, and a way to say which container belongs to which user. That is work for a later version.
 - **`host.docker.internal` or `network_mode: host`.** The first needs Redis on a second address, the second takes the isolation of the container away.
 - **An own Redis for each project.** It isolates fully and costs memory, updates and backups for each. Redgres manages one Redis (ADR-002).
+
+## Addition of 30 December 2026: the libraries run
+
+Until then the integration tests sent the commands that the libraries were known to send. Now `scripts/redis-libraries-check.sh`, the job `libraries` of `ci.yml`, builds a small program with each real library and lets it work as a user that Redgres made, with the preset `app` and the setting from the table, against 8.2.13, 8.8.6 and 8.12.2:
+
+| Program | What it does |
+|---|---|
+| BullMQ 6.9.8 with ioredis 6.2.0 | jobs with a delay, a repetition, a second try, priorities and a limit, a flow, events, and taking all of it away |
+| Celery 5.7.0, django-redis 7.0.0 with Django 6.1.4 | results, a chord, a second try, a countdown, revoking and the remote control; the cache with locks, counters, expiry and deletion by pattern |
+| Laravel 13.50.0 with phpredis 6.4.0 and Horizon 5.52.0 | cache, tags, locks, limits, transactions, a queue with a second try and a delay, Horizon |
+| Rails 8.1.4.1 with redis 6.1.1 | pages with parts from the cache, sessions, a limit of requests, counters, deletion by pattern |
+| Sidekiq 8.1.8 | that it still does not fit |
+| WordPress 7.2.0 with Redis Object Cache 3.1.2 | the plug-in turned on, off and emptied on its page, a website with posts, transients, groups |
+
+Afterwards the test reads what Redis refused each of them, and compares it with this document: `FLUSHDB`, `KEYS`, `CLIENT LIST` and the channel of Action Cable, as the table says, and nothing else. No preset needed a new command. The test fails in both directions, so also when a new version of a library no longer needs what we warn about.
+
+The other presets have no library of their own. `TestLiveRedisPresetsWork` does the work each of them is for, with blocking commands and with `SCAN` over some hundred keys, and checks what each one refuses.
