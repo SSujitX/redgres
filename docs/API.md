@@ -567,7 +567,7 @@ The audit log has `backup.copies` (`kind`, `keep_days`, `after_own`, `new_lock`,
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/v1/setup/file` | Takes `{"token":"…","name":"…","size_bytes":…,"begins":"…"}` and answers as POST file, and with `"key":"…"`, `name`, `size_bytes` and `begins`, the first 256 bytes of what is here. With the token alone it goes on with the file that is there, `404` when there is none |
+| POST | `/api/v1/setup/file` | Takes `{"token":"…","name":"…","size_bytes":…,"begins":"…"}` and answers as POST file, and with `"key":"…"`, `name`, `size_bytes` and `begins`, the first 54 bytes of what is here, or fewer. They end with the salt, which tells two downloads apart; the key that is locked with the password comes after it and is not told. With the token alone it goes on with the file that is there, `404` when there is none |
 | PUT | `/api/v1/setup/file` | One piece, as above |
 | GET | `/api/v1/setup/file` | How far it is |
 

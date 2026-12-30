@@ -55,12 +55,10 @@ const (
 	// roomEvery is after how much of a file the disk is looked at again.
 	roomEvery = 4 << 20
 
-	maxFileName = 255
-	// firstBytes of a file tell it from another one, and maxFirstBytes is what the browser
-	// may send of them.
-	firstBytes    = 256
+	maxFileName  = 255
+	maxFileBytes = 1 << 50
+	// maxFirstBytes is what the browser may say about how a file begins.
 	maxFirstBytes = 1 << 10
-	maxFileBytes  = 1 << 50
 
 	fileGone    = "This file is not here any more. Choose it again."
 	fileBusy    = "The file is being opened. Wait until that is over."
@@ -332,9 +330,9 @@ func (s *Server) beginFile(w http.ResponseWriter, r *http.Request, name string, 
 }
 
 // firstOfIncoming returns the first bytes of the file, at most n, or fewer when no more
-// have arrived.
+// have arrived. The part comes first, because the last piece gives it its other name.
 func (s *Server) firstOfIncoming(file *incomingFile, n int) ([]byte, error) {
-	for _, ending := range []string{endingFile, endingPart} {
+	for _, ending := range []string{endingPart, endingFile} {
 		in, err := securefile.OpenRegular(s.incomingPath(file.ID, ending), os.O_RDONLY, 0)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -345,7 +343,7 @@ func (s *Server) firstOfIncoming(file *incomingFile, n int) ([]byte, error) {
 		defer in.Close()
 		return io.ReadAll(io.LimitReader(in, int64(n)))
 	}
-	return nil, nil
+	return []byte{}, nil
 }
 
 // useless reports a failure after which the same file cannot help any more: it has

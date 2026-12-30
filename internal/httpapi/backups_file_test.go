@@ -38,9 +38,10 @@ type beganBody struct {
 	ID            string `json:"id"`
 	ReceivedBytes int64  `json:"received_bytes"`
 	PieceBytes    int64  `json:"piece_bytes"`
-	Key           string `json:"key"` // of the first page, and the two below
+	Key           string `json:"key"` // of the first page, and the three below
 	Name          string `json:"name"`
 	SizeBytes     int64  `json:"size_bytes"`
+	Begins        []byte `json:"begins"`
 }
 
 func (f *backupsFixture) beginRequest(name string, size int64) *httptest.ResponseRecorder {
@@ -596,6 +597,7 @@ func TestASecondDownloadDoesNotGoOnWithTheFirst(t *testing.T) {
 	if again := begin("short.age", 6, []byte("xbcdef")); again.ID == id || again.ReceivedBytes != 0 {
 		t.Errorf("%+v", again)
 	}
+	f.refused(f.call(http.MethodPost, filePath, fmt.Sprintf(`{"name":%q,"size_bytes":%d,"begins":"no Base64"}`, fileName, size)), http.StatusBadRequest, CodeValidationError, "")
 	body, _ := json.Marshal(map[string]any{"name": fileName, "size_bytes": size, "begins": first[:maxFirstBytes+1]})
 	if got := f.refused(f.call(http.MethodPost, filePath, string(body)), http.StatusBadRequest, CodeValidationError, ""); got.Fields["begins"] != "invalid" {
 		t.Errorf("%+v", got)

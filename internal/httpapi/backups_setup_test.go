@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -8,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -54,7 +56,12 @@ func (f *setupFixture) answers(what string, rec *httptest.ResponseRecorder, stat
 
 func (f *setupFixture) beginFile(token string, size int64) beganBody {
 	f.t.Helper()
-	rec := f.send(setupHTTP(setupFilePath, setupFileBody(token, size)))
+	return f.beginWith(setupFileBody(token, size))
+}
+
+func (f *setupFixture) beginWith(request map[string]any) beganBody {
+	f.t.Helper()
+	rec := f.send(setupHTTP(setupFilePath, request))
 	f.expect("begin", rec, http.StatusOK, "")
 	var body beganBody
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || !backupwork.ValidID(body.ID) || body.PieceBytes != backupwork.PieceBytes || len(body.Key) != 43 {
@@ -136,37 +143,32 @@ func TestTheFirstPageSendsABackupFile(t *testing.T) {
 	setup.answers("after a day", setup.send(withUploadKey(http.MethodGet, "", again.Key, "")), http.StatusForbidden, CodeSetupLinkInvalid)
 }
 
-// The page goes on with the key alone, so it has to know how the file on the server begins.
+// The page goes on with the key alone, so it has to know which file is here. What it is told
+// ends before the key that is locked with the password.
 func TestTheFirstPageLearnsWhichFileIsHere(t *testing.T) {
-	f, s := newServerFixture(t)
-	token := s.link(time.Now())
-	begins := func(what string, body map[string]any) []byte {
-		t.Helper()
-		rec := s.send(setupHTTP(setupFilePath, body))
-		s.expect(what, rec, http.StatusOK, "")
-		var answer struct {
-			Key    string `json:"key"`
-			Begins []byte `json:"begins"`
-		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || answer.Begins == nil {
-			t.Fatalf("%s: %v %s", what, err, rec.Body)
-		}
-		if what == "a new file" {
-			s.answers("a piece", s.send(withUploadKey(http.MethodPut, "?offset=0", answer.Key, strings.Repeat("a", 300))), http.StatusOK, "")
-		}
-		return answer.Begins
+	_, setup := newServerFixture(t)
+	token := setup.link(time.Now())
+	first, second := lockedFile(t, nil), lockedFile(t, nil)
+	sends := func(file []byte) map[string]any {
+		body := setupFileBody(token, int64(len(file)))
+		body["begins"] = file[:256]
+		return body
 	}
-	file := setupFileBody(token, 1000)
-	file["begins"] = []byte("aaaa")
-	if got := begins("a new file", file); len(got) != 0 {
-		t.Errorf("%q", got)
+	began := setup.beginWith(sends(first))
+	if began.Begins == nil || len(began.Begins) != 0 {
+		t.Fatalf("nothing is here, and it begins with %q", began.Begins)
 	}
-	if got := begins("what is here", setupFileBody(token, 0)); string(got) != strings.Repeat("a", firstBytes) {
-		t.Errorf("%q", got)
+	setup.answers("a piece", setup.send(withUploadKey(http.MethodPut, "?offset=0", began.Key, string(first[:300]))), http.StatusOK, "")
+	alone := setupFileBody(token, 0)
+	alone["begins"] = second[:256]
+	told := regexp.MustCompile(`^age-encryption\.org/v1\n-> scrypt [A-Za-z0-9+/]{22}$`)
+	for what, body := range map[string]map[string]any{"the same file": sends(first), "the link alone": alone} {
+		if again := setup.beginWith(body); again.ID != began.ID || !told.Match(again.Begins) || !bytes.HasPrefix(first, again.Begins) {
+			t.Errorf("%s: %+v, begins %q", what, again, again.Begins)
+		}
 	}
-	file["begins"] = []byte("abaa")
-	if got := begins("another file", file); len(got) != 0 || f.srv.incomingView().ReceivedBytes != 0 {
-		t.Errorf("%q", got)
+	if other := setup.beginWith(sends(second)); other.ID == began.ID || other.ReceivedBytes != 0 || len(other.Begins) != 0 {
+		t.Errorf("the other file goes on with %+v", other)
 	}
 }
 
