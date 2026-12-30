@@ -7,11 +7,8 @@ import (
 	"time"
 )
 
-// TestLiveCreateCompensation verifies PG-003 failure compensation against a
-// real PostgreSQL: when the vault credential INSERT fails after the role and
-// database were created, compensation removes exactly those created resources
-// (the role is dropped once it owns zero databases, the database is dropped,
-// and no vault row remains).
+// TestLiveCreateCompensation verifies PG-003 against a real PostgreSQL: when the
+// password cannot be saved, neither the role nor the database is there.
 func TestLiveCreateCompensation(t *testing.T) {
 	clearInheritedRedgresEnv(t)
 	svc, host, port := openLivePostgresService(t)
@@ -21,7 +18,6 @@ func TestLiveCreateCompensation(t *testing.T) {
 	superConn := livePGConn(t, host, port, "postgres", "postgres", password)
 	vaultConn := livePGConn(t, host, port, "database_console_vault", "postgres", password)
 
-	// Break the vault so InsertCredential fails after role+db creation.
 	if _, err := vaultConn.Exec(ctx, "DROP TABLE public.project_credentials"); err != nil {
 		t.Fatalf("drop vault table: %v", err)
 	}
@@ -44,13 +40,13 @@ func TestLiveCreateCompensation(t *testing.T) {
 		t.Fatalf("role check: %v", err)
 	}
 	if roleExists {
-		t.Fatal("compensated role still exists")
+		t.Fatal("a role exists without its saved password")
 	}
 	var dbExists bool
 	if err := superConn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'comp_live')").Scan(&dbExists); err != nil {
 		t.Fatalf("database check: %v", err)
 	}
 	if dbExists {
-		t.Fatal("compensated database still exists")
+		t.Fatal("the database exists")
 	}
 }

@@ -147,25 +147,29 @@ func (t *tidier) journal(ctx context.Context, budget int64) error {
 		if over <= 0 {
 			break
 		}
-		if d.archived == 0 {
-			continue
-		}
-		keep := max(d.archived-over, 1) // 0 would mean no limit
+		keep := max(d.archived-over, 0)
 		if d.own && ownActive(now) < budget/2 {
 			// journalctl removes whole files, and one can be larger than the
 			// budget. Without this the lowest limit could empty the journal.
-			keep = max(keep, d.largest)
+			keep = max(keep, d.largest+t.step)
 		}
-		if keep >= d.archived {
-			continue
+		// journalctl counts the files in use as well, though it never removes them.
+		// That of Ubuntu 22.04 does not: there the first round leaves too much.
+		for _, inUse := range []int64{d.active, 0} {
+			if now[i].archived <= keep {
+				break
+			}
+			limit := max(keep+inUse, 1) // 0 would mean no limit
+			if err := t.journalctl(ctx, "--directory="+d.path, "--vacuum-size="+strconv.FormatInt(limit, 10)); err != nil {
+				failed = errors.Join(failed, err)
+				break
+			}
+			after, err := limited(ctx, t.root)
+			if err != nil || len(after) != len(now) {
+				return errors.Join(failed, err) // the next hour goes on
+			}
+			now = after
 		}
-		failed = errors.Join(failed, t.journalctl(ctx, "--directory="+d.path, "--vacuum-size="+strconv.FormatInt(keep, 10)))
-		after, err := limited(ctx, t.root)
-		if err != nil || len(after) != len(now) {
-			failed = errors.Join(failed, err)
-			break // the next hour goes on
-		}
-		now = after
 	}
 	if total(now) < total(before) {
 		fmt.Fprintf(t.out, "shortened the journal from %s to %s\n", size(total(before)), size(total(now)))

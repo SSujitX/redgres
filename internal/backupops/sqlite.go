@@ -59,7 +59,7 @@ func (s *sqliteSource) capture(ctx context.Context, set *backupSet, scratch stri
 		args: []string{"backup", "-sqlite-path", s.database, "-staging-root", staging, "-keep", "1"}}).run(ctx); err != nil {
 		return failuref(backup.FailureSQLiteBackup, "capture and verify the Redgres state database: %w", err)
 	}
-	artifact, err := set.add(ctx, backup.ArtifactKindRedgresSQLite, "state", "redgres.sqlite", func(file *os.File) error {
+	artifact, err := set.add(ctx, backup.ArtifactKindRedgresSQLite, "state", "redgres.sqlite", func(ctx context.Context, file *os.File) error {
 		return copySnapshot(ctx, staging, file)
 	})
 	if err != nil {

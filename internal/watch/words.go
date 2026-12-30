@@ -37,6 +37,7 @@ func says(text string) func(Params, time.Time) string {
 // the domain.
 const (
 	reasonFull      = "too_many_connections"
+	reasonLocks     = "locks_full"
 	reasonBusy      = "busy"
 	reasonStarting  = "starting"
 	reasonSignIn    = "auth_failed"
@@ -53,6 +54,7 @@ const (
 	domainHelp  = "What to do: open the page Domain & Network. It says what is wrong and what you can do."
 	versionHelp = "What to do: the log of Redgres on the page Logs names the version that runs. Go back to the one before. If the log says that Redgres does not work with it, no setting helps. Only if it says that the settings expect another one, and you changed it on purpose, write the number that runs into the line that the log names, in /etc/redgres/redgres.env, as root, and restart Redgres."
 	usedHelp    = "What to do: the page Activity shows who has how many, and works also when all are taken. An application that opens too many should use the pooled connection. PHP, Laravel, and Go with lib/pq, such as Gitea, need one more setting there, which the page of the database names."
+	locksHelp   = "What to do: the page Activity shows the connections that hold the most locks, and ends them. An application that takes locks and does not give them back has to be stopped or repaired, or it takes them again. If the page gets no answer, restart PostgreSQL on the page Updates and clean-up. That ends all connections."
 )
 
 // A service that runs and lets nobody in, or not the console. A restart helps with none
@@ -93,6 +95,11 @@ var wordsOf = map[ID]words{
 				short: "all connections of PostgreSQL are in use",
 				text:  says("All connections of PostgreSQL are in use, so websites get an error."),
 				help:  usedHelp,
+			},
+			reasonLocks: {
+				short: "PostgreSQL has no room for locks left",
+				text:  says("PostgreSQL has no room for locks left, so websites get errors."),
+				help:  locksHelp,
 			},
 			reasonStarting: {
 				short: "PostgreSQL is starting or stopping",
@@ -177,6 +184,14 @@ var wordsOf = map[ID]words{
 		},
 		help: usedHelp,
 		over: "PostgreSQL has free connections again.",
+	},
+	Locks: {
+		short: "PostgreSQL has little room left for locks",
+		text: func(p Params, _ time.Time) string {
+			return "The room for locks in PostgreSQL is " + strconv.Itoa(p.Percent) + "% used. All databases share it. When it is used up, every website gets errors."
+		},
+		help: locksHelp,
+		over: "PostgreSQL has room for locks again.",
 	},
 	Memory: {
 		short: "the memory is almost used up",

@@ -1,5 +1,17 @@
 import type { Locator, Page } from "@playwright/test";
-import { calmActivity, largeTables, mockActivity, noneLeft, refused, session, slowQueries, stuckActivity, type ActivityAnswers } from "./activity-data";
+import {
+  calmActivity,
+  crowdedActivity,
+  largeTables,
+  mockActivity,
+  noneLeft,
+  noRoomForLocks,
+  refused,
+  session,
+  slowQueries,
+  stuckActivity,
+  type ActivityAnswers,
+} from "./activity-data";
 import { CSRF_CANARY, expect, test } from "./e2e-fixtures";
 
 const sizes = [
@@ -205,6 +217,29 @@ test("stays useful when PostgreSQL has no connection left or is away", async ({ 
   await expect(page.getByRole("alert")).toHaveText("PostgreSQL did not answer, so there is nothing new to show.", { timeout: 10_000 });
   await expect(page.locator(".activity-row")).toHaveCount(8);
   await expect(page.getByText("What you see is from 10:30:10 UTC.")).toBeVisible();
+});
+
+test("shows who fills the room for the locks of all databases, and leads to what helps", async ({ shellPage: page }) => {
+  const answers = await open(page, { now: crowdedActivity });
+  const rows = page.locator(".activity-row");
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await expect(rows).toHaveCount(3);
+    await expect(rows.locator("h3")).toHaveText(["Holds 14,876 locks", "Holds 9,214 locks", "Has been running for 6 seconds"]);
+    expect(await pageWidth(page), `${size.width}`).toBeLessThanOrEqual(size.width);
+  }
+  await expect(page.getByText("2 connections hold many locks.")).toBeVisible();
+  await expect(page.getByText("The room for locks is 96% used.")).toBeVisible();
+  // It holds its locks without a query and without a transaction, so there is nothing to cancel.
+  await expect(row(page, 5120).getByRole("button")).toHaveText(["End connection"]);
+
+  answers.status = 503;
+  answers.now = noRoomForLocks;
+  const refusal = page.getByRole("alert");
+  await expect(refusal).toContainText("no room for locks left", { timeout: 10_000 });
+  await refusal.getByRole("button", { name: "What to do" }).click();
+  await expect(page).toHaveURL(/\/docs$/);
+  await expect(page.getByRole("heading", { name: "The room for locks is used up" })).toBeInViewport();
 });
 
 test("leads to the page Extensions while PostgreSQL does not count its queries", async ({ shellPage: page }) => {

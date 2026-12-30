@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -337,6 +338,38 @@ func TestABrowserThatLeavesFreesTheDownload(t *testing.T) {
 		}
 		f.waitForDownloads("started", "failure", "started", "success")
 	})
+}
+
+// leaver is a browser that closes the connection as soon as it has the last byte.
+type leaver struct {
+	*httptest.ResponseRecorder
+	left  int64
+	leave func()
+}
+
+func (l *leaver) Write(p []byte) (int, error) {
+	n, err := l.ResponseRecorder.Write(p)
+	if l.left -= int64(n); l.left == 0 {
+		l.leave()
+	}
+	return n, err
+}
+
+func TestABrowserThatLeavesWithTheWholeFileHasIt(t *testing.T) {
+	f := newBackupsFixture(t)
+	f.add(testSet{id: setA, at: daysAgo(1), databases: map[string]string{"storefront": noise(12)}})
+	ticket := f.ticket(setA)
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	rec := &leaver{httptest.NewRecorder(), ticket.SizeBytes, leave}
+	f.h.ServeHTTP(rec, f.request(http.MethodGet, backupsPath+"/download/"+ticket.Ticket, "").WithContext(ctx))
+	if ctx.Err() == nil || int64(rec.Body.Len()) != ticket.SizeBytes {
+		t.Fatalf("%d of %d bytes, %v", rec.Body.Len(), ticket.SizeBytes, ctx.Err())
+	}
+	f.waitForDownloads("started", "success")
+	if f.list().Downloaded == nil {
+		t.Fatal("the page does not know that the owner has the file")
+	}
 }
 
 func TestALineThatStandsStillEndsTheDownload(t *testing.T) {

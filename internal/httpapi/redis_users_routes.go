@@ -245,7 +245,7 @@ func (s *Server) handleRedisUsersCreate(w http.ResponseWriter, r *http.Request) 
 		OneTime:  !s.saveRedisPassword(r, created.User.Username, created.Password),
 	}
 	if err := s.audit.Record(actor, "redis.user.create", created.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+		s.writePasswordHidden(w, r, "The user was made.", !cred.OneTime)
 		return
 	}
 	s.writeJSON(w, r, http.StatusCreated, redisUserCreateResponse{
@@ -341,7 +341,7 @@ func (s *Server) handleRedisUserRotate(w http.ResponseWriter, r *http.Request) {
 		meta["connections_ended"] = *rotated.Ended
 	}
 	if err := s.audit.Record(actor, "redis.user.rotate", rotated.User.Username, "success", requestID(r), requestClientIP(r), meta); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
+		s.writePasswordHidden(w, r, "The password was changed.", !cred.OneTime)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, redisUserRotateResponse{
@@ -455,6 +455,8 @@ func (s *Server) writeRedisEnableError(w http.ResponseWriter, r *http.Request, e
 		s.writeError(w, r, http.StatusNotFound, CodeNotFound, "Not found")
 	case errors.Is(err, redisadmin.ErrInvalidUsername):
 		s.writeError(w, r, http.StatusBadRequest, CodeValidationError, "Invalid username")
+	case errors.Is(err, redisadmin.ErrOutcomeUnknown): // of a rotation
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeOutcomeUnknown, redisPasswordUnknown)
 	default:
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, redisProblem(err))
 	}

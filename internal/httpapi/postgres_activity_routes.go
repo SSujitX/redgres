@@ -157,6 +157,8 @@ func (s *Server) writeActivityError(w http.ResponseWriter, r *http.Request, err 
 		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, err.Error())
 	case errors.Is(err, postgresadmin.ErrConflict):
 		s.writeError(w, r, http.StatusConflict, CodeConflict, err.Error())
+	case errors.As(err, new(postgresadmin.NoRoomForLocks)):
+		s.writeErrorFields(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, err.Error(), map[string]string{"reason": postgresadmin.ReasonLocksFull})
 	case errors.As(err, &full):
 		s.writeErrorFields(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, full.Message, map[string]string{"reason": "too_many_connections"})
 	default:

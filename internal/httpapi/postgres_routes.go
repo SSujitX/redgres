@@ -15,8 +15,8 @@ import (
 )
 
 // Handler bounds plus the detached work that may follow them (outcome checks,
-// compensation, vault save, post-drop cleanup) stay below 90 seconds, inside the
-// response budget of longRequest.
+// compensation, post-drop cleanup) stay below 90 seconds, inside the response
+// budget of longRequest.
 const postgresCreateTimeout = 45 * time.Second
 const postgresRotateTimeout = 45 * time.Second
 const postgresRowsDeleteTimeout = 75 * time.Second
@@ -29,7 +29,6 @@ const postgresRowsDeleteConfirmMessage = "Type the exact table name to confirm d
 const postgresRowsDeletePKValuesMessage = "Select between 1 and 500 primary key values."
 const postgresRotateConfirmMessage = "Type the database name exactly to confirm rotation"
 const postgresRotateInProgressMessage = "A password rotation is already in progress for this role."
-const postgresRotateVaultUnsyncedMessage = "The PostgreSQL password was changed but the vault could not be saved. Rotate again."
 const postgresDuplicateInProgressMessage = "A database duplicate is already in progress."
 const postgresDuplicateIsolationMessage = "The source database ownership or CONNECT ACL changed during duplicate. The clone was rolled back."
 const postgresDuplicateSameNameMessage = "The copy must use a new database name."
@@ -125,7 +124,7 @@ func (s *Server) handlePostgresDatabasesCreate(w http.ResponseWriter, r *http.Re
 		URLs:     s.postgresPlace(r.Context()).urls(created.Owner, created.Password, created.Database),
 	}
 	if err := s.audit.Record(actor, "postgres.database.create", created.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": created.Database, "owner": created.Owner}); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+		s.writePasswordHidden(w, r, "The database was made.", true)
 		return
 	}
 	s.writeJSON(w, r, http.StatusCreated, postgresRevealResponse{
@@ -200,10 +199,11 @@ type postgresRevealURLs struct {
 }
 
 type postgresRevealCredential struct {
-	Username string              `json:"username"`
-	Password string              `json:"password"`
-	OneTime  bool                `json:"one_time"`
-	URLs     *postgresRevealURLs `json:"urls,omitempty"`
+	Username  string              `json:"username"`
+	Password  string              `json:"password"`
+	OneTime   bool                `json:"one_time"`
+	Unchecked bool                `json:"unchecked,omitempty"`
+	URLs      *postgresRevealURLs `json:"urls,omitempty"`
 }
 
 type postgresRevealResponse struct {
@@ -228,15 +228,16 @@ func (s *Server) handlePostgresConnectionReveal(w http.ResponseWriter, r *http.R
 		return
 	}
 	cred := postgresRevealCredential{
-		Username: revealed.Owner,
-		Password: revealed.Password,
-		OneTime:  false,
-		URLs:     s.postgresPlace(r.Context()).urls(revealed.Owner, revealed.Password, revealed.Database),
+		Username:  revealed.Owner,
+		Password:  revealed.Password,
+		OneTime:   false,
+		Unchecked: revealed.Unchecked,
+		URLs:      s.postgresPlace(r.Context()).urls(revealed.Owner, revealed.Password, revealed.Database),
 	}
 	actor := actorFrom(r)
 	meta := map[string]any{"database": revealed.Database, "owner": revealed.Owner}
 	if err := s.audit.Record(actor, "postgres.credential.reveal", revealed.Database, "success", requestID(r), requestClientIP(r), meta); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, storageUnavailable)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, postgresRevealResponse{
@@ -276,9 +277,9 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 	defer cancel()
 	rotated, err := s.postgres.Rotate(ctx, name)
 	if err != nil {
-		var unsynced postgresadmin.VaultUnsynced
-		if errors.As(err, &unsynced) {
-			_ = s.audit.Record(actor, "postgres.credential.rotate", unsynced.Database, "failure", requestID(r), requestClientIP(r), map[string]any{"database": unsynced.Database, "owner": unsynced.Owner})
+		var unknown postgresadmin.OutcomeUnknown
+		if errors.As(err, &unknown) {
+			_ = s.audit.Record(actor, "postgres.credential.rotate", name, "failure", requestID(r), requestClientIP(r), meta)
 		}
 		s.writePostgresError(w, r, err)
 		return
@@ -290,7 +291,7 @@ func (s *Server) handlePostgresCredentialsRotate(w http.ResponseWriter, r *http.
 		URLs:     s.postgresPlace(r.Context()).urls(rotated.Owner, rotated.Password, rotated.Database),
 	}
 	if err := s.audit.Record(actor, "postgres.credential.rotate", rotated.Database, "success", requestID(r), requestClientIP(r), map[string]any{"database": rotated.Database, "owner": rotated.Owner}); err != nil {
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
+		s.writePasswordHidden(w, r, "The password was changed.", true)
 		return
 	}
 	s.writeJSON(w, r, http.StatusOK, postgresRevealResponse{
@@ -708,8 +709,6 @@ func (s *Server) writePostgresError(w http.ResponseWriter, r *http.Request, err 
 		s.writeError(w, r, http.StatusForbidden, CodeProtectedResource, "This PostgreSQL name is protected")
 	case errors.Is(err, postgresadmin.ErrOperationInProgress):
 		s.writeError(w, r, http.StatusConflict, CodeOperationInProgress, postgresRotateInProgressMessage)
-	case errors.Is(err, postgresadmin.ErrVaultUnsynced):
-		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, postgresRotateVaultUnsyncedMessage)
 	case errors.Is(err, postgresadmin.ErrConflict):
 		var conflict postgresadmin.Conflict
 		if errors.As(err, &conflict) && conflict.Field != "" {

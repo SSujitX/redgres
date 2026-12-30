@@ -890,6 +890,9 @@ func TestRedisUsersCreateAuditFailClosed(t *testing.T) {
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.Bytes())
 	}
+	if !strings.Contains(rec.Body.String(), "The user was made. The new password is neither saved nor shown") {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
 	if strings.Contains(rec.Body.String(), `"credential"`) || strings.Contains(rec.Body.String(), `"password"`) {
 		t.Fatalf("audit failure returned credential: %s", rec.Body.Bytes())
 	}
@@ -1672,6 +1675,25 @@ func TestRedisUserRotateProtectedNotFoundUnavailable(t *testing.T) {
 		}
 		assertAuditRotateSafe(t, srv, "failure", "")
 	})
+	t.Run("lost_answer", func(t *testing.T) {
+		srv := testServerWithRedis(t, redisadmin.NewService(&redisadmin.MemoryClient{
+			ACLLines:      []string{enableUserACLLine},
+			ACLSetUserErr: redisadmin.ErrOutcomeUnknown,
+		}))
+		seedOwner(t, srv)
+		h := srv.Handler()
+		cookie, csrf := login(t, h)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, authed(http.MethodPost, rotatePath, cookie, csrf, ""))
+		var body errorBody
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusServiceUnavailable || body.Error.Code != CodeOutcomeUnknown || body.Error.Message != redisPasswordUnknown {
+			t.Fatalf("%d %+v", rec.Code, body.Error)
+		}
+		assertAuditRotateSafe(t, srv, "failure", "")
+	})
 	t.Run("setuser_modifier", func(t *testing.T) {
 		mem := &redisadmin.MemoryClient{
 			ACLLines:      []string{enableUserACLLine},
@@ -1758,6 +1780,9 @@ func TestRedisUserRotateAuditFailClosed(t *testing.T) {
 	}
 	if _, ok := raw["credential"]; ok {
 		t.Fatalf("audit failure returned credential: %s", rec.Body.Bytes())
+	}
+	if !strings.Contains(rec.Body.String(), "The password was changed. The new password is neither saved nor shown") {
+		t.Fatalf("body = %s", rec.Body.String())
 	}
 	if strings.Contains(rec.Body.String(), `"password"`) {
 		t.Fatalf("audit failure returned password: %s", rec.Body.Bytes())

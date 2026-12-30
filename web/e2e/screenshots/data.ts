@@ -306,11 +306,12 @@ const access: { access: PostgresAccess; request_id: string } = {
 
 /* ------------------------------------------------------------- Activity */
 
-const project: Pick<ActivitySession, "who" | "waits" | "blocked_by" | "blocks" | "cut" | "may_end"> = {
+const project: Pick<ActivitySession, "who" | "waits" | "blocked_by" | "blocks" | "locks" | "cut" | "may_end"> = {
   who: "project",
   waits: "",
   blocked_by: [],
   blocks: false,
+  locks: 0,
   cut: false,
   may_end: true,
 };
@@ -330,6 +331,7 @@ const activity: Activity & { request_id: string } = {
       { database: "postgres", used: 3, running: 0, open: 0, project: false },
     ],
   },
+  locks: { percent: 2 },
   sessions: [
     {
       ...project,

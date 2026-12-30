@@ -184,11 +184,10 @@ Preset command sets are versioned in code and tested against every supported Red
 
 ### PostgreSQL
 
-A new password is made in memory, given to the role, and stored encrypted in the vault. Role and vault are separate stores, so each way has its repair:
+A new password is made in memory, given to the role, and stored encrypted in the vault. The vault is a database of the same PostgreSQL and a role belongs to the whole server, so both happen in one transaction on a connection to the vault ([ADR-004](decisions/ADR-004-fernet-vault-compatibility.md#addition-of-2026-12-30-one-transaction-and-a-check)). Whatever stops it, both are the old ones or both are the new ones:
 
-- Create: if the vault cannot be written, only the database and role of this request are removed.
-- Rotate: if the vault cannot be written after the role was changed, writing it is tried three times. Then the answer says that the password changed but could not be saved, without the password; another rotation repairs it.
-- Duplicate: the worker writes the vault row last. A repair drops only the copy, the role and the vault row that carry the mark of this operation, never the source.
+- Create and duplicate: the role, its mark and its saved password come together, before the database. A repair drops only what carries the mark of this operation, never the source.
+- Rotate: a rotation that fails has changed nothing. Only when PostgreSQL never tells whether the transaction ended does the answer say that it is not known.
 
 How project data is reached:
 

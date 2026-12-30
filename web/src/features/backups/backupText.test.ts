@@ -104,6 +104,12 @@ it("tells a backup that is there from one that is not", () => {
   const full = end({ failed: "disk_full", backup_id: "", need_bytes: 9 * 1024 ** 3, free_bytes: 4 * 1024 ** 3 });
   expect(full).toMatchObject({ kind: "failed", title: "The backup did not work, and the older ones are still there." });
   expect(plain(full.reason?.text ?? "")).toBe("The disk is full: 9 GB are needed, 4 GB are free.");
+  // Something else took the room while it was made. What did fit is a backup.
+  expect(end({ failed: "disk_full" }, [{ ...last, missing: [{ name: "blog", reason: "dump_failed" }] }])).toEqual({
+    kind: "partly",
+    title: "The backup is done, but without blog.",
+    reason: { text: "There was not enough room.", way: "room" },
+  });
   expect(end({ failed: "something new", backup_id: "" }, []).title).toBe("The backup did not work.");
 });
 

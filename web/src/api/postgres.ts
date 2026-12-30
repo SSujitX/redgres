@@ -77,6 +77,8 @@ export type PostgresRevealCredential = {
   username?: string;
   password?: string;
   one_time?: boolean;
+  /** Only there when Redgres could not ask PostgreSQL whether the password still works. */
+  unchecked?: boolean;
   urls?: {
     direct?: string;
     /** Missing without PgBouncer. */

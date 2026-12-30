@@ -97,6 +97,27 @@ for (const viewport of viewports) {
     await expect(region(page)).not.toContainText("uselibpqcompat");
     expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).not.toContain("node");
   });
+
+  test(`a saved password that PostgreSQL refuses has its way out at ${viewport.width}x${viewport.height}`, async ({ shellPage: page }) => {
+    const refused =
+      "The password that Redgres saved for app_shop is no longer the one that PostgreSQL has, so it is not shown. Rotate the password to get one that works.";
+    await page.setViewportSize(viewport);
+    await stubDatabase(page, { database: shop });
+    await page.route("**/databases/shop/connection/reveal", (route) => route.fulfill({ status: 409, json: { error: { code: "conflict", message: refused } } }));
+    await open(page, "shop");
+    await region(page).getByRole("button", { name: "Reveal" }).click();
+    const said = region(page).getByRole("alert");
+    await expect(said).toContainText(refused);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    const way = said.getByRole("button", { name: "Rotate now" });
+    await expect(way).toBeInViewport();
+    await way.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Rotate password?" });
+    await expect(dialog.getByLabel("Confirm database name")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(way).toBeFocused();
+  });
 }
 
 test("a short name cuts no word below it, whatever room the buttons leave", async ({ shellPage: page }) => {

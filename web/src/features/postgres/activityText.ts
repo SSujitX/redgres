@@ -1,6 +1,6 @@
 import type { Activity, ActivitySession, SlowQuery } from "../../api/activity";
 import { displayText } from "../../text/displayText";
-import { countOf } from "../../text/formatCount";
+import { countOf, formatCount } from "../../text/formatCount";
 import { headingPlace } from "../docs/places";
 import { duration } from "../server/words";
 import type { ActivityRow } from "./activityRows";
@@ -11,6 +11,7 @@ export const slowArticle = "postgres-slow";
 /** The headings of that article that the page leads to, word for word. */
 export const slowHeadings = {
   connections: "All connections are used",
+  locks: "The room for locks is used up",
   vacuum: "Deleted rows take room",
   rights: "The page does not show everything",
 };
@@ -36,6 +37,13 @@ export function almostFull(now: Pick<Activity, "connections">): boolean {
   return now.connections.used >= connectionsFor(now) * almostAll;
 }
 
+/** From here on the server warns too (internal/watch/checks.go). */
+const manyLocks = 75;
+
+export function fewLocksLeft(now: Pick<Activity, "locks">): boolean {
+  return now.locks.percent >= manyLocks;
+}
+
 /** How things stand, in one sentence for the top of the page. It names no time, which would only flicker. */
 export function situation(rows: ActivityRow[]): string {
   const here = rows.filter((row) => row.ended === 0);
@@ -43,6 +51,10 @@ export function situation(rows: ActivityRow[]): string {
   if (holders.length > 0) {
     const held = holders.reduce((sum, row) => sum + row.waiting, 0);
     return `${countOf(holders.length, "connection")} ${holders.length === 1 ? "keeps" : "keep"} ${countOf(held, "other")} waiting.`;
+  }
+  const crowd = here.filter((row) => row.session.locks > 0).length;
+  if (crowd > 0) {
+    return `${countOf(crowd, "connection")} ${crowd === 1 ? "holds" : "hold"} many locks.`;
   }
   const open = here.filter((row) => row.session.state === "open").length;
   const running = here.length - open;
@@ -73,6 +85,9 @@ export function matter({ session, waiting, ended }: ActivityRow, named: Named): 
   if (waiting > 0 || session.blocks) {
     return `Keeps ${waiting > 0 ? others : "others waiting"}`;
   }
+  if (session.locks > 0) {
+    return `Holds ${countOf(session.locks, "lock")}`;
+  }
   if (session.state === "open") {
     return `Transaction left open for ${time}`;
   }
@@ -86,9 +101,18 @@ const reasons: Partial<Record<ActivitySession["waits"], string>> = {
 };
 
 /** What one has to know about it besides, in whole sentences. */
-export function detail({ session, waiting, ended }: ActivityRow): string {
+export function detail(row: ActivityRow): string {
+  const { session, waiting, ended } = row;
   if (ended > 0) {
     return "";
+  }
+  if (session.locks > 0) {
+    // Its first line says it already when nobody waits.
+    const holds = session.waits === "lock" || waiting > 0 || session.blocks ? `It holds ${countOf(session.locks, "lock")}.` : "";
+    const does = runsNow(session) ? `Its query has been running for ${lasted(session.seconds)}.` : session.state === "idle" ? "Nothing runs in it." : "";
+    // An open transaction is here also when its program only thinks between two queries. So it says for how long, as below.
+    const rest = detail({ ...row, session: { ...session, locks: 0, blocks: session.blocks || session.state === "open" } });
+    return [holds, rest || does].filter(Boolean).join(" ");
   }
   const time = lasted(session.seconds);
   if (session.waits === "lock") {
@@ -136,7 +160,7 @@ export const keptWords: Record<ActivitySession["who"], string> = {
   other: "Not a project",
 };
 
-/** For how long, for the question: what its row says, and the whole transaction when that is longer. */
+/** For how long, for the question: what its row says, and the whole transaction when that is longer. And how many locks. */
 export function lengths(session: ActivitySession): [string, string][] {
   const whole = session.transaction_seconds;
   const all: [string, string][] = [];
@@ -145,6 +169,9 @@ export function lengths(session: ActivitySession): [string, string][] {
   }
   if (whole !== null && (all.length === 0 || (whole > session.seconds && lasted(whole) !== all[0][1]))) {
     all.push(["Transaction open for", lasted(whole)]);
+  }
+  if (session.locks > 0) {
+    all.push(["Locks", formatCount(session.locks)]);
   }
   return all;
 }

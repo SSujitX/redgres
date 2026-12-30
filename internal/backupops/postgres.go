@@ -323,7 +323,7 @@ func clusterPort(clusters, name string) string {
 
 func (p *postgresSource) capture(ctx context.Context, set *backupSet, _ string) error {
 	set.manifest.Cluster.SystemIdentifier = p.cluster.SystemIdentifier
-	_, err := set.add(ctx, backup.ArtifactKindPostgresGlobals, "globals", "postgres-globals.sql", func(file *os.File) error {
+	_, err := set.add(ctx, backup.ArtifactKindPostgresGlobals, "globals", "postgres-globals.sql", func(ctx context.Context, file *os.File) error {
 		ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 		defer cancel()
 		return p.tool("pg_dumpall", nil, file, "--globals-only", "--no-password",
@@ -384,7 +384,7 @@ func (p *postgresSource) dump(ctx context.Context, set *backupSet, target cluste
 	if err != nil {
 		return err
 	}
-	artifact, err := set.add(ctx, backup.ArtifactKindPostgresDatabase, database, fileName, func(file *os.File) error {
+	artifact, err := set.add(ctx, backup.ArtifactKindPostgresDatabase, database, fileName, func(ctx context.Context, file *os.File) error {
 		err := p.tool("pg_dump", nil, file, "--format=custom", "--no-password", "--lock-wait-timeout="+lockWait,
 			"--encoding="+strings.TrimSpace(encoding), "--snapshot="+strings.TrimSpace(snapshot), "--dbname="+p.conninfo(postgresSocketDir, database)).run(ctx)
 		if err != nil {

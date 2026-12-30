@@ -197,6 +197,24 @@ func TestRotateUserMapsSetUserModifierErrorWithoutCanary(t *testing.T) {
 	}
 }
 
+// The answer to a new password can get lost after Redis took it, and the old one is gone then.
+func TestRotateUserLooksAfterALostAnswer(t *testing.T) {
+	mem := &MemoryClient{ACLLines: []string{rotateACLLine}, ACLSetUserLost: true}
+	svc := NewService(mem)
+	got, err := svc.RotateUser(context.Background(), "project_a", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if works, err := svc.HasPassword(context.Background(), "project_a", got.Password); err != nil || !works {
+		t.Fatalf("works = %v, err = %v", works, err)
+	}
+
+	mem.ACLSetUserErr = ErrOutcomeUnknown
+	if got, err := svc.RotateUser(context.Background(), "project_a", false); !errors.Is(err, ErrOutcomeUnknown) || got.Password != "" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func TestRotateUserNilClientIsNotConfigured(t *testing.T) {
 	svc := NewService(nil)
 	if _, err := svc.RotateUser(context.Background(), "project_a", false); !errors.Is(err, ErrNotConfigured) {
