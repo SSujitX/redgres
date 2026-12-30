@@ -51,12 +51,12 @@
 
 - **PostgreSQL:** each project gets its own database, user and strong password, and a URL to copy. Look at the rows and change them, add extensions such as pgvector and PostGIS, and see which query slows everything down.
 - **Redis:** each application gets its own user, which reaches only the keys with its prefix and runs only the commands you allow. Containers on the same server can use it, too.
-- **Backups:** all databases, Redis and your account, every night or as often as every hour. One a day is restored as a test. Locked copies go to a storage with S3 or a server with SFTP.
+- **Backups:** all databases, Redis and your account, every night or as often as every hour. One a day is restored as a test. Name a storage with S3 or a server with SFTP, and Redgres sends a locked copy there.
 - **Alerts:** a message by e-mail, Telegram, Discord, Slack, ntfy or to a web address when a service stops, a disk fills up or a backup fails, and when it is over.
 - **The server:** live stats, logs, updates, clean-up, an audit log and, if you turn it on, a terminal.
 - **Scripts and AI assistants:** an [HTTP API](docs/API.md) and an MCP server, with keys that only read unless you tick more.
 
-Your applications connect to PostgreSQL and Redis directly, with any driver or ORM. If Redgres stops, they notice nothing.
+Your applications connect to PostgreSQL and Redis directly, with any driver or ORM. If Redgres stops, they notice nothing. It has no SQL editor of its own: pgAdmin and Redis Insight are installed with it and open from its menu, once your domain works.
 
 ## Screenshots
 
@@ -80,7 +80,7 @@ The names and numbers in them are invented. Click a picture to see it in full si
 
 ## Install
 
-One command on a new server that has no PostgreSQL yet:
+One command on a new server that has no PostgreSQL yet. It installs PostgreSQL, PgBouncer, Redis, pgAdmin, Redis Insight and the console:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh | sudo bash
@@ -89,24 +89,26 @@ curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh |
 | | What it needs |
 |---|---|
 | System | Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, AlmaLinux 9 or 10, on amd64, with root access |
-| Memory | 4 GB for about ten small websites, 8 GB for 10 to 20. With 2 GB one to three, with 1 GB for trying it |
+| Memory | 4 GB for about ten small websites, 8 GB for 10 to 20. With 2 GB one to three, with 1 GB for trying it. [More about the size](docs/DEPLOYMENT.md#8-host-resource-guidance) |
 | Disk | 40 GB or more, because the backups of a week lie on it, too |
 | Domain | Not needed to begin. One at Cloudflare is the short way to an address of your own |
 
-It asks for the versions, with the recommended ones chosen already: PostgreSQL **19**, 18 or 17, and Redis **8.12** or 8.2. If a step fails, you see the reason. Correct it and run the same command again: it goes on where it stopped.
+It asks a few questions, with the recommended answers chosen already: PostgreSQL **19**, 18 or 17, Redis **8.12** or 8.2, and whether you want PgBouncer, the terminal and the updates of the system that wait. If a step fails, you see the reason. Correct it and run the same command again: it goes on where it stopped.
 
 [Other ways to install](docs/INSTALLER_SPEC.md#the-one-command): without questions, an older release, or the console alone for a PostgreSQL and a Redis that you have already.
 
 ## The first ten minutes
 
 1. **Open the link** that the installer shows, and create your account. The link works once, for 30 minutes, and only from the address you installed from.
-2. **Connect your domain** under **Domain & Network**. With a domain at Cloudflare the console sets up the tunnel, the DNS records, the certificate and who may enter. Until then the address is not encrypted, so change your password when your domain works.
+2. **Connect your domain** under **Domain & Network**. With a domain at Cloudflare the console sets up the tunnel, the DNS records, the certificate and who may enter. For DNS elsewhere it lists what to enter. Until then the address is not encrypted, so change your password when your domain works.
 3. **Create a database** and copy its URL.
 4. **Say where alerts go**, in **Settings**. Until then nobody is told anything.
 5. **Send the backups away**, on the page **Backup and restore**. Until then they lie on the same disk as the databases.
 6. **Turn on the second step at sign-in**, if you want it, in **Settings**: a code from an app on your phone.
 
-No domain, or the link does not open? Run `ssh -L 8790:127.0.0.1:8790 root@SERVER` on your own computer, leave it open, and go to `http://127.0.0.1:8790` in Chrome, Edge or Firefox. [More about this way in](docs/DOMAIN_AND_NETWORK.md#the-way-in-through-ssh)
+Steps 4 to 6 take secrets, so they work on your domain or through SSH, not at the first address.
+
+No domain, or the link does not open? Run `ssh -L 8790:127.0.0.1:8790 root@SERVER` on your own computer, leave it open, and go to `http://127.0.0.1:8790` in Chrome, Edge or Firefox. If you have no account yet, put `/setup#` and the rest of your link behind that address. [More about this way in](docs/DOMAIN_AND_NETWORK.md#the-way-in-through-ssh)
 
 ## Connect a website
 
@@ -115,7 +117,7 @@ The pages of a database and of a Redis user have the URLs ready to copy, with th
 | | Port | For |
 |---|---|---|
 | **PostgreSQL, direct** | `5432` | Migrations, `pg_dump`, programs with long sessions |
-| **PostgreSQL, pooled** | `6432` | The requests of a website. PHP, Laravel and Go with lib/pq need one more setting, which the page shows |
+| **PostgreSQL, pooled** | `6432` | The requests of a website. PHP, Laravel and Go with lib/pq need one more setting, or rows get lost: the page shows it |
 | **Redis** | `6380` | Cache, sessions and queues of programs on this server. A container uses `redgres-redis:6379` |
 
 PostgreSQL answers on the server only, until you name in **Settings** who may connect. A container counts as another computer there. A database from another server moves in with `pg_dump`: the documentation in the console has each command, also for Supabase, Neon and Amazon RDS.
@@ -132,9 +134,9 @@ It changes Redgres only. Databases, passwords and settings stay, and if the new 
 
 ## Backups and another server
 
-**Restore** brings one database back, beside the present one or in its place, and **Undo** reverses that. A deleted database can come back for 30 days. **Download** makes one locked file of everything.
+**Restore** brings one database back, beside the present one or in its place. In its place the present one is kept, and **Undo** puts it back. A deleted database can come back for 30 days. **Download** makes one locked file of everything.
 
-When the server is lost, install Redgres on a new one and choose **Restore from a backup file** on its first page. The databases, their users and passwords, Redis and your account come back. The domain, the settings, the API keys and the files of your applications do not. [Everything on a new server](docs/OPERATIONS.md#everything-on-a-new-server)
+When the server is lost, install Redgres on a new one and choose **Restore from a backup file** on its first page. The databases, their users and passwords, Redis and your account come back. The domain, the settings, the API keys and the files of your applications do not, nor does a database that was made without Redgres, until you hand it over on its page. [Everything on a new server](docs/OPERATIONS.md#everything-on-a-new-server)
 
 ## Remove it
 
@@ -150,7 +152,7 @@ It takes only what Redgres brought. [What stays, and how to run it in a script](
 
 What protects your server:
 
-- The console listens on the server only. You reach it through a Cloudflare Tunnel with Cloudflare Access, or through SSH.
+- The console listens on the server only. You reach it through a Cloudflare Tunnel with Cloudflare Access, or through SSH. Until your domain works it also answers the address you installed from, on port 8989 and without encryption.
 - PostgreSQL lets in only the addresses you name, over TLS. Redis stays on the server.
 - Saved passwords are encrypted and stand in no log. Changing and deleting data is off until you turn it on, and asks for your password.
 - The audit log says who changed what, when and from where, without the values.
@@ -158,8 +160,8 @@ What protects your server:
 What is left to you:
 
 - Set up the domain, or use SSH, and install the updates that wait.
-- Keep copies of the backups away from the server, and their password in yet another place. Nobody can open them without it.
-- Guard your own password. Without the second step at sign-in, whoever has it and reaches the console can do what you can. Nothing protects a server on which somebody else is root.
+- Keep copies of the backups away from the server, and their password in yet another place. Nobody can open them without it. The backups on the server itself are not encrypted.
+- Guard your own password. Without the second step at sign-in, whoever has it and reaches the console can do what you can, and with the terminal turned on that is root. Nothing protects a server on which somebody else is root.
 
 [docs/SECURITY.md](docs/SECURITY.md) has the whole model.
 
@@ -173,7 +175,7 @@ What is left to you:
 | Browsers | Chromium, Firefox and the engine of Safari, also at the width of a phone. Not yet on a real iPhone or Mac |
 | Copies of backups | One server with S3, and OpenSSH. Not yet with accounts at providers |
 
-The first release was in August 2026, so nobody has run it for years yet. [What was tested where](docs/TRACEABILITY.md), and [what is still open](docs/ACCEPTANCE_CHECKLIST.md).
+Redgres is young: the first release was in August 2026, and few servers run it so far. [What was tested where](docs/TRACEABILITY.md), and [what is still open](docs/ACCEPTANCE_CHECKLIST.md).
 
 Known limits:
 
