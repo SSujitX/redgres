@@ -56,7 +56,7 @@
 - **The server:** live stats, logs, updates, clean-up, an audit log and, if you turn it on, a terminal.
 - **Scripts and AI assistants:** an [HTTP API](docs/API.md) and an MCP server, with keys that only read unless you tick more.
 
-Your applications connect to PostgreSQL and Redis directly, with any driver or ORM. If Redgres stops, they notice nothing. It has no SQL editor of its own: pgAdmin and Redis Insight are installed with it and open from its menu, once your domain works.
+Your applications connect to PostgreSQL and Redis directly, with any driver or ORM. If Redgres stops, they notice nothing. Redgres has no SQL editor of its own: pgAdmin and Redis Insight are installed with it and open from its menu, once your domain works.
 
 ## Screenshots
 
@@ -108,7 +108,13 @@ It asks a few questions, with the recommended answers chosen already: PostgreSQL
 
 Steps 4 to 6 take secrets, so they work on your domain or through SSH, not at the first address.
 
-No domain, or the link does not open? Run `ssh -L 8790:127.0.0.1:8790 root@SERVER` on your own computer, leave it open, and go to `http://127.0.0.1:8790` in Chrome, Edge or Firefox. If you have no account yet, put `/setup#` and the rest of your link behind that address. [More about this way in](docs/DOMAIN_AND_NETWORK.md#the-way-in-through-ssh)
+No domain, or the link does not open? Run this on your own computer, and leave it open:
+
+```bash
+ssh -L 8790:127.0.0.1:8790 root@SERVER
+```
+
+Then go to `http://127.0.0.1:8790` in Chrome, Edge or Firefox. If you have no account yet, put `/setup#` and the rest of your link behind that address. [More about this way in](docs/DOMAIN_AND_NETWORK.md#the-way-in-through-ssh)
 
 ## Connect a website
 
@@ -117,7 +123,7 @@ The pages of a database and of a Redis user have the URLs ready to copy, with th
 | | Port | For |
 |---|---|---|
 | **PostgreSQL, direct** | `5432` | Migrations, `pg_dump`, programs with long sessions |
-| **PostgreSQL, pooled** | `6432` | The requests of a website. PHP, Laravel and Go with lib/pq need one more setting, or rows get lost: the page shows it |
+| **PostgreSQL, pooled** | `6432` | The requests of a website. PHP, Laravel and Go with lib/pq need one more setting, which the page shows, or rows get lost without an error |
 | **Redis** | `6380` | Cache, sessions and queues of programs on this server. A container uses `redgres-redis:6379` |
 
 PostgreSQL answers on the server only, until you name in **Settings** who may connect. A container counts as another computer there. A database from another server moves in with `pg_dump`: the documentation in the console has each command, also for Supabase, Neon and Amazon RDS.
@@ -134,9 +140,9 @@ It changes Redgres only. Databases, passwords and settings stay, and if the new 
 
 ## Backups and another server
 
-**Restore** brings one database back, beside the present one or in its place. In its place the present one is kept, and **Undo** puts it back. A deleted database can come back for 30 days. **Download** makes one locked file of everything.
+**Restore** brings one database back, beside the present one or in its place. The one it replaces is kept, and **Undo** puts it back. A deleted database can come back for 30 days. **Download** makes one locked file of everything.
 
-When the server is lost, install Redgres on a new one and choose **Restore from a backup file** on its first page. The databases, their users and passwords, Redis and your account come back. The domain, the settings, the API keys and the files of your applications do not, nor does a database that was made without Redgres, until you hand it over on its page. [Everything on a new server](docs/OPERATIONS.md#everything-on-a-new-server)
+When the server is lost, install Redgres on a new one and choose **Restore from a backup file** on its first page. The databases, their users and passwords, Redis and your account come back. The domain, the settings, the API keys and the files of your applications do not, nor does a database whose user was made without Redgres, until you hand it over on its page. [Everything on a new server](docs/OPERATIONS.md#everything-on-a-new-server)
 
 ## Remove it
 
