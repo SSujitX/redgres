@@ -37,3 +37,16 @@ Until 1.5.1 the page showed what Redgres had done once: "Issued and applied" sta
 10. **A version before 1.6.0 gets no request of these kinds.** It would take the words of a renewal for names that need a certificate and call the one in use failed. An update, a rollback and the way back out of a failed update remove such a request while the console and the job are stopped.
 
 Not done: turning on the notification of Cloudflare for a tunnel that is down. It would need another right on the token. The article **Connect a domain** names it.
+
+## 2026-12-30: who has the port
+
+Up to 1.6.2 the console signed in to `127.0.0.1:6380` and sent the password of the Redis user `default` to whoever listened there. An ordinary account can listen on such a port. While the container was stopped, and during every update of Redis, it only had to wait.
+
+1. **Every connection is checked, after it stands and before a byte goes through it** (`internal/localpeer`, `CheckServer`). A check before it would leave a moment in which the port changes hands. A check once for the pool would miss the next connection, which the pool makes by itself when Redis comes back.
+2. **The question is about this very connection:** which account has its other end. Root is right, because Docker publishes the port as root, with its proxy or without. So is the account of Redgres itself. A program of root that is not Docker could read the password from its file anyway.
+3. **"Account 0" alone proves nothing.** The kernel shows a connection that nobody has taken yet with account 0 as well, and a program can take it later and read what was sent. So the other end has to belong to a program. Until then the console waits, at most 2 seconds, unless who listens is somebody else: then it ends at once.
+4. **Without the proxy of Docker** the firewall leads the connection into the container, and no program of the server has the other end. The console believes that only when nobody else listens on the port, because a program can also fill the queue of its port so that the kernel lists no end. Docker itself holds the port then, so nobody else can take it while the container runs.
+5. **The kernel is asked for this connection by its addresses** (`NETLINK_SOCK_DIAG`, as the program `ss` can). That took 70 microseconds, also with 5,000 connections on the server. The tables in `/proc/net` say the same and are read where a kernel lacks that part. They took 6 milliseconds, and 100 with 5,000 connections.
+6. **What is refused is said.** The state is `unavailable` with the reason `other_program` and the account. The page, the finding and the message name both and the command that finds the program.
+
+Checked is Redis at a loopback address on port 6380, where the installer puts it. Not checked: another port, another computer, `rediss://`, whose certificate says who it is, and another system than Linux. Such a Redis belongs to the owner, and nobody knows as which account it runs.

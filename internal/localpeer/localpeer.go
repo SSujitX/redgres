@@ -5,7 +5,9 @@ package localpeer
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/netip"
 	"os"
@@ -20,8 +22,11 @@ const (
 	ConnectorAccount = "cloudflared-redgres"
 
 	dynamicAccounts = "/run/systemd/dynamic-uid/direct:"
-	maxLine         = 1 << 10
 )
+
+// tables are where the kernel lists the sockets. A program that listens for IPv4 and IPv6 at
+// once has its connections in the second one.
+var tables = []string{"/proc/net/tcp", "/proc/net/tcp6"}
 
 // Account returns the number of the account whose program holds the other end, at peer, of a
 // connection to here. ok is false when that end is not on this server, or nobody can tell.
@@ -49,8 +54,7 @@ func Listener(at netip.AddrPort) (uid uint32, ok bool) {
 }
 
 func search(peer, here netip.AddrPort) (uid uint32, ok bool) {
-	// A program that listens for IPv4 and IPv6 at once has its connections in the second table.
-	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+	for _, table := range tables {
 		file, err := os.Open(table)
 		if err != nil {
 			continue
@@ -77,31 +81,67 @@ func Connector() (uint32, bool) {
 // find looks for the socket that the program at peer holds: its own address is peer, and
 // the far one is here. The line with both the other way round is the socket of Redgres.
 // A socket that waits for connections has nothing but zeros as its far address.
-func find(table io.Reader, peer, here netip.AddrPort) (uint32, bool) {
+func find(table io.Reader, peer, here netip.AddrPort) (uid uint32, ok bool) {
+	peer, here = plain(peer), plain(here)
+	_ = each(table, peer.Port(), func(s socket) bool {
+		if s.local != peer || s.far != here {
+			return true
+		}
+		// It closed the connection already. The kernel then says 0, which is no answer: a website
+		// that sends a request and closes at once would be root.
+		uid, ok = s.uid, s.held
+		return false
+	})
+	if !ok {
+		return 0, false
+	}
+	return uid, true
+}
+
+// socket is one line of a table.
+type socket struct {
+	local, far netip.AddrPort
+	uid        uint32
+	// held says that a program has it. A connection that nobody has taken yet belongs to
+	// nobody, and so does a closed one: the kernel says 0 for the account of both.
+	held bool
+	// open is one that data can still come through, also before a program has taken it.
+	open bool
+	// waits is one that takes new connections.
+	waits bool
+}
+
+// each calls see for every socket with this port at one of its ends, until it returns false.
+// The kernel lists those that wait for connections before all others. The other lines are not
+// taken apart, because a busy server has thousands of them.
+func each(table io.Reader, port uint16, see func(socket) bool) error {
+	want := fmt.Appendf(nil, ":%04X ", port)
 	lines := bufio.NewScanner(table)
-	lines.Buffer(make([]byte, 0, maxLine), maxLine)
+	lines.Buffer(make([]byte, 0, 16<<10), 16<<10)
 	for lines.Scan() {
+		if !bytes.Contains(lines.Bytes(), want) {
+			continue
+		}
 		//   sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
 		fields := strings.Fields(lines.Text())
 		if len(fields) < 10 {
 			continue
 		}
-		local, ok1 := address(fields[1])
-		if !ok1 || local != plain(peer) {
-			continue
-		}
-		if far, ok2 := address(fields[2]); !ok2 || far != plain(here) {
-			continue
-		}
-		// It closed the connection already. The kernel then says 0, which is no answer: a website
-		// that sends a request and closes at once would be root.
-		if fields[9] == "0" {
-			return 0, false
-		}
+		local, ok := address(fields[1])
+		far, ok2 := address(fields[2])
 		uid, err := strconv.ParseUint(fields[7], 10, 32)
-		return uint32(uid), err == nil
+		if !ok || !ok2 || err != nil {
+			continue
+		}
+		state := fields[3]
+		if !see(socket{
+			local: local, far: far, uid: uint32(uid), held: fields[9] != "0",
+			open: state == "01" || state == "03", waits: state == "0A",
+		}) {
+			break
+		}
 	}
-	return 0, false
+	return lines.Err()
 }
 
 func plain(at netip.AddrPort) netip.AddrPort {
