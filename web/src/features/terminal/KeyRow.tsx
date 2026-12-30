@@ -22,7 +22,7 @@ export default function KeyRow({ ctrl, disabled }: { ctrl: boolean; disabled: bo
   return (
     // A press must not take the focus from the terminal, or the keyboard would go away.
     <div className="terminal-keys" role="group" aria-label="Keys" onMouseDown={(event) => event.preventDefault()}>
-      {button("escape", "Escape", "Esc")}
+      {button("escape", "Esc", "Esc")}
       {button("tab", "Tab", "Tab")}
       <button
         type="button"

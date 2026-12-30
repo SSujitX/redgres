@@ -175,10 +175,10 @@ Playwright (`web/e2e`, Chromium) answers the calls of the API itself, so it need
 cd web && bun run test:a11y
 ```
 
-`web/e2e/accessibility.spec.ts` looks at everything that the console can show: the sign-in, the code, the setup, every page, its states, the menus and about 60 windows. They stand in `web/e2e/views.ts`, and a new one gets its line there. Each is opened 320 and 1280 px wide:
+`web/e2e/accessibility.spec.ts` looks at everything that the console can show: the sign-in, the code, the setup, every page, its states, the menus and about 60 windows. They stand in `web/e2e/views.ts`, and a new one gets its line there. Each is opened 320 px wide with a finger, and 1280 px wide with a mouse:
 
 - The rules of WCAG 2.2, A and AA, that [axe-core](https://github.com/dequelabs/axe-core) can check, in light and in dark. No rule and no part of a page is left out.
-- Nothing goes sideways and no text is cut, also in a window of 640×400, which is what 200% zoom leaves of 1280×800. Cut is also what a list has chosen or an empty field says when it needs more room, and a word that is wider than its box and lies over its neighbor. A few places cut text because the whole of it is one press away: `shortened` in `web/e2e/accessibility.ts` names them, each with its reason.
+- Nothing goes sideways and no text is cut, also at 640×400 and at 320×400, which is what 200% and 400% zoom leave of 1280×800. Cut is also what a list has chosen or an empty field says when it needs more room, and a word that is wider than its box and lies over its neighbor. A few places cut text because the whole of it is one press away: `shortened` in `web/e2e/accessibility.ts` names them, each with its reason.
 - Tab goes to everything that can be pressed. What has the focus has a ring, and nothing lies on top of it.
 - Escape closes the window or the menu, and the focus is back on what opened it.
 
