@@ -286,7 +286,8 @@ export function Backups() {
       <Cmd id="logs-backup" />
       <Terms>
         <Term name={<code>disk_full</code>}>
-          There is not enough room for the backup. Make room, or keep fewer days. When only its test does not fit, which
+          There is not enough room for the backup. Make room, or keep fewer days. When the room goes while it is made,
+          it stops in time, and what did fit is a backup that names the rest. When only its test does not fit, which
           needs about twice the largest database, the backup is made and says that nobody tested it.
         </Term>
         <Term name={<code>postgres_unavailable</code>}>PostgreSQL did not answer. Start it, then make a backup.</Term>
