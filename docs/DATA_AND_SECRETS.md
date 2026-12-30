@@ -62,7 +62,7 @@ All credential-bearing endpoints:
 - clear frontend memory when dismissed, on logout, route change, or another target selection;
 - do not support browser autofill or persistence, except the owner password on sign-in, setup and password change, which a password manager may keep.
 
-PostgreSQL and Redis reveal are repeatable only because an encrypted vault entry exists. Redis create and rotate return the password and a URL with it, and save it in the vault. Without a vault, or when it does not answer, they return `one_time: true`: the password is shown this once, and a lost one is replaced by another rotation. Redis reveal shows a password only when its SHA-256 is among those that Redis has for the user. pgAdmin reveal is repeatable from the server password file (vault-like UI copy). The launch ticket in `launch_url` is not a password.
+PostgreSQL and Redis reveal are repeatable only because an encrypted vault entry exists, and both ask the server first whether the password still works. Redis create and rotate return the password and a URL with it, and save it in the vault. Without a vault, or when it does not answer, they return `one_time: true`: the password is shown this once, and a lost one is replaced by another rotation. Redis reveal shows a password only when its SHA-256 is among those that Redis has for the user. pgAdmin reveal is repeatable from the server password file (vault-like UI copy). The launch ticket in `launch_url` is not a password.
 
 ## Legacy Fernet compatibility
 
@@ -93,7 +93,7 @@ How Redgres uses the vault:
 
 - `postgresadmin.Open` reads `REDGRES_LEGACY_VAULT_SECRET_FILE` once, keeps the derived key in memory and wipes the source. `internal/secrets` itself reads no file, no setting and no database.
 - **Does a password exist?** `SELECT role_name … WHERE role_name = ANY($1)`, without the ciphertext. A vault that is missing, refuses or does not answer is `not_available`, not an empty answer.
-- **Reveal, reading and changing rows, truncate:** `SELECT encrypted_password … WHERE role_name = $1`. For rows and truncate the password is used only to sign in as that role ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md)); a missing or unusable entry is `409`, and nothing is read or changed.
+- **Reveal, reading and changing rows, truncate:** `SELECT encrypted_password … WHERE role_name = $1`. For rows and truncate the password is used only to sign in as that role ([ADR-015](decisions/ADR-015-data-changes-from-the-console.md)); a missing or unusable entry is `409`, and nothing is read or changed. Reveal signs in with it as well and shows only one that PostgreSQL takes ([API.md](API.md), Reveal, step 4). When PostgreSQL cannot be asked, it is shown with `unchecked: true`.
 - **Create, duplicate and rotate** write the row in the same transaction that makes the role or changes its password ([ADR-004](decisions/ADR-004-fernet-vault-compatibility.md#addition-of-2026-12-30-one-transaction-and-a-check)). The first two insert and never overwrite; a name that is there already ends the action. **Rotate** overwrites:
 
 ```sql

@@ -1533,7 +1533,11 @@ How the URLs are shown and copied: [UX.md, Connection URLs](UX.md#connection-url
 1. Middleware: session, `postgres.credentials`, CSRF.
 2. Path database parse. Invalid → `400` `validation_error`, no catalog, no vault, no audit, raw param not echoed.
 3. `Service.Reveal`: manageability matches GET connection (protected/superuser-owned template/`datallowconn=false`/missing → `404` `not_found`, same operator copy as details; nil adapter → `503` `dependency_unavailable`). Empty owner → `404` `not_found`. Then SELECT ciphertext for that owner. Missing vault row → `404` `not_found`, **no decrypt**. Vault DB/table/CONNECT/timeout → `503` `dependency_unavailable` (no `ensure_vault` DDL; this is not GET’s 200 `not_available`). Secret file unset/unreadable/empty, or derived key missing → `503`. Invalid/wrong-key/tampered token or empty plaintext after decrypt → `503` `dependency_unavailable`. Operator copy is “PostgreSQL is unavailable”, or the reason when PostgreSQL gave one (**When PostgreSQL refuses**, below); never echo path, env var value, secret, token, ciphertext, or plaintext. Never `err.Error()`.
-4. Success audit `postgres.credential.reveal` with metadata `database` and `owner` only (never password, URL, token, ciphertext). Then `200`. Audit insert fail after decrypt → `503` and **do not** return the credential (fail-closed).
+4. **Does it still work?** Redgres signs in to the database as the owner with this password, over its own direct connection, and closes at once. The console may not read `pg_authid`, so nothing else can tell.
+   - PostgreSQL takes it → go on. A limit of connections, a missing CONNECT right or a role that may not sign in counts as taken as well, because PostgreSQL looks at them after the password.
+   - PostgreSQL refuses it (`28P01`) → the vault is read again, because a rotation may just have ended. The same row again → `409` `conflict`, no password, no audit, copy **The password that Redgres saved for {owner} is no longer the one that PostgreSQL has, so it is not shown. Rotate the password to get one that works.** For a user that was made by hand the end is **Redgres has no rights on this user, so it cannot set a new one.**
+   - Nobody can tell, because PostgreSQL is full, `pg_hba.conf` refuses the console or lets everybody in without a password → the password is shown with `credential.unchecked: true`.
+5. Success audit `postgres.credential.reveal` with metadata `database` and `owner` only (never password, URL, token, ciphertext). Then `200`. Audit insert fail after decrypt → `503` and **do not** return the credential (fail-closed).
 
 **Config:** `REDGRES_LEGACY_VAULT_SECRET_FILE` is an optional path on `config.Config`. It is **not** part of `PostgresConfigured` / `postgresAnySet`. When set, fail-closed file rules match `REDGRES_POSTGRES_PASSWORD_FILE` (`TrimRight` `\r\n`; production rejects group/world-readable source files; empty rejected; errors name `REDGRES_LEGACY_VAULT_SECRET_FILE` and never echo contents). The only group-readable exception is systemd's exact `root:root 0440` runtime credential at `$CREDENTIALS_DIRECTORY/legacy-vault-secret` under `/run/credentials`; ordinary `0440`/`0640` files remain rejected. `postgresadmin.Open` reads the file when PostgreSQL is configured and the path is non-empty, calls `secrets.DeriveVaultKey`, wipes the raw secret, and stores **only the derived Fernet key** on the service (not on `httpapi.Server`). Unset file → Open succeeds; Reveal `503`. Production `serve` starts without the vault secret file.
 
@@ -1560,7 +1564,7 @@ Success `200`:
 }
 ```
 
-Always on 200: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. `urls` holds `direct`, `pooled` (only with PgBouncer) and `reach`.
+Always on 200: `resource`, `credential.username` (= owner), `credential.password`, `credential.one_time` JSON `false`, `request_id`. `credential.unchecked` is there only as `true` (step 4). `urls` holds `direct`, `pooled` (only with PgBouncer) and `reach`.
 
 Reveal in the interface: [UX.md, Reveal and rotate](UX.md#reveal-and-rotate) and [Credential tickets](UX.md#credential-tickets).
 

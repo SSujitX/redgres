@@ -199,10 +199,11 @@ type postgresRevealURLs struct {
 }
 
 type postgresRevealCredential struct {
-	Username string              `json:"username"`
-	Password string              `json:"password"`
-	OneTime  bool                `json:"one_time"`
-	URLs     *postgresRevealURLs `json:"urls,omitempty"`
+	Username  string              `json:"username"`
+	Password  string              `json:"password"`
+	OneTime   bool                `json:"one_time"`
+	Unchecked bool                `json:"unchecked,omitempty"`
+	URLs      *postgresRevealURLs `json:"urls,omitempty"`
 }
 
 type postgresRevealResponse struct {
@@ -227,10 +228,11 @@ func (s *Server) handlePostgresConnectionReveal(w http.ResponseWriter, r *http.R
 		return
 	}
 	cred := postgresRevealCredential{
-		Username: revealed.Owner,
-		Password: revealed.Password,
-		OneTime:  false,
-		URLs:     s.postgresPlace(r.Context()).urls(revealed.Owner, revealed.Password, revealed.Database),
+		Username:  revealed.Owner,
+		Password:  revealed.Password,
+		OneTime:   false,
+		Unchecked: revealed.Unchecked,
+		URLs:      s.postgresPlace(r.Context()).urls(revealed.Owner, revealed.Password, revealed.Database),
 	}
 	actor := actorFrom(r)
 	meta := map[string]any{"database": revealed.Database, "owner": revealed.Owner}

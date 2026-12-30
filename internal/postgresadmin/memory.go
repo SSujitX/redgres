@@ -61,6 +61,10 @@ type MemoryCatalog struct {
 	Ciphertexts            map[string]string
 	CiphertextErr          error
 	EncryptedPasswordCalls []string
+	// Password is the one that PostgreSQL has for every role; empty takes any. It is
+	// not asked when TryPasswordErr says that it cannot be.
+	Password               string
+	TryPasswordErr         error
 	PooledConfigured       bool
 	PingPooledErr          error
 	StatusValue            ServerStatus
@@ -760,6 +764,16 @@ func (m *MemoryCatalog) LockConnect(context.Context, string, string) error {
 	m.LockConnectCalls++
 	if m.LockConnectErr != nil {
 		return m.LockConnectErr
+	}
+	return nil
+}
+
+func (m *MemoryCatalog) TryPassword(_ context.Context, login ProjectLogin) error {
+	if m.TryPasswordErr != nil {
+		return m.TryPasswordErr
+	}
+	if m.Password != "" && m.Password != login.Password {
+		return errPasswordRefused
 	}
 	return nil
 }

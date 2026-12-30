@@ -25,6 +25,8 @@ Redgres initially reads/writes the exact legacy vault format after Python↔Go a
 
 **The change.** The vault is a database of the same PostgreSQL, and a role belongs to the whole server. So Redgres now writes the vault row and changes the role in one transaction on the connection to `database_console_vault`. Both change or neither does, whatever stops the console, the connection or PostgreSQL itself, and an older or newer reader of the vault sees the two change at the same moment. A new role, its comment and its first password are made the same way. When the answer to `COMMIT` is lost, `pg_xact_status` tells what became of it.
 
+**The check.** A transaction does not help against a password that somebody changed in psql, or against a backup that took the roles and the vault at two moments, or against a gap that 1.6.2 left behind. So Reveal signs in with the saved password before it shows it. If PostgreSQL refuses it, the answer says that the saved password is no longer the one PostgreSQL has and that **Rotate** makes one that works. An API key and MCP use the same route and get the same answer. Comparing with the SCRAM verifier in `pg_authid` would need a superuser, which the console is not.
+
 **What stays.** The table, its columns, the key and the format of the tokens. Nothing is added, so the older console and every earlier version of Redgres read the vault as before, and a rollback needs nothing.
 
 **Not chosen: a pending record.** The new password could be written beside the old one, then set, then declared valid, and compared with the server at the next look. That needs a place that older versions do not know, and it repairs afterwards what the transaction never lets happen.

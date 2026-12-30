@@ -72,6 +72,9 @@ type Catalog interface {
 	SavedRoleNames(ctx context.Context, roles []string) (map[string]struct{}, error)
 	SystemIdentifier(ctx context.Context) (string, error)
 	EncryptedPassword(ctx context.Context, role string) (string, error)
+	// TryPassword is nil when PostgreSQL takes the password, and errPasswordRefused
+	// when it does not.
+	TryPassword(ctx context.Context, login ProjectLogin) error
 	DatabaseExists(ctx context.Context, name string) (bool, error)
 	RoleExists(ctx context.Context, name string) (bool, error)
 	// DatabaseOwner returns the owner name, or false when the database is missing.
@@ -201,6 +204,8 @@ type RevealedConnection struct {
 	Database string
 	Owner    string
 	Password string
+	// Unchecked is true when PostgreSQL could not be asked whether the password works.
+	Unchecked bool
 }
 
 type DatabaseDetails struct {
