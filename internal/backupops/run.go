@@ -709,9 +709,14 @@ func (r *runner) partUntested(set *backupSet, part string, err error) {
 // syscall.ENOSPC then.
 func (r *runner) watched(ctx context.Context, dir string, step func(context.Context) error) error {
 	ctx, stop := context.WithCancelCause(ctx)
-	defer stop(nil)
-	go r.watchSpace(ctx, dir, stop)
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		r.watchSpace(ctx, dir, stop)
+	}()
 	err := step(ctx)
+	stop(nil)
+	<-ended // it must not look at the next step
 	if cause := context.Cause(ctx); err != nil && errors.Is(cause, syscall.ENOSPC) {
 		return cause
 	}
