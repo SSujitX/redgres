@@ -171,7 +171,7 @@ redgres_package_candidate() {
 # ARGS: PACKAGE [newest], see redgres_apt_install.
 redgres_package_install() {
   local rc=0
-  redgres_record_start
+  redgres_record_start "$1"
   if redgres_is_rhel; then redgres_dnf_install "$1" || rc=$?; else redgres_apt_install "$@" || rc=$?; fi
   redgres_record_end "$1"
   return "${rc}"

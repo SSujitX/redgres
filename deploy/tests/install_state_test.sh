@@ -2239,17 +2239,17 @@ t 'apt writes down what it brings, before it unpacks it' '
     return "${apt_rc}"
   }
   apt_rc=0; redgres_package_install redgres-a
-  [[ "$(cat "${W}/state/brought")" == $(printf "redgres-a\nredgres-b\nasked redgres-a") && -z "${APT_CONFIG:-}" ]]
+  [[ "$(cat "${W}/state/brought")" == $(printf "asked redgres-a\nredgres-a\nredgres-b") && -z "${APT_CONFIG:-}" ]]
   apt_rc=7; rc=0; redgres_package_install redgres-c || rc=$?
   [[ "${rc}" -eq 7 && -z "${APT_CONFIG:-}" ]]'
 t 'AlmaLinux: only what came in the run of our install is written down' '
-  redgres_is_rhel() { true; }
+  redgres_is_rhel() { true; }; redgres_package_installed() { false; }
   here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }
   redgres_record_before
   /usr/bin/rpm() { case "$1" in -q) echo "42 ${4%-1.0-1}" ;; -qa) printf "%s\n" "7 bash" "41 htop" "42 docker-ce" "42 containerd.io" ;; esac; }
   redgres_dnf_install() { [[ -f "${W}/state/coming" ]]; here="bash htop docker-ce containerd.io gpg-pubkey-1-2"; }
   redgres_package_install docker-ce
-  [[ "$(cat "${W}/state/brought")" == $(printf "containerd.io\ndocker-ce\ngpg-pubkey-1-2\nasked docker-ce") ]]
+  [[ "$(cat "${W}/state/brought")" == $(printf "asked docker-ce\ncontainerd.io\ndocker-ce\ngpg-pubkey-1-2") ]]
   [[ ! -e "${W}/state/coming" ]]
   # One with its version, as for the modules of the kernel that runs.
   /usr/bin/rpm() { case "$1" in -q) echo "43 ${4%-1.0-1}" ;; -qa) echo "43 modules-extra" ;; esac; }
@@ -2264,8 +2264,11 @@ t 'AlmaLinux: the next install finishes the list of one that was interrupted' '
   /usr/bin/rpm() { return 1; }
   redgres_dnf_install() { here="bash certbot python3"; }
   redgres_package_install python3
-  # dnf that was killed has forgotten why certbot came, and calls it chosen by hand.
-  [[ "$(cat "${W}/state/brought")" == $(printf "certbot\nasked certbot\npython3\nasked python3") ]]'
+  [[ "$(cat "${W}/state/brought")" == $(printf "asked python3\ncertbot\npython3") ]]
+  # Killed right after it came: it is known as one of ours, and what was here before is not.
+  ( redgres_dnf_install() { exit 0; }; redgres_package_install cloudflared )
+  redgres_package_installed() { true; }; redgres_dnf_install() { :; }; redgres_package_install bash
+  [[ "$(grep ^asked "${W}/state/brought")" == $(printf "asked python3\nasked cloudflared") ]]'
 t 'AlmaLinux: what an interrupted run brought is installed once more, so that its scripts run' '
   redgres_is_rhel() { true; }; ran=""
   here="bash"; redgres_record_names() { printf "%s\n" ${here} | LC_ALL=C sort -u; }

@@ -200,14 +200,23 @@ redgres_record_before() {
   } | redgres_record_write "${file}"
 }
 
+# ARGS: PACKAGE
+redgres_record_asked() {
+  local file
+  file="$(redgres_state_dir)/brought"
+  /usr/bin/grep -qsxF -- "asked $1" "${file}" || printf 'asked %s\n' "$1" >>"${file}"
+}
+
 # These two go around an install of ours. apt tells its hook what comes while nobody else can
 # install anything, and before the first file is unpacked, so that an interrupted run is in the
-# record as well. rpm gives everything of one run the same number.
+# record as well. rpm gives everything of one run the same number. ARGS: [PACKAGE]
 redgres_record_start() {
   local dir
   dir="$(redgres_state_dir)"
   unset APT_CONFIG
   [[ -f "${dir}/before" && ! -L "${dir}/before" ]] || return 0
+  # Now, because a run that is killed leaves this package as one that somebody chose.
+  [[ -z "${1:-}" ]] || redgres_package_installed "$1" || redgres_record_asked "$1"
   if redgres_is_rhel; then
     redgres_record_end
     redgres_record_names | redgres_record_write "${dir}/coming"
@@ -241,13 +250,10 @@ redgres_record_end() {
         /usr/bin/grep '^gpg-pubkey-' <<<"${names}" || true
       } | LC_ALL=C /usr/bin/sort -u)"
     fi
-    names="$(LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}")"
-    [[ -z "${names}" ]] || printf '%s\n' "${names}" >>"${dir}/brought"
-    # A dnf that was killed takes all of them for chosen by hand from then on.
-    [[ -n "${1:-}" || -z "${names}" ]] || /usr/bin/sed 's/^/asked /' <<<"${names}" >>"${dir}/brought"
+    LC_ALL=C /usr/bin/comm -13 "${dir}/coming" - <<<"${names}" >>"${dir}/brought"
     /usr/bin/rm -f "${dir}/coming"
   fi
   if [[ -n "${asked}" ]] && /usr/bin/grep -qxF -- "${asked}" "${dir}/brought" 2>/dev/null; then
-    printf 'asked %s\n' "${asked}" >>"${dir}/brought"
+    redgres_record_asked "${asked}"
   fi
 }

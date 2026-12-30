@@ -85,7 +85,7 @@ redgres_rhel_add_contrib() {
   local name="postgresql$1-contrib" version rc=0
   ! redgres_package_installed "${name}" || return 0
   version="$(redgres_rpm_version "postgresql$1-server")" || return 0
-  redgres_record_start
+  redgres_record_start "${name}"
   redgres_dnf_install "${name}-${version}" || rc=$?
   redgres_record_end "${name}"
   [[ "${rc}" -eq 0 ]] ||
