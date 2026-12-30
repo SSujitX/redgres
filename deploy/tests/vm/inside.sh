@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The part of run.sh that runs on the virtual machine, as root, from /root/vm.
-# usage: inside.sh prepare REPOSITORY COMMIT | install VERSION | host | kernel | selinux |
-#                  limits [updated] | comes-back | older | update VERSION | rollback VERSION | remove | move VERSION FILE | later DATABASE | trouble
+# usage: inside.sh prepare REPOSITORY COMMIT | clone | install VERSION | host | kernel | selinux |
+#                  limits [updated] | comes-back | older | update VERSION | rollback VERSION | remove | move VERSION FILE | later DATABASE |
+#                  artifacts | trouble
 # Prints one line "ok ..." or "not ok ..." for each check, and never a password.
+# Another script of this folder can take the functions with ". ./inside.sh".
 set -uo pipefail
 cd /root/vm || exit 1
 # shellcheck disable=SC1091
@@ -10,10 +12,14 @@ cd /root/vm || exit 1
 # The oldest system of each kind begins with the versions of before, and the new server that
 # gets its backup has the newest. So both are installed for real, and the way between them.
 [[ "${1:-}" != move ]] || touch newest
-pg=19 redis=8.12
+pg=19 redis=8.12 pgbouncer=fresh
 case "${ID}-${VERSION_ID}" in
   ubuntu-22.04 | debian-12 | almalinux-9.*) [[ -e newest ]] || pg=18 redis=8.2 ;;
 esac
+# Another cycle can ask for others, with one line such as "17 8.2 disabled".
+[[ ! -s wanted ]] || read -r pg redis pgbouncer <wanted
+pooler=pgbouncer
+[[ "${pgbouncer}" != disabled ]] || pooler=''
 if [[ "${ID}" == almalinux ]]; then
   pg_unit="postgresql-${pg}" pg_boot="postgresql-${pg}" firewall=firewalld
 else
@@ -117,12 +123,16 @@ nothing_waits() {
     awk 'NR == FNR { ours[$1]; next } $1 == "installed" && ($2 in ours) { print $2 }' /var/lib/redgres-install/brought -)"
 }
 
+# On a terminal, because the installer shows the link for the account only there. A release
+# from before the link has its password there.
+installer() {
+  script -qec "cd /root/redgres && ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version ${pg} \
+    --redis-mode fresh --redis-version ${redis} --pgbouncer-mode ${pgbouncer} --release-tarball $(release "$1")" typescript >/dev/null </dev/null
+}
+
 install_it() {
   local start="${SECONDS}"
-  # On a terminal, because the installer shows the link for the account only there. A release
-  # from before the link has its password there.
-  script -qec "cd /root/redgres && ./deploy/install.sh --non-interactive --mode fresh-postgres --postgres-version ${pg} \
-    --redis-mode fresh --redis-version ${redis} --pgbouncer-mode fresh --release-tarball $(release "$1")" typescript >/dev/null </dev/null
+  installer "$1"
   local rc=$?
   tr -d '\r' <typescript | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g' >install.log
   (umask 077 && sed -n 's/^  Password  *\([^ ]*\)$/\1/p' install.log | head -n 1 >owner.pass)
@@ -156,7 +166,7 @@ host() {
   done
   is 'healthz answers 200' 200 "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/api/v1/healthz)"
   no_request
-  for unit in redgres "${pg_unit}" pgbouncer docker cloudflared-redgres.path redgres-tls-issue.path \
+  for unit in redgres "${pg_unit}" ${pooler} docker cloudflared-redgres.path redgres-tls-issue.path \
     redgres-bootstrap-ufw-remove.path redgres-backup.timer redgres-logs.socket redgres-terminal.socket redgres-logs-tidy.timer \
     redgres-logs-tidy.path redgres-access.path redgres-access.timer redgres-care.path redgres-care.timer systemd-journald@redgres; do
     [[ "$(systemctl is-active "${unit}")" == active ]] || bad+="${unit} $(systemctl is-active "${unit}"), "
@@ -179,7 +189,7 @@ host() {
   is 'every unit is active' '' "${bad}"
   versions
   is 'the firewall is on' on "$(firewall_is_on)"
-  is 'they start with the system' enabled "$(systemctl is-enabled redgres docker "${pg_boot}" pgbouncer "${firewall}" 2>&1 | sort -u)"
+  is 'they start with the system' enabled "$(systemctl is-enabled redgres docker "${pg_boot}" ${pooler} "${firewall}" 2>&1 | sort -u)"
   is 'no failed unit' '' "$(systemctl --failed --no-legend --plain | awk '{ print $1 }')"
   swap_file
   is 'the containers run' 'redgres-pgadmin redgres-redis redgres-redisinsight' "$(docker ps --format '{{.Names}}' | sort | xargs)"
@@ -432,6 +442,26 @@ later() {
   is 'no password in the log of that restore' 0 "$(journalctl --no-pager -o cat -u redgres-restore.service | cat - last.log | grep -cF -f file.pass -f owner.pass)"
 }
 
+# Exactly what runs here, for the record of a release: packages, extensions of each database, and
+# the images with their digests.
+artifacts() {
+  local name
+  [[ -d /opt/redgres ]] || { echo '       nothing of Redgres is installed'; return 0; }
+  echo "       Redgres $(basename "$(readlink /opt/redgres/current)") on ${PRETTY_NAME}, kernel $(uname -r)"
+  echo "       $(root_sql 'SELECT version()')"
+  if [[ "${ID}" == almalinux ]]; then
+    rpm -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' "postgresql${pg}*" 'pg*_*' 'postgis*' pgbouncer 'docker-*' containerd.io cloudflared certbot
+  else
+    dpkg-query -W -f '${db:Status-Status} ${Package} ${Version}\n' "postgresql-${pg}*" pgbouncer 'docker*' 'containerd*' cloudflared certbot 2>/dev/null | sed -n 's/^installed //p'
+  fi | sort | sed 's/^/       package /'
+  for name in $(root_sql 'SELECT datname FROM pg_database WHERE datallowconn ORDER BY 1'); do
+    echo "       extensions in ${name}: $(runuser -u postgres -- psql -XAtq -F ' ' -d "${name}" -c 'SELECT extname, extversion FROM pg_extension ORDER BY 1' 2>&1 | paste -sd, | sed 's/,/, /g')"
+  done
+  for name in $(docker ps --format '{{.Names}}' | sort); do
+    echo "       image $(docker inspect -f '{{.Name}} {{.Config.Image}} {{.Image}}' "${name}" | cut -c 2-)"
+  done
+}
+
 # For the end of a job that found something.
 trouble() {
   local unit
@@ -443,11 +473,12 @@ trouble() {
   [[ ! -d /opt/redgres ]] || { echo '== the console'; journalctl --namespace=+redgres -b -u redgres --no-pager -n 40 -o cat 2>&1 | ./console.py hide; }
 }
 
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 command="$1"
 shift
 case "${command}" in
   install) install_it "$@" ;;
   comes-back) comes_back ;;
-  prepare | host | kernel | selinux | limits | older | update | rollback | remove | move | later | trouble) "${command}" "$@" ;;
+  prepare | clone | host | kernel | selinux | limits | older | update | rollback | remove | move | later | artifacts | trouble) "${command}" "$@" ;;
   *) exit 2 ;;
 esac

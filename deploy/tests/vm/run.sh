@@ -243,6 +243,9 @@ fi
 mkdir -p "${work}"
 cd "${work}"
 "rehearse_${cycle}" 2>&1 | tee result.log || true
+# For the record of the release. It checks nothing.
+say 'exactly what runs there'
+vm ./vm/inside.sh artifacts </dev/null || true
 passed="$(grep -c '^ok ' result.log || true)"
 failed="$(grep -c '^not ok ' result.log || true)"
 if [[ "${failed}" -gt 0 ]] || ! grep -q '^ok     every step was run$' result.log; then
