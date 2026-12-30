@@ -866,7 +866,7 @@ redgres_fit_ports() {
 }
 
 redgres_restore_previous_release() {
-  local previous="$1" current_link="$2" rc=0 going_back=1
+  local previous="$1" current_link="$2" rc=0 going_back=1 taken="${REDGRES_PORT_TAKEN:-}"
   redgres_settings_back || true
   [[ -n "${previous}" && -d "${previous}" ]] || return 1
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
@@ -885,7 +885,8 @@ redgres_restore_previous_release() {
     systemctl restart redgres.service || return 1
     # It read its settings long ago: those of today can keep it down as well. There is
     # nothing better to go back to, so it is enough here when the console itself runs.
-    redgres_answers || redgres_probe_healthz 15 || rc=1
+    # With another program at its port only that one would answer. The console starts once it is gone.
+    if [[ -n "${taken}" ]]; then rc=1; else redgres_answers || redgres_probe_healthz 15 || rc=1; fi
     redgres_start_triggers redgres-access.path redgres-care.path redgres-logs-tidy.path redgres-backup.path redgres-restore.path
   fi
   redgres_redis_fits_release "${current_link}/redgres"

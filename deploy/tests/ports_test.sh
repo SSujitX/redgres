@@ -218,7 +218,9 @@ t 'a rollback, or a new version that fails, gives them back before the old conso
   same "redgres.service " "$(running)"; before "start redgres-console.socket" "disable --now redgres-console.socket"; called "ports: redgres.service "'
 t 'an update ends when somebody else took the port in that moment, and names him' "${steps}"'
   echo 8790 >"${W}/taken"; fails redgres_update_apply "${W}/any.tar.gz"; same "${releases}/1.6.2" "$(readlink "${link}")"; grep -q "another program has it: thief" "${W}/fails.out"; grep -q "do not sign in to the console" "${W}/fails.out"
-  same "redgres.service " "$(running)"; same "" "$(ours)"'
+  same "redgres.service " "$(running)"; same "" "$(ours)"
+  # Nobody waits for an answer of that program, or believes it.
+  if grep "^ports: " "${W}/calls"; then exit 1; fi'
 t 'an application in another folder has nothing to do with the ports' "${steps}"'
   REDGRES_OPT_ROOT="${W}/opt"; ( redgres_update_apply "${W}/any.tar.gz" ) >"${W}/out"; same "${releases}/1.6.3" "$(readlink "${link}")"; same "" "$(ours)"'
 
