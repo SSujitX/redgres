@@ -3,7 +3,9 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -13,6 +15,9 @@ import (
 	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 )
+
+// sslRequest is what a client sends first when it wants to encrypt.
+const sslRequest = 80877103
 
 // replyCutter is a TCP proxy that forwards one chosen statement to PostgreSQL
 // and then drops the connection before the reply reaches the client.
@@ -86,6 +91,18 @@ func (p *replyCutter) handle(client net.Conn) {
 		return
 	}
 	defer server.Close()
+	// Only what is not encrypted can be read here, so it says for the server that it does not encrypt.
+	first := make([]byte, 8)
+	if _, err := io.ReadFull(client, first); err != nil {
+		return
+	}
+	if binary.BigEndian.Uint32(first[4:]) == sslRequest {
+		if _, err := client.Write([]byte{'N'}); err != nil {
+			return
+		}
+	} else if _, err := server.Write(first); err != nil {
+		return
+	}
 	var mu sync.Mutex
 	cut := false
 	done := make(chan struct{})

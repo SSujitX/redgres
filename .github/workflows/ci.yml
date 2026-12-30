@@ -199,6 +199,7 @@ jobs:
   # Disposable CI only. Not production, not COMPATIBILITY.md §6.
   integration:
     name: integration (${{ matrix.pg_major }}-${{ matrix.redis_series }})
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -256,27 +257,21 @@ jobs:
           go-version-file: go.mod
           check-latest: false
           cache: true
-      # The page Activity shows the slowest queries only where PostgreSQL loaded the library that counts them.
-      - name: PostgreSQL counts its queries
+      # As on a server: the settings of the installer, and certificates that the tests can check.
+      - name: certificates, PgBouncer and a Redis that encrypts
+        shell: bash # with pipefail
         env:
           POSTGRES: ${{ job.services.postgres.id }}
+          REDIS_IMAGE: ${{ matrix.redis_image }}
         run: |
-          docker exec "$POSTGRES" psql -U postgres -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'" -c "ALTER SYSTEM SET pg_stat_statements.track_utility = off"
-          docker restart "$POSTGRES"
-          timeout 60 bash -c 'until docker exec "$POSTGRES" pg_isready -q -h 127.0.0.1 -U postgres; do sleep 1; done'
-      - name: live Open/Ping against service containers
+          sudo bash scripts/live-services.sh pair "$POSTGRES" "$REDIS_IMAGE" "$RUNNER_TEMP/live"
+          cat "$RUNNER_TEMP/live/env" >>"$GITHUB_ENV"
+          sudo bash scripts/live-services.sh versions "$POSTGRES" "$REDIS_IMAGE" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: live tests
         env:
-          REDGRES_TEST_POSTGRES_COUNTS: "1"
-          REDGRES_TEST_POSTGRES_HOST: 127.0.0.1
-          REDGRES_TEST_POSTGRES_PORT: "5432"
           REDGRES_TEST_POSTGRES_EXPECTED_MAJOR: ${{ matrix.pg_major }}
           REDGRES_TEST_REDIS_EXPECTED_SERIES: ${{ matrix.redis_series }}
-        run: |
-          printf 'redgres-ci\n' > "$RUNNER_TEMP/pg.pass"
-          printf 'redis://127.0.0.1:6379\n' > "$RUNNER_TEMP/redis.url"
-          export REDGRES_TEST_POSTGRES_PASSWORD_FILE="$RUNNER_TEMP/pg.pass"
-          export REDGRES_TEST_REDIS_URL_FILE="$RUNNER_TEMP/redis.url"
-          go test -count=1 ./integration
+        run: python3 scripts/go-tests.py pair -count=1 ./integration
 
   playwright:
     name: playwright (${{ matrix.part }}/3)
