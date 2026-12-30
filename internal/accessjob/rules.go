@@ -23,6 +23,10 @@ const (
 // Databases that hold no project. Nobody opens them from another computer.
 var ownDatabases = []string{"postgres", "template1", "database_console_vault"}
 
+// Names that lead to one of them only in PgBouncer: its console, and where it asks for the
+// passwords of its clients (deploy/lib/limits.sh).
+var bouncerDatabases = []string{"pgbouncer", "redgres-lookup"}
+
 // Roles that are refused even when the cluster does not list them.
 var ownRoles = []string{"postgres", "redgres_admin"}
 
@@ -59,7 +63,7 @@ func bouncerRules(sources, roles, others []string, own []netip.Addr) string {
 			users = append(users, quoted(name))
 		}
 	}
-	refuse(&b, named, append(slices.Clone(ownDatabases), "pgbouncer"), quoted)
+	refuse(&b, named, slices.Concat(ownDatabases, bouncerDatabases), quoted)
 	if users == nil {
 		return b.String()
 	}

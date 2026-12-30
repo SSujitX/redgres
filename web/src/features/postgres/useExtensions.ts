@@ -46,7 +46,13 @@ export function useExtensions(): ExtensionsRead {
     const missing = known.current ? notRead : notListed;
     const limit = window.setTimeout(() => controller.abort(), answerWithin);
     const late = () => request.current !== controller;
-    fetchExtensions(!byOwner, controller.signal, missing)
+    fetchExtensions(!byOwner, controller.signal, missing, (before) => {
+      if (!late()) {
+        known.current = true;
+        setAnswer(before);
+        setProblem("");
+      }
+    })
       .then((result) => {
         if (late()) {
           return;

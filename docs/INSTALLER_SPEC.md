@@ -312,6 +312,7 @@ What it has to keep to:
 - After a package purge, delete leftover `/etc/postgresql`, `/etc/postgresql-common`, `/var/log/postgresql`, and `/var/lib/postgresql` (kept if it still holds other files) so dpkg does not warn that those directories are not empty.
 - Stop before the first change in a shell that the web terminal opened, because stopping the helper would end the uninstaller half way. The message says to use SSH.
 - Turn the swap file off and remove it with its unit, when the databases and the programs are gone. When what is in it does not fit into the free memory, `swapoff` is not tried: the unit goes, the file stays until the next restart, and the end names the command that deletes it. That is no failure. `--app-only` keeps both.
+- Close the ports that root holds for the console, right after the console stopped, and remove their units, `redgres-ports.service` and its file in `redgres.service.d`, also with `--app-only`. A file of the owner in that folder stays.
 - Stop and remove the job that limits the server logs. Its uninstall deletes no log: the journal and `/var/log` stay, except the logs of packages that a full uninstall purges.
 - Stop and remove the job for updates and restarts and its files, also with `--app-only`. The uninstaller waits while that job installs packages.
 - Stop and remove the units of backups and restores, their requests, and the backups that came from a file. With `--app-only` PostgreSQL stays, so a restore that is not done is ended first, and the job takes back what it had begun; when something is left, the end says what to look for. A full uninstall, and `--purge-state`, also delete `/var/lib/redgres-backup`.
@@ -335,6 +336,8 @@ What it has to keep to:
 ## Rollback limits
 
 The installer automatically rolls back a failed application symlink/unit deployment. It may restore a configuration file it changed after validation. It does not automatically undo package upgrades, SQL migrations, PostgreSQL roles/databases, Redis ACL mutations, credential rotations, DNS propagation, or production data.
+
+A version up to 1.6.2 opens the ports of the console itself. Before it starts, a rollback or an update that failed takes away the units with which root holds them, and `redgres-ports.service` does the same when the installer of such a version is used to go back ([ADR-038](decisions/ADR-038-root-holds-the-ports-of-the-console.md)). An update takes the ports for root as soon as the old console has stopped. When another program was faster at the port of the console or at the setup address, the update ends, names that program with its process and account, and puts the version before back. The check whether the console answers does not ask while root holds the port and `redgres.service` does not run, because such a question only waits. It does not ask a program of another account either, and `ss` says whose the port is.
 
 The web process can write to `redgres.env`, so its content never decides whether an update or rollback runs. Settings that keep the service down give way to the last ones that worked, and are kept as `redgres.env.refused` ([OPERATIONS.md](OPERATIONS.md#releaseupdate-procedure)).
 

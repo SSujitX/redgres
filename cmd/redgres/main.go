@@ -15,6 +15,7 @@ import (
 	"github.com/SSujitX/redgres/internal/buildinfo"
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/database"
+	"github.com/SSujitX/redgres/internal/heldports"
 	"github.com/SSujitX/redgres/internal/httpapi"
 	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
@@ -24,8 +25,9 @@ import (
 )
 
 // usage is what `redgres help` prints. The installer looks in it for what a release can do (deploy/lib/helper_units.sh,
-// deploy/lib/backup_units.sh), so a name stays as it is.
-const usage = "usage: redgres [serve | setup-link | create-owner | two-step off | two-step status | backup run | backup due | backup status | backup export FILE | backup copies | backup copies password | backup copies off | backup fetch | backup restore-job | restore [FILE] | restore --stop | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]"
+// deploy/lib/backup_units.sh, deploy/lib/port_units.sh), so a name stays as it is.
+const usage = "usage: redgres [serve | setup-link | create-owner | two-step off | two-step status | backup run | backup due | backup status | backup export FILE | backup copies | backup copies password | backup copies off | backup fetch | backup restore-job | restore [FILE] | restore --stop | terminal on | terminal off | terminal status | logs serve | logs tidy | care run | access apply | access close | version] [flags]\n" +
+	"serve answers on the ports that systemd opened for it (LISTEN_FDS), and opens the others itself"
 
 func main() {
 	args := os.Args[1:]
@@ -162,6 +164,8 @@ func run(args []string) error {
 	}
 
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: parseLevel(cfg.LogLevel)}))
+	ports := heldports.Take()
+	defer ports.Close()
 	db, err := database.Open(cfg.SQLitePath)
 	if err != nil {
 		return err
@@ -205,10 +209,9 @@ func run(args []string) error {
 	go func() { api.WatchAlerts(ctx); close(told) }()
 	watched := make(chan struct{})
 	go func() { api.WatchBackups(ctx); close(watched) }()
-	startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), log)
+	startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), ports, log)
 
 	srv := &http.Server{
-		Addr:              cfg.Address,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
@@ -228,6 +231,7 @@ func run(args []string) error {
 			log.Warn("bootstrap accepts any source address until it closes; only the host firewall limits it (set REDGRES_BOOTSTRAP_ALLOW_FROM)", slog.String("closes_after", limit.String()))
 		}
 		defer bootstrapLn.Close()
+		bootstrapLn.ListenWith(ports.Listen)
 		// Every sign-in reads it, so it is set before anything answers.
 		api.SetBootstrapCloser(bootstrapLn)
 		if err := bootstrapLn.Start(); err != nil {
@@ -246,10 +250,18 @@ func run(args []string) error {
 		log.Info("the closing of the setup address is finished; the firewall rule goes now")
 	}
 
+	listener, err := ports.Listen("tcp", cfg.Address)
+	if err != nil {
+		return err
+	}
+	ports.Close()
+	if own := ports.Own(); len(own) > 0 && cfg.Production() {
+		log.Warn("root does not hold these ports, so another account of this server can take them while the console does not run (docs/OPERATIONS.md, \"The ports of the console\")", slog.Any("addresses", own))
+	}
 	errCh := make(chan error, 1)
 	go func() {
 		log.Info("listening", slog.String("address", cfg.Address))
-		errCh <- srv.ListenAndServe()
+		errCh <- srv.Serve(listener)
 	}()
 
 	select {

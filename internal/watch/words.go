@@ -43,6 +43,7 @@ const (
 	reasonSignIn    = "auth_failed"
 	reasonRights    = "permission_denied"
 	reasonVersion   = "wrong_version"
+	reasonOther     = "other_program"
 	reasonOtherName = "other"  // the certificate is made for another one
 	reasonNoTLS     = "no_tls" // the service does not encrypt
 )
@@ -78,6 +79,18 @@ var (
 	}
 )
 
+// taken is for a program that has the port of a service, which then cannot start. Redgres
+// sends it nothing. Other programs do not look who answers them.
+func taken(service, port, then, start string) words {
+	return words{
+		short: "another program has the port of " + service,
+		text: func(p Params, _ time.Time) string {
+			return "Another program of this server has the port of " + service + ". It runs as the account " + p.Account + ". Until it is gone, " + then + "."
+		},
+		help: "What to do: sign in to the server as root. The command ss -lntpe 'sport = :" + port + "' names the program. End it, then restart " + service + " " + start + ". If you do not know the program, somebody else may be using that account. Redgres sent it no password, but your applications may have done so: give them new ones.",
+	}
+}
+
 var wordsOf = map[ID]words{
 	RecordsDown: {
 		short: "Redgres cannot read its own records",
@@ -106,6 +119,7 @@ var wordsOf = map[ID]words{
 				text:  says("PostgreSQL is starting or stopping. Until that is over, no website can reach its database."),
 				help:  "What to do: wait, and do not restart it. The log of PostgreSQL on the page Logs says what it is doing.",
 			},
+			reasonOther:  taken("PostgreSQL", "5432", "no website can reach its database", "on the page Updates and clean-up"),
 			reasonSignIn: postgresKeepsOut,
 			reasonRights: postgresKeepsOut,
 			reasonVersion: {
@@ -126,6 +140,7 @@ var wordsOf = map[ID]words{
 				text:  says("All connections of PgBouncer are in use, so applications with a pooled connection get an error."),
 				help:  "What to do: the page Activity shows which database is busy, and what keeps others waiting. Stop or repair the application that holds too many connections.",
 			},
+			reasonOther:  taken("PgBouncer", "6432", "applications with a pooled connection cannot reach their databases", "with systemctl restart pgbouncer"),
 			reasonSignIn: pgBouncerKeepsOut,
 			reasonRights: pgBouncerKeepsOut,
 		},
@@ -151,6 +166,7 @@ var wordsOf = map[ID]words{
 				text:  says("Redis is starting and reads its data. Until that is over, caches, sessions and queues do not work."),
 				help:  "What to do: wait, and do not restart it. The log of Redis on the page Logs says how far it is.",
 			},
+			reasonOther:  taken("Redis", "6380", "caches, sessions and queues do not work", "on the page Updates and clean-up"),
 			reasonSignIn: redisKeepsOut,
 			reasonRights: redisKeepsOut,
 			reasonVersion: {

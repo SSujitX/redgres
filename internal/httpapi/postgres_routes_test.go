@@ -82,7 +82,7 @@ func TestPostgresListReturnsManageableOnly(t *testing.T) {
 
 func TestPostgresDetailsProtectedIsNotFound(t *testing.T) {
 	svc := postgresadmin.NewService(&postgresadmin.MemoryCatalog{Rows: []postgresadmin.CatalogRow{
-		{Name: "project_a", Owner: "project_a_role", AllowConn: true, SizePretty: "1 MB"},
+		{Name: "project_a", Owner: "project_a_role", AllowConn: true},
 	}}, postgresadmin.NewPolicy(config.Config{PostgresDatabase: "postgres", PostgresProtectedDatabases: []string{"ops_extra"}}))
 	srv := testServerWithPostgres(t, svc)
 	seedOwner(t, srv)
@@ -102,7 +102,7 @@ func TestPostgresDetailsProtectedIsNotFound(t *testing.T) {
 
 func TestPostgresDetailsSavedCredentialPresent(t *testing.T) {
 	svc := postgresadmin.NewService(&postgresadmin.MemoryCatalog{
-		Rows:       []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true, SizePretty: "1 MB"}},
+		Rows:       []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true}},
 		SavedRoles: []string{"project_a_role"},
 	}, postgresadmin.NewPolicy(config.Config{}))
 	srv := testServerWithPostgres(t, svc)
@@ -133,7 +133,7 @@ func TestPostgresDetailsSavedCredentialPresent(t *testing.T) {
 
 func TestPostgresDetailsSavedCredentialMissing(t *testing.T) {
 	svc := postgresadmin.NewService(&postgresadmin.MemoryCatalog{
-		Rows: []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true, SizePretty: "1 MB"}},
+		Rows: []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true}},
 	}, postgresadmin.NewPolicy(config.Config{}))
 	srv := testServerWithPostgres(t, svc)
 	seedOwner(t, srv)
@@ -157,7 +157,7 @@ func TestPostgresDetailsSavedCredentialMissing(t *testing.T) {
 
 func TestPostgresDetailsSavedCredentialVaultUnavailable(t *testing.T) {
 	svc := postgresadmin.NewService(&postgresadmin.MemoryCatalog{
-		Rows:     []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true, SizePretty: "1 MB"}},
+		Rows:     []postgresadmin.CatalogRow{{Name: "project_a", Owner: "project_a_role", AllowConn: true}},
 		VaultErr: errors.New("postgresql://canary:secret@127.0.0.1/db"),
 	}, postgresadmin.NewPolicy(config.Config{}))
 	srv := testServerWithPostgres(t, svc)

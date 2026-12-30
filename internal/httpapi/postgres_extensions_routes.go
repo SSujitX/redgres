@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/pgextensions"
@@ -24,7 +25,12 @@ const (
 	// requests after it, and extensionsQueue how long a request waits for the look
 	// of another one.
 	extensionsFresh = 2 * time.Second
-	extensionsQueue = 8 * time.Second
+	extensionsQueue = 14 * time.Second
+	// extensionsRest is how many times as long as a look took it answers the requests
+	// after it: with hundreds of databases it takes seconds.
+	extensionsRest = 5
+	// extensionsSoon is how long a request with wait=false waits for the look.
+	extensionsSoon = 300 * time.Millisecond
 )
 
 type postgresExtensionsBody struct {
@@ -39,8 +45,10 @@ type postgresExtensionsBody struct {
 	Extensions []postgresExtension         `json:"extensions"`
 	Databases  []postgresExtensionDatabase `json:"databases"`
 	// DatabasesCut says that there are more project databases than were asked.
-	DatabasesCut bool   `json:"databases_cut"`
-	RequestID    string `json:"request_id"`
+	DatabasesCut bool `json:"databases_cut"`
+	// Pending is true while the databases are still being asked.
+	Pending   bool   `json:"pending,omitempty" jsonschema:"Only with wait=false: the databases are still being asked, and this is what an earlier look found, or nothing yet. Ask again after a second"`
+	RequestID string `json:"request_id"`
 }
 
 type postgresExtension struct {
@@ -125,11 +133,24 @@ type extensionCatalog interface {
 type extensionLooks struct {
 	slot  chan struct{} // one look at a time
 	fresh time.Duration
+	rest  time.Duration // how many times as long as it took a look counts
+	last  atomic.Pointer[extensionLook]
+}
 
-	// The rest belongs to whoever holds the slot.
+type extensionLook struct {
 	live  *postgresadmin.Extensions // nil when PostgreSQL did not answer
 	ended time.Time
+	took  time.Duration
 	job   string // what the root job had done when the look began
+}
+
+// recent returns the last look when it still answers.
+func (l *extensionLooks) recent(job string) *extensionLook {
+	last := l.last.Load()
+	if last == nil || last.job != job || time.Since(last.ended) >= max(l.fresh, l.rest*last.took) {
+		return nil
+	}
+	return last
 }
 
 // extensionJobMark changes when the root job began or ended something. Only the
@@ -161,26 +182,69 @@ func (s *Server) liveExtensions(ctx context.Context) *postgresadmin.Extensions {
 	case <-queue.Done():
 		return nil
 	}
-	job := s.extensionJobMark()
-	if !looks.ended.IsZero() && looks.job == job && time.Since(looks.ended) < looks.fresh {
-		return looks.live
+	if last := looks.recent(s.extensionJobMark()); last != nil {
+		return last.live
 	}
+	return s.lookAtExtensions(ctx, catalog)
+}
+
+// readyExtensions is liveExtensions for a page that does not wait: pending says that the
+// databases are still being asked, and then it gives what the look before found.
+func (s *Server) readyExtensions(ctx context.Context) (live *postgresadmin.Extensions, pending bool) {
+	catalog, ok := s.postgres.(extensionCatalog)
+	if !ok {
+		return nil, false
+	}
+	looks := &s.extensions
+	if last := looks.recent(s.extensionJobMark()); last != nil {
+		return last.live, false
+	}
+	select {
+	case looks.slot <- struct{}{}:
+		// It goes on when whoever asked is gone: the next request finds what it saw.
+		look, cancel := context.WithTimeout(context.WithoutCancel(ctx), extensionsQueue)
+		go func() {
+			defer cancel()
+			defer func() { <-looks.slot }()
+			s.lookAtExtensions(look, catalog)
+		}()
+	default:
+	}
+	soon := time.NewTimer(extensionsSoon)
+	defer soon.Stop()
+	select {
+	case looks.slot <- struct{}{}: // the look has ended
+		<-looks.slot
+	case <-soon.C:
+		pending = true
+	case <-ctx.Done():
+		pending = true
+	}
+	if last := looks.last.Load(); last != nil {
+		live = last.live
+	}
+	return live, pending
+}
+
+// lookAtExtensions belongs to whoever holds the slot.
+func (s *Server) lookAtExtensions(ctx context.Context, catalog extensionCatalog) *postgresadmin.Extensions {
+	began, job := time.Now(), s.extensionJobMark()
 	names := []string{}
 	for _, extension := range pgextensions.All() {
 		names = append(names, extension.Name)
 	}
-	looks.live, looks.job, looks.ended = nil, job, time.Time{}
 	live, err := catalog.Extensions(ctx, names)
 	if ctx.Err() != nil {
 		// Whoever asked went away in the middle. What was found until then is no
 		// answer for the others.
 		return nil
 	}
+	look := extensionLook{ended: time.Now(), took: time.Since(began), job: job}
 	if err == nil {
-		looks.live = &live
+		look.live = &live
 	}
-	looks.ended = time.Now()
-	return looks.live
+	s.extensions.last.Store(&look)
+	return look.live
 }
 
 func (s *Server) handlePostgresExtensions(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +284,12 @@ func (s *Server) handlePostgresExtensions(w http.ResponseWriter, r *http.Request
 		}
 	}
 
-	live := s.liveExtensions(r.Context())
+	var live *postgresadmin.Extensions
+	if doesNotWait(r) {
+		live, body.Pending = s.readyExtensions(r.Context())
+	} else {
+		live = s.liveExtensions(r.Context())
+	}
 	on := map[string][]postgresExtensionOn{}
 	if live != nil {
 		body.Postgres, body.DatabasesCut = true, live.Cut

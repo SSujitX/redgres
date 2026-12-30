@@ -2,6 +2,7 @@
 
 Status: Accepted
 Date: 2026-08-30
+Changed by: [ADR-038](ADR-038-root-holds-the-ports-of-the-console.md) (root opens the ports of the two doors, so that no other account can take them)
 
 ## Context
 

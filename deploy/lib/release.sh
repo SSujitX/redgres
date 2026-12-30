@@ -7,7 +7,6 @@ set -euo pipefail
 
 REDGRES_OPT_ROOT="${REDGRES_OPT_ROOT:-/opt/redgres}"
 REDGRES_UNIT_PATH="${REDGRES_UNIT_PATH:-/etc/systemd/system/redgres.service}"
-REDGRES_HEALTHZ_URL="${REDGRES_HEALTHZ_URL:-http://127.0.0.1:8790/api/v1/healthz}"
 
 redgres_update_print_skip_matrix() {
   cat <<'EOF'
@@ -238,10 +237,39 @@ redgres_unit_file_ready() {
   /usr/bin/sync "$1.next" && /usr/bin/mv -fT -- "$1.next" "$1"
 }
 
+redgres_healthz_url() {
+  local address
+  if [[ -n "${REDGRES_HEALTHZ_URL:-}" ]]; then
+    printf '%s' "${REDGRES_HEALTHZ_URL}"
+    return 0
+  fi
+  address="$(redgres_env_value REDGRES_ADDRESS "$(redgres_settings_file)")"
+  # The web process can write to that file. The name could lead to ::1, which nobody holds.
+  [[ "${address}" =~ ^(127(\.[0-9]{1,3}){3}|localhost|\[::1\]):[0-9]{1,5}$ ]] || address=127.0.0.1:8790
+  printf 'http://%s/api/v1/healthz' "${address/#localhost/127.0.0.1}"
+}
+
+# ARGS: URL. Whether an answer from there can come from the console. While root holds the port and
+# no console runs, a question only waits (ADR-038). And a program of another account that has the
+# port answers whatever it likes.
+redgres_console_has_port() {
+  local at="${1#http://}" own uid
+  at="${at%%/*}"
+  { ! systemctl is-active --quiet redgres-console.socket || systemctl is-active --quiet redgres.service; } 2>/dev/null || return 1
+  own="$(id -u redgres 2>/dev/null || true)"
+  while read -r uid; do
+    [[ "${uid}" == 0 || "${uid}" == "${own}" ]] || return 1
+  done < <(ss -Hltne "sport = :${at##*:}" 2>/dev/null | awk -v at="${at}" '
+    { port = at; sub(/^.*:/, ":", port); all = at ~ /^\[/ ? "[::]" : "0.0.0.0"; sub(/%[^:\]]*/, "", $4) }
+    $4 == at || $4 == all port || $4 == "*" port { print match($0, / uid:[0-9]+/) ? substr($0, RSTART + 5, RLENGTH - 5) : 0 }')
+}
+
 # Bash asks itself where the owner has removed curl: an update that nobody looked at is
 # never called done. ARGS: [SERVICE]. With one, whether the console gets into it.
 redgres_healthz_answers() {
-  local url="${REDGRES_HEALTHZ_URL}${1:+?service=$1}"
+  local url
+  url="$(redgres_healthz_url)${1:+?service=$1}"
+  [[ -n "${REDGRES_HEALTHZ_URL:-}" ]] || redgres_console_has_port "${url}" || return 1
   if [[ -x /usr/bin/curl ]]; then
     /usr/bin/curl -fsS --connect-timeout 2 --max-time 8 "${url}" >/dev/null 2>&1
     return $?
@@ -255,7 +283,7 @@ redgres_healthz_answers() {
 # ARGS: [TRIES [SERVICE...]]. Since 1.6.1 the console runs also while PostgreSQL or Redis do
 # not answer, so whoever wants to know whether it gets into them has to name them.
 redgres_probe_healthz() {
-  local i service missing
+  local i service missing started="${SECONDS}"
   if [[ "${REDGRES_SKIP_HEALTHZ:-}" == "1" ]]; then
     redgres_log 'health_gate: skipped (REDGRES_SKIP_HEALTHZ=1)'
     return 0
@@ -269,6 +297,8 @@ redgres_probe_healthz() {
       redgres_log 'health_gate: ok'
       return 0
     fi
+    # One that starts and hangs, or ends at once, keeps every question waiting.
+    [[ "${missing}" != healthz ]] || ((SECONDS - started < 3 * ${1:-30})) || break
     /usr/bin/sleep 1
   done
   case "${missing}" in
@@ -300,18 +330,19 @@ redgres_postgres_lets_in() {
 }
 
 # While PostgreSQL is down, any account of the server can listen on its port, and ask for the
-# password in clear. With SCRAM it does not learn it.
+# password in clear. With SCRAM it does not learn it, and bound to the certificate it cannot
+# hand the sign-in on.
 redgres_postgres_signs_in() {
   local password
   password="$(redgres_first_line "$(redgres_etc_dir)/postgres.pass")"
   [[ -n "${password}" ]] || return 0
-  PGPASSWORD="${password}" PGREQUIREAUTH=scram-sha-256 PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' /usr/bin/timeout 10 \
+  PGPASSWORD="${password}" PGREQUIREAUTH=scram-sha-256 PGCHANNELBINDING=require PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' /usr/bin/timeout 10 \
     /usr/bin/psql -wXAtq -h 127.0.0.1 -p 5432 -U redgres_admin -d postgres -c 'SELECT 1' </dev/null >/dev/null 2>&1 ||
     [[ $? -eq 127 ]] # without psql nobody can ask
 }
 
 redgres_redis_lets_in() {
-  local file url password port
+  local file url password port answer
   file="$(redgres_env_value REDGRES_REDIS_ADMIN_URL_FILE)"
   url="$(redgres_first_line "${file}")"
   if [[ "${file}" != "$(redgres_etc_dir)/redis.url" || ! "${url}" =~ ^redis://default:([A-Za-z0-9%]+)@127\.0\.0\.1:([0-9]+)/ ]]; then
@@ -324,11 +355,12 @@ redgres_redis_lets_in() {
   password="${BASH_REMATCH[1]}" port="${BASH_REMATCH[2]}"
   # The way back from redgres_redis_url_encode.
   password="${password//%2B/+}" password="${password//%2F//}" password="${password//%3D/=}" password="${password//%25/%}"
-  # Through the standard input, because everybody on the server can read arguments.
-  # shellcheck disable=SC2016 # for the other bash
-  printf 'AUTH %s\n' "${password}" | /usr/bin/timeout 5 /usr/bin/bash -c '
-    IFS= read -r auth && exec 3<>"/dev/tcp/127.0.0.1/$1" && printf "%s\r\nPING\r\n" "${auth}" >&3 &&
-      IFS= read -r auth <&3 && IFS= read -r ping <&3 && [[ "${auth}" == +OK* && "${ping}" == +PONG* ]]' _ "${port}" 2>/dev/null
+  redgres_listens 127.0.0.1 "${port}" || return 1
+  [[ "${port}" == 6380 ]] || return 0
+  # Asked in the container: on the port anybody can listen while Redis is down, and it wants the
+  # password in clear. Through the standard input, because everybody can read arguments.
+  answer="$(printf 'AUTH "%s"\nPING\n' "${password}" | REDGRES_DOCKER_LIMIT=8 redgres_docker exec -i redgres-redis redis-cli \
+    -h 127.0.0.1 --raw --no-auth-warning 2>/dev/null)" && [[ "${answer}" == $'OK\nPONG' ]]
 }
 
 # ARGS: FILE. Its first line, or nothing. The web process can write to the settings that name it, and
@@ -842,8 +874,14 @@ redgres_recover_unfinished() {
   fi
 }
 
+# ARGS: BINARY. The version that starts next: root holds the ports for it, or it opens them itself.
+redgres_fit_ports() {
+  [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_hold_ports >/dev/null 2>&1 || return 0
+  redgres_hold_ports "$1"
+}
+
 redgres_restore_previous_release() {
-  local previous="$1" current_link="$2" rc=0 going_back=1
+  local previous="$1" current_link="$2" rc=0 going_back=1 taken="${REDGRES_PORT_TAKEN:-}"
   redgres_settings_back || true
   [[ -n "${previous}" && -d "${previous}" ]] || return 1
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]]; then
@@ -852,6 +890,7 @@ redgres_restore_previous_release() {
   fi
   /usr/bin/ln -sfn "${previous}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"
+  redgres_fit_ports "${current_link}/redgres" || true
   redgres_release_state_folder "${current_link}/redgres"
   if [[ "${REDGRES_OPT_ROOT}" == "/opt/redgres" ]] && declare -F redgres_fit_backup_timer >/dev/null 2>&1; then
     redgres_fit_backup_timer "${current_link}/redgres" || true
@@ -861,7 +900,8 @@ redgres_restore_previous_release() {
     systemctl restart redgres.service || return 1
     # It read its settings long ago: those of today can keep it down as well. There is
     # nothing better to go back to, so it is enough here when the console itself runs.
-    redgres_answers || redgres_probe_healthz 15 || rc=1
+    # With another program at its port nobody waits for the console. It starts once that one is gone.
+    if [[ -n "${taken}" ]]; then rc=1; else redgres_answers || redgres_probe_healthz 15 || rc=1; fi
     redgres_start_triggers redgres-access.path redgres-care.path redgres-logs-tidy.path redgres-backup.path redgres-restore.path
   fi
   redgres_redis_fits_release "${current_link}/redgres"
@@ -1197,6 +1237,7 @@ UNCHANGED
     /usr/bin/mv -T -- "${dest}" "${REDGRES_UPDATE_REPAIR_BACKUP}"
     redgres_stage_release_dir "${dest}" "${binary_src}" "${version_src}" "${staging}"
   fi
+  redgres_fit_ports "${dest}/redgres" || redgres_die "${REDGRES_PORT_TAKEN:-the port of the console could not be taken}"
 
   /usr/bin/ln -sfn "${dest}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"
@@ -1334,6 +1375,7 @@ redgres_rollback_apply() {
     if ! redgres_restore_rollback_runtime "${dest}"; then
       redgres_die 'rollback target lacks a version-matched config and TLS-helper snapshot'
     fi
+    redgres_fit_ports "${dest}/redgres" || redgres_die "${REDGRES_PORT_TAKEN:-the port of the console could not be taken}"
   fi
   /usr/bin/ln -sfn "${dest}" "${current_link}"
   redgres_write_unit_file "${current_link}/redgres"

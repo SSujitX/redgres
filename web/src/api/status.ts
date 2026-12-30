@@ -22,6 +22,8 @@ export type Finding = {
     count?: number;
     security?: number;
     reason?: string;
+    /** Of this server, whose program has the port of a service. */
+    account?: string;
     address?: string;
     /** Whose locks these are. A message to another place does not name them. */
     database?: string;
@@ -63,6 +65,7 @@ const unavailableReasons = new Set([
   "permission_denied",
   "wrong_version",
   "busy",
+  "other_program",
 ]);
 const componentKeys = new Set(["id", "state", "reason"]);
 const payloadKeys = new Set(["components", "findings", "request_id"]);

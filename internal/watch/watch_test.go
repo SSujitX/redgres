@@ -487,6 +487,9 @@ func TestARefusalIsNoStop(t *testing.T) {
 		{RedisDown, "starting", "Redis is starting", "do not restart"},
 		{RedisDown, "busy", "Redis is busy with a script", "end the script"},
 		{RedisDown, "auth_failed", "Redis does not let Redgres in", "/etc/redgres/redis.pass"},
+		{PostgresDown, "other_program", "another program has the port of PostgreSQL", "sport = :5432"},
+		{PgBouncerDown, "other_program", "another program has the port of PgBouncer", "sport = :6432"},
+		{RedisDown, "other_program", "another program has the port of Redis", "sport = :6380"},
 		// A number that this release does not take would keep the console from starting.
 		{PostgresDown, "wrong_version", "another version of PostgreSQL runs than Redgres expects", "no setting helps"},
 		{RedisDown, "wrong_version", "another version of Redis runs than Redgres expects", "no setting helps"},
@@ -575,6 +578,35 @@ func TestARefusalThatBecomesAStopIsTold(t *testing.T) {
 	answer = nil
 	s.minutes(6)
 	s.told("a: web-1: PostgreSQL answers again")
+}
+
+type takenBy string
+
+func (takenBy) Error() string        { return "canary" }
+func (takenBy) StatusReason() string { return "other_program" }
+func (a takenBy) HeldBy() string     { return string(a) }
+
+// While Redis does not run another account can take its port. Who knows of the stop hears of
+// that too, and which account it is.
+func TestATakenPortIsToldAfterAStop(t *testing.T) {
+	s := newServer(t)
+	answer := errors.New("canary")
+	s.w.Facts.Redis = func(context.Context) error { return answer }
+	s.minutes(10)
+	s.told("a: web-1: Redis does not answer")
+	answer = takenBy("www-data")
+	s.minutes(3)
+	text := s.out.whole[0].Text
+	s.told("a: web-1: another program has the port of Redis")
+	if !strings.Contains(text, "the account www-data.") {
+		t.Errorf("said %q", text)
+	}
+	if found := s.w.Findings(s.now, map[ID]error{RedisDown: takenBy("nobody")}); len(found) != 1 || found[0].Params.Account != "nobody" {
+		t.Errorf("found %+v", found)
+	}
+	answer = nil
+	s.minutes(6)
+	s.told("a: web-1: Redis answers again")
 }
 
 // The page Updates and clean-up cannot restart the two tools, and a domain that was set up

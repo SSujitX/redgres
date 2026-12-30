@@ -33,7 +33,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 | Server features and root helpers | ADR-016 terminal, logs; ADR-018 space for logs; ADR-019 PostgreSQL for other computers; ADR-020 live stats, updates; `docs/SECURITY.md` section 8; `docs/OPERATIONS.md` |
 | Alerts, findings, "Healthy" | ADR-031; `internal/watch`, `internal/notify`; `docs/OPERATIONS.md`; `docs/API.md` |
 | React/UI | `.agents/skills/redgres-ui-design/SKILL.md`; `docs/UX.md`; `docs/UI_DESIGN_SYSTEM.md`; affected API; ADR-037 Bun, `web/bunfig.toml` |
-| Installer/runtime/network/systems | ADR-021; ADR-022 one command, first account; ADR-012 and ADR-024 setup address; ADR-036 swap file; `docs/INSTALLER_SPEC.md`; `docs/DEPLOYMENT.md`; `docs/CONFIGURATION.md`; `docs/DOMAIN_AND_NETWORK.md`; `docs/COMPATIBILITY.md`; `docs/CLOUDFLARED.md` for tunnel units |
+| Installer/runtime/network/systems | ADR-021; ADR-022 one command, first account; ADR-012 and ADR-024 setup address; ADR-036 swap file; ADR-038 ports of the console, `deploy/systemd/ports.sh`; `docs/INSTALLER_SPEC.md`; `docs/DEPLOYMENT.md`; `docs/CONFIGURATION.md`; `docs/DOMAIN_AND_NETWORK.md`; `docs/COMPATIBILITY.md`; `docs/CLOUDFLARED.md` for tunnel units |
 | PostgreSQL lifecycle/extensions | `docs/POSTGRESQL_PROVISIONING.md`; ADR-009; ADR-028 page Extensions; `internal/pgextensions`; ADR-033 limits for many websites, `deploy/lib/limits.sh` |
 | What PostgreSQL does now | ADR-035 page Activity; `internal/postgresadmin/activity*.go` |
 | Backup/recovery | `docs/BACKUP_RECOVERY.md`; `docs/OPERATIONS.md`; ADR-011/ADR-005; ADR-025; ADR-027 when they run; ADR-034 what one failure costs; ADR-030 copies away |
@@ -45,7 +45,7 @@ Read-only parity sources are `D:\code\github\database-app` (PostgreSQL) and `D:\
 
 ## Invariants
 
-1. Browser/admin origins bind loopback behind Cloudflare Tunnel + Access; origin ports stay private, except 8989 for the owner's address until the domain works (ADR-024).
+1. Browser/admin origins bind loopback behind Cloudflare Tunnel + Access; origin ports stay private, except 8989 for the owner's address until the domain works (ADR-024). Root holds these ports all the time, so that no other account can take one (ADR-038).
 2. Tunnel excludes ordinary PostgreSQL/Redis clients; raw endpoints use DNS-only records and end-to-end TLS.
 3. Passwords, credential URLs, session/CSRF/tunnel/DNS tokens, API keys, and private keys never enter logs, audits, caches, browser storage, or later responses; server storage is limited to documented mode-0600 secret files.
 4. Credential responses are `Cache-Control: no-store`; UI clears them on dismiss, navigation, and selection change.

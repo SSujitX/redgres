@@ -206,6 +206,8 @@ redis:8.2.13@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d80
 edoburu/pgbouncer@sha256:7f39cf2f872c8d9a0bb0e6a5440c3bf5814036eccf284102870ab08e2603a2c7
 ```
 
+`scripts/capacity-check.sh` and `scripts/redis-libraries-check.sh` read the images from this list. The programs of the second one have their own images and versions, pinned in `integration/libraries` and, for MariaDB, in the test. They show that the libraries work, and nothing there reaches a server.
+
 `internal/release/release.go` holds those of PostgreSQL and Redis, and `TestPinsAreTheSameEverywhere` compares them with the installer and the workflows. A server gets the same images of Redis; PostgreSQL comes there as a package. When `docker pull` gives another digest for one of these tags, the image behind it has changed: look at why before the pin moves. A green job on a floating tag is not evidence.
 
 The `integration` jobs of `ci.yml` and `release.yml` run six pairs on these images: 19×8.12, 19×8.2, 18×8.12, 18×8.8, 17×8.8 and 17×8.2. The images are the newest patches with the security fixes of that day. Older ones have known holes: 8.2.9 and 8.8.2 of Redis, and 18.6 and 17.11 of PostgreSQL (CVE-2026-116314 in `pg_restore`, fixed in 18.7 and 17.12; 19.0 is not on its list).

@@ -27,6 +27,7 @@ const managed: DatabaseDetails = {
 const byHand: DatabaseDetails = { ...managed, managed: false, saved_credential: { status: "missing" } };
 
 let list: DatabaseListItem[];
+let pending = false;
 let details: DatabaseDetails;
 let tables: TableItem[];
 let pgBouncer: boolean;
@@ -35,6 +36,7 @@ let sent: { method: string; url: string; body: unknown }[];
 
 beforeEach(() => {
   list = [{ name: "shop", owner: "app_shop", size: "42 MB", connection_count: 3, managed: true }];
+  pending = false;
   details = managed;
   tables = [{ schema: "public", name: "items", owner: "app_shop", readable: true, estimated_rows: 5 }];
   pgBouncer = false;
@@ -50,7 +52,7 @@ beforeEach(() => {
       }
       switch (path) {
         case base:
-          return Response.json({ databases: list, truncated: false });
+          return Response.json({ databases: list, truncated: false, sizes_pending: pending });
         case `${base}/shop`:
           return Response.json({ database: details });
         case `${base}/shop/tables`:
@@ -118,6 +120,14 @@ describe("a database that was made by hand", () => {
       "site1 Made by hand, closed to Redgres site1 Size unknown 2 connections",
       "shop app_shop 42.0 MB 1 connection",
     ]);
+  });
+
+  it("is not called closed while PostgreSQL still measures it", async () => {
+    list = [{ name: "blog", owner: "blog", size: "", size_bytes: null, connection_count: 0, managed: false }];
+    pending = true;
+    render(<DatabasesPage csrf="c" />);
+    const row = within(await screen.findByRole("list", { name: "Databases" })).getByRole("button");
+    expect(words(row)).toBe("blog Made by hand blog Measuring 0 connections");
   });
 
   it("says what does not work with it, and offers the command that hands it over", async () => {

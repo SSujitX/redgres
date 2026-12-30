@@ -59,12 +59,26 @@ type postgresDetailsBody struct {
 	RequestID string                        `json:"request_id"`
 }
 
+// doesNotWait says that the caller takes what is known now and asks again, instead of waiting
+// until every database is measured or asked. The console does, and a key only when it says so.
+func doesNotWait(r *http.Request) bool {
+	if wait := r.URL.Query().Get("wait"); wait != "" {
+		return wait == "false"
+	}
+	_, byKey := keyFrom(r)
+	return !byKey
+}
+
 func (s *Server) handlePostgresDatabases(w http.ResponseWriter, r *http.Request) {
 	if s.postgres == nil {
 		s.writeError(w, r, http.StatusServiceUnavailable, CodeDependencyUnavailable, "PostgreSQL is unavailable")
 		return
 	}
-	result, err := s.postgres.List(r.Context())
+	list := s.postgres.List
+	if doesNotWait(r) {
+		list = s.postgres.ListReady
+	}
+	result, err := list(r.Context())
 	if err != nil {
 		s.writePostgresError(w, r, err)
 		return

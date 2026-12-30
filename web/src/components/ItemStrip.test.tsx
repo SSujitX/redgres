@@ -54,3 +54,21 @@ it("puts the open name in the middle, and a name longer than the strip at its st
   expect(screen.getByRole("toolbar").scrollLeft).toBe(764);
   at.mockRestore();
 });
+
+it("has the names around the open one, and not hundreds", () => {
+  const names = Array.from({ length: 500 }, (_, index) => `shop_${String(index).padStart(3, "0")}`);
+  const strip = (selected: string) => (
+    <ItemStrip label="Databases" back="All databases" names={names} selected={selected} onBack={() => {}} onSelect={() => {}} />
+  );
+  const shown = () =>
+    within(screen.getByRole("toolbar", { name: "Databases" }))
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+  const { rerender } = render(strip("shop_250"));
+  expect(shown()).toHaveLength(101);
+  expect([shown()[0], shown()[100]]).toEqual(["shop_200", "shop_300"]);
+  rerender(strip("shop_499"));
+  expect(shown().at(-1)).toBe("shop_499");
+  rerender(strip("shop_000"));
+  expect(shown()[0]).toBe("shop_000");
+});

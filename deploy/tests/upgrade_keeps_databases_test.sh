@@ -70,9 +70,14 @@ keys() {
 }
 
 settings() {
-  # Not every system has all of these places.
+  local file
+  # Not every system has all of these places. The lines with which PgBouncer asks for passwords
+  # over the socket are new for a server of 1.6.2 or older (ADR-003).
   { find /etc/postgresql /etc/pgbouncer /var/lib/pgsql/*/data/*.conf /etc/redgres/postgres.pass /etc/redgres/redis.pass /etc/redgres/redis.url \
-    -type f 2>/dev/null || true; } | sort | xargs -r sha256sum
+    -type f 2>/dev/null || true; } | sort | while read -r file; do
+    printf '%s %s\n' "$(sed -e '/^[#;] For Redgres: here PgBouncer asks/d' -e '/^local postgres redgres_admin scram-sha-256$/d' \
+      -e '/^redgres-lookup = /d' -e 's/^auth_dbname = redgres-lookup$/auth_dbname = postgres/' "${file}" | sha256sum)" "${file}"
+  done
 }
 
 # An update may add a line of its own to this file. It must not change or remove one.

@@ -18,6 +18,7 @@ import (
 
 	"github.com/SSujitX/redgres/internal/backupwork"
 	"github.com/SSujitX/redgres/internal/hostsystem"
+	"github.com/SSujitX/redgres/internal/localpeer"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -187,6 +188,7 @@ func (s *server) overNetwork(ctx context.Context, tls, user, password, database 
 		return nil, err
 	}
 	config.User, config.Password, config.Database = user, password, database
+	config.DialFunc = dialPostgres
 	// The attempt without TLS that follows one with it has a copy of its own.
 	for _, other := range config.Fallbacks {
 		if other.TLSConfig != nil {
@@ -197,6 +199,20 @@ func (s *server) overNetwork(ctx context.Context, tls, user, password, database 
 	conn, err := pgx.ConnectConfig(ctx, config)
 	if err != nil {
 		return nil, fmt.Errorf("sign in to PostgreSQL as %s: %w", user, withoutText(err))
+	}
+	return conn, nil
+}
+
+// dialPostgres makes sure that PostgreSQL answers. While it does not run, every account of
+// the server can listen on its port and ask for the password.
+func dialPostgres(ctx context.Context, network, address string) (net.Conn, error) {
+	conn, err := new(net.Dialer).DialContext(ctx, network, address)
+	if err != nil {
+		return nil, err
+	}
+	if err := localpeer.CheckServer(ctx, conn, postgresOSUser); err != nil {
+		_ = conn.Close()
+		return nil, err
 	}
 	return conn, nil
 }

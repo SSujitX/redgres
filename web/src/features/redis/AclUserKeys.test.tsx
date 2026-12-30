@@ -398,6 +398,12 @@ describe("the keys of a user", () => {
     return dialog;
   }
 
+  it("name a few of the other users, and how many more there are", async () => {
+    server.keys = { ...(server.keys as RedisUserKeysPayload), others: Array.from({ length: 1205 }, (_, index) => `shop_${index}`) };
+    await openDelete();
+    expect(confirm("shop").getByText(/^Other users use some of these keys too:/)).toHaveTextContent("shop_3, shop_4 and 1,200 more");
+  });
+
   it("go after the prefix and the password, and the page says how many", async () => {
     server.keys = { ...(server.keys as RedisUserKeysPayload), others: ["shop_admin"] };
     const details = await openDelete();

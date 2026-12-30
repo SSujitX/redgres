@@ -104,6 +104,12 @@ func TestLargestTablesIsBounded(t *testing.T) {
 		t.Fatalf("%d measured, more %v, %v", len(catalog.Measured), got.More, err)
 	}
 
+	// When the databases that are left out are smaller than the tables found, nothing is missing.
+	catalog.Uses = map[string][]TableUse{"db_000": tablesOf("large", slices.Repeat([]int64{11}, largestTables)...)}
+	if got, err = activityService(catalog).LargestTables(context.Background()); err != nil || got.More || len(got.Tables) != largestTables {
+		t.Fatalf("more %v, %d tables, %v", got.More, len(got.Tables), err)
+	}
+
 	// Whoever closes the page ends the look.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

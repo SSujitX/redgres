@@ -3,7 +3,6 @@ package redisadmin
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -42,44 +41,27 @@ type ClearedKeys struct {
 	Complete bool
 }
 
-// userPrefix returns the user and the prefix that all of its keys have. Without one there
-// is ErrNoPrefix: nobody can say which keys are its own.
-func (s *Service) userPrefix(ctx context.Context, username string) (user User, prefix string, others []string, err error) {
+// userPrefix is the prefix that all keys of a user have. Without one there is ErrNoPrefix:
+// nobody can say which keys are its own.
+func (s *Service) userPrefix(ctx context.Context, username string) (string, error) {
 	if s.Protected(username) {
-		return User{}, "", nil, ErrProtectedUser
+		return "", ErrProtectedUser
 	}
-	users, err := s.loadUsers(ctx)
+	user, err := s.GetUser(ctx, username)
 	if err != nil {
-		return User{}, "", nil, err
+		return "", err
 	}
-	at := slices.IndexFunc(users, func(u User) bool { return u.Username == username })
-	if at < 0 {
-		return User{}, "", nil, ErrNotFound
-	}
-	user = users[at]
-	if prefix, err = ownPrefix(user.KeyPattern); err != nil {
-		return user, "", nil, err
-	}
-	others = []string{}
-	for _, other := range users {
-		if other.Username == username || other.Protected || other.KeyPattern == "" {
-			continue
-		}
-		start := other.KeyPattern
-		if glob := strings.IndexAny(start, `*?[\`); glob >= 0 {
-			start = start[:glob]
-		}
-		if strings.HasPrefix(start, prefix) || strings.HasPrefix(prefix, start) {
-			others = append(others, other.Username)
-		}
-	}
-	return user, prefix, others, nil
+	return ownPrefix(user.KeyPattern)
 }
 
 // UserKeys counts the keys below the prefix of a user in every database, and reckons what
 // they take.
 func (s *Service) UserKeys(ctx context.Context, username string) (UserKeys, error) {
-	_, prefix, others, err := s.userPrefix(ctx, username)
+	prefix, err := s.userPrefix(ctx, username)
+	if err != nil {
+		return UserKeys{}, err
+	}
+	others, err := s.overlapping(ctx, username, prefix)
 	if err != nil {
 		return UserKeys{}, err
 	}
@@ -133,7 +115,7 @@ func (s *Service) UserKeys(ctx context.Context, username string) (UserKeys, erro
 // what the owner confirmed: when the user has another one by now, nothing is deleted. After
 // an error, or when the time ends, Deleted says how many are gone.
 func (s *Service) ClearUserKeys(ctx context.Context, username, prefix string) (ClearedKeys, error) {
-	_, own, _, err := s.userPrefix(ctx, username)
+	own, err := s.userPrefix(ctx, username)
 	if err != nil {
 		return ClearedKeys{}, err
 	}

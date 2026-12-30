@@ -24,12 +24,17 @@ type standIn struct {
 	addr    string
 	mu      sync.Mutex
 	answers map[string]string // the whole reply to a command; everything else gets +OK
+	waits   map[string]time.Duration
 	asked   []string
 }
 
 func newStandIn(t *testing.T, version string) *standIn {
+	return newStandInAt(t, "127.0.0.1:0", version)
+}
+
+func newStandInAt(t *testing.T, at, version string) *standIn {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	listener, err := net.Listen("tcp", at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +101,9 @@ func (s *standIn) serve(conn net.Conn) {
 		s.mu.Lock()
 		s.asked = append(s.asked, command)
 		reply, ok := s.answers[command]
+		wait := s.waits[command]
 		s.mu.Unlock()
+		time.Sleep(wait)
 		if !ok {
 			reply = "+OK\r\n"
 		}
@@ -125,6 +132,20 @@ func openAt(t *testing.T, addr, expected string) (*Service, config.Config) {
 	return svc, cfg
 }
 
+// With thousands of users Redis takes 2 to 3 seconds for the first ACL SAVE after its start. The
+// user is saved then, and must not be called lost.
+func TestTheFirstSaveAfterAStartOfRedisTakesLong(t *testing.T) {
+	t.Parallel()
+	redis := newStandIn(t, "8.2.13")
+	redis.mu.Lock()
+	redis.waits = map[string]time.Duration{"ACL": 3200 * time.Millisecond}
+	redis.mu.Unlock()
+	svc, _ := openAt(t, redis.addr, "8.2")
+	if !svc.persistACL(t.Context()) {
+		t.Fatal("the console did not wait until Redis had saved its users")
+	}
+}
+
 func TestOpenWorksBeforeRedisDoes(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -135,7 +156,7 @@ func TestOpenWorksBeforeRedisDoes(t *testing.T) {
 	svc, cfg := openAt(t, addr, "8.12")
 	for name, err := range map[string]error{
 		"Ping":       svc.Ping(t.Context()),
-		"ListUsers":  func() error { _, err := svc.ListUsers(t.Context()); return err }(),
+		"ListUsers":  func() error { _, err := svc.ListUsers(t.Context(), UserQuery{}); return err }(),
 		"OpenBackup": func() error { _, err := OpenBackup(t.Context(), cfg); return err }(),
 	} {
 		if !errors.Is(err, ErrUnavailable) || strings.Contains(err.Error(), addr) || strings.Contains(err.Error(), "ops_admin") {
@@ -239,5 +260,21 @@ func TestALostAnswerIsToldFromARefusal(t *testing.T) {
 	}
 	if n := server.times("ACL"); n != 4 {
 		t.Errorf("Redis got %d commands", n)
+	}
+}
+
+// 5,000 users with long names come near the limit of the console, and there may be more.
+func TestABackupTakesInTheRulesOfManyUsers(t *testing.T) {
+	server := newStandIn(t, "8.12.2")
+	line := "user shop on " + strings.Repeat("+get ", 500)
+	server.set("ACL", fmt.Sprintf("*8000\r\n%s", strings.Repeat(fmt.Sprintf("$%d\r\n%s\r\n", len(line), line), 8000)))
+	_, cfg := openAt(t, server.addr, "8.12")
+	backup, err := OpenBackup(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backup.Close()
+	if lines, err := backup.inner.ACLList(t.Context()).Result(); err != nil || len(lines) != 8000 {
+		t.Fatalf("%d users, %v", len(lines), err)
 	}
 }

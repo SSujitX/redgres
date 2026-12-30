@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/SSujitX/redgres/internal/operations"
+	"github.com/SSujitX/redgres/internal/platform"
 	"github.com/SSujitX/redgres/internal/secrets"
 )
 
@@ -19,6 +19,7 @@ type Service struct {
 	dropWait time.Duration
 	// extensionWait is how long one database has to say which extensions it has.
 	extensionWait time.Duration
+	rooms         roomLook
 
 	lockMu         sync.Mutex
 	held           map[operations.ResourceLock]*heldResource
@@ -53,7 +54,24 @@ func (s *Service) PingPooled(ctx context.Context) error {
 	return nil
 }
 
+// List returns the project databases with all their sizes.
 func (s *Service) List(ctx context.Context) (ListResult, error) {
+	return s.list(ctx, func(ctx context.Context, names []string) (map[string]DatabaseRoom, bool, error) {
+		rooms, err := roomsOf(ctx, s.catalog, names)
+		return rooms, false, err
+	})
+}
+
+// ListReady does not wait until every database is measured. It gives the sizes that are
+// known, and SizesPending says that more follow.
+func (s *Service) ListReady(ctx context.Context) (ListResult, error) {
+	return s.list(ctx, func(ctx context.Context, names []string) (map[string]DatabaseRoom, bool, error) {
+		rooms, pending := s.rooms.ready(ctx, s.catalog, names)
+		return rooms, pending, nil
+	})
+}
+
+func (s *Service) list(ctx context.Context, measure func(context.Context, []string) (map[string]DatabaseRoom, bool, error)) (ListResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	if s == nil || s.catalog == nil {
@@ -63,7 +81,7 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 	if err != nil {
 		return ListResult{}, mapCatalogError(err)
 	}
-	out := ListResult{Databases: make([]ListItem, 0, len(rows))}
+	out, names := ListResult{Databases: make([]ListItem, 0, len(rows))}, make([]string, 0, len(rows))
 	for _, row := range rows {
 		if !s.policy.Manageable(row) {
 			continue
@@ -75,42 +93,47 @@ func (s *Service) List(ctx context.Context) (ListResult, error) {
 		out.Databases = append(out.Databases, ListItem{
 			Name:            row.Name,
 			Owner:           row.Owner,
-			Size:            row.SizePretty,
-			SizeBytes:       knownSize(row),
 			ConnectionCount: row.ConnectionCount,
 			Managed:         row.Managed(),
 		})
+		names = append(names, row.Name)
 	}
+	if len(names) == 0 {
+		return out, nil
+	}
+	rooms, pending, err := measure(ctx, names)
+	if err != nil {
+		return ListResult{}, mapCatalogError(err)
+	}
+	for i := range out.Databases {
+		if room, known := rooms[out.Databases[i].Name]; known {
+			out.Databases[i].Size, out.Databases[i].SizeBytes = room.Pretty, &room.Bytes
+		}
+	}
+	out.SizesPending = pending
 	return out, nil
 }
 
-func knownSize(row CatalogRow) *int64 {
-	if row.SizeUnknown {
-		return nil
-	}
-	return &row.SizeBytes
-}
-
 func (s *Service) Search(ctx context.Context, q string, limit int) (SearchResult, error) {
-	listed, err := s.List(ctx)
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	if s == nil || s.catalog == nil {
+		return SearchResult{}, ErrUnavailable
+	}
+	rows, _, err := s.catalog.Projects(ctx)
 	if err != nil {
-		return SearchResult{}, err
+		return SearchResult{}, mapCatalogError(err)
 	}
-	needle := strings.ToLower(q)
-	out := SearchResult{Hits: make([]SearchHit, 0)}
-	matched := 0
-	for _, item := range listed.Databases {
-		if needle == "" || !strings.Contains(strings.ToLower(item.Name), needle) {
-			continue
+	names := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if s.policy.Manageable(row) {
+			names = append(names, row.Name)
 		}
-		matched++
-		if limit > 0 && len(out.Hits) >= limit {
-			continue
-		}
-		out.Hits = append(out.Hits, SearchHit{Name: item.Name})
 	}
-	if listed.Truncated || (limit > 0 && matched > limit) {
-		out.Truncated = true
+	best, more := platform.BestNames(names, q, limit)
+	out := SearchResult{Hits: make([]SearchHit, 0, len(best)), Truncated: more}
+	for _, name := range best {
+		out.Hits = append(out.Hits, SearchHit{Name: name})
 	}
 	return out, nil
 }
@@ -138,6 +161,14 @@ func (s *Service) Details(ctx context.Context, name string) (DatabaseDetails, er
 	if err != nil {
 		return DatabaseDetails{}, mapCatalogError(err)
 	}
+	rooms, err := roomsOf(ctx, s.catalog, []string{row.Name})
+	if err != nil {
+		return DatabaseDetails{}, mapCatalogError(err)
+	}
+	room, size := rooms[row.Name], (*int64)(nil)
+	if _, known := rooms[row.Name]; known {
+		size = &room.Bytes
+	}
 	var limit *int
 	if row.OwnerConnectionLimit >= 0 {
 		limit = &row.OwnerConnectionLimit
@@ -145,8 +176,8 @@ func (s *Service) Details(ctx context.Context, name string) (DatabaseDetails, er
 	return DatabaseDetails{
 		Name:             row.Name,
 		Owner:            row.Owner,
-		Size:             row.SizePretty,
-		SizeBytes:        knownSize(row),
+		Size:             room.Pretty,
+		SizeBytes:        size,
 		Managed:          row.Managed(),
 		CanTakeOver:      !row.Managed() && facts.CanTakeOver,
 		ConnectionLimit:  limit,

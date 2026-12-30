@@ -6,7 +6,8 @@ The documentation in the console has help for every page. This page is for when 
 |---|---|
 | A step of the installation failed | Read the reason, correct it and run the same command again: it goes on where it stopped, with the same answers. The whole output is in `/var/lib/redgres-install/install.log`, that of an update in `upgrade.log` beside it |
 | The service is `failed` or `activating` | `journalctl --namespace=+redgres -u redgres -n 200 --no-pager` |
-| `healthz` is refused | `ss -lntp \| grep 8790`, then the same journal |
+| `healthz` is refused, or does not answer | `ss -lntp \| grep 8790`, then the same journal. `systemd` alone at the port means that the console does not run |
+| "Another program has it", in an update or in a log | Do not sign in to the console. The message names the program and its account: [what to do](OPERATIONS.md#the-ports-of-the-console) |
 | Port 8989 does not open | Normal after you signed in at your domain, and on a server installed with 1.3.0 or older, where it closed after 30 minutes. Otherwise your IP address has changed. In each case use [SSH](DOMAIN_AND_NETWORK.md#the-way-in-through-ssh) |
 | "The server cannot write its own records" when you sign in | Most often its disk is full: [make room](OPERATIONS.md#the-disk-is-full), then sign in again |
 | You forgot your password | [Set a new one](#a-lost-password) |
@@ -30,10 +31,10 @@ The documentation in the console has help for every page. This page is for when 
 systemctl status redgres.service --no-pager
 /opt/redgres/current/redgres version
 ss -lntp | grep -E '8790|8989|5432|6380|6432'
-curl -fsS http://127.0.0.1:8790/api/v1/healthz
+curl -fsS -m 10 http://127.0.0.1:8790/api/v1/healthz
 ```
 
-The last one must answer with HTTP 200. If it does not, read the log before you change the firewall. To start Redgres again:
+The last one must answer with `"status":"ok"`. While the console does not run, it waits and gives up after 10 seconds, because root holds the port until the console is back. Then read the log before you change the firewall. To start Redgres again:
 
 ```bash
 systemctl restart redgres.service

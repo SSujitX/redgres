@@ -8,7 +8,7 @@ import {
   errorMessage,
   fetchPostgresConnection,
   fetchPostgresDatabase,
-  fetchPostgresDatabases,
+  followPostgresDatabases,
   revealPostgresConnection,
   rotatePostgresCredentials,
   setPostgresConnectionLimit,
@@ -56,6 +56,7 @@ const listMissing = "the databases cannot be listed";
 const detailsMissing = "this database cannot be shown";
 const urlsMissing = "the connection URLs cannot be shown";
 const sizeUnknown = "Size unknown";
+const sizeMeasured = "Measuring";
 const noRights = "Redgres has no rights on the user of this database, see above.";
 const moveInArticle = "postgres-move-in";
 const copyBlocked = `${copyRefused} Use the copy buttons below.`;
@@ -181,6 +182,8 @@ export default function DatabasesPage({
   onSelectArticle = () => {},
 }: DatabasesPageProps) {
   const [items, setItems] = useState<DatabaseListItem[] | null>(null);
+  /** PostgreSQL still measures the databases, and those without a size get one in a moment. */
+  const [measuring, setMeasuring] = useState(false);
   const [truncated, setTruncated] = useState(false);
   const [listError, setListError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
@@ -253,27 +256,26 @@ export default function DatabasesPage({
 
   async function loadList(controller: AbortController) {
     try {
-      const result = await fetchPostgresDatabases({ signal: controller.signal });
-      if (controller.signal.aborted) {
-        return;
-      }
-      if (result.status === 401) {
-        clearTicket();
-        setPendingSelect(null);
-        setCreateOpen(false);
-        setCreateError("");
+      await followPostgresDatabases(controller.signal, (result) => {
+        if (result.status === 401) {
+          clearTicket();
+          setPendingSelect(null);
+          setCreateOpen(false);
+          setCreateError("");
+          setItems(null);
+          setListError(sessionExpired);
+          return;
+        }
+        if (result.status === 200 && Array.isArray(result.body.databases)) {
+          setItems(result.body.databases);
+          setMeasuring(result.body.sizes_pending === true);
+          setTruncated(result.body.truncated === true);
+          setListError("");
+          return;
+        }
         setItems(null);
-        setListError(sessionExpired);
-        return;
-      }
-      if (result.status === 200 && Array.isArray(result.body.databases)) {
-        setItems(result.body.databases);
-        setTruncated(result.body.truncated === true);
-        setListError("");
-        return;
-      }
-      setItems(null);
-      setListError(loadMessage(result, listMissing));
+        setListError(loadMessage(result, listMissing));
+      });
     } catch (err) {
       if (controller.signal.aborted || isAbortError(err)) {
         return;
@@ -1644,7 +1646,9 @@ export default function DatabasesPage({
                   <span className="browse-number">Open connections</span>
                 </div>
                 <ul className="browse-list" aria-label="Databases">
-                  {items.map((item) => (item.name ? <DatabaseRow key={item.name} item={item} kept={keptAs.get(item.name)} onOpen={openDetails} /> : null))}
+                  {items.map((item) =>
+                    item.name ? <DatabaseRow key={item.name} item={item} measuring={measuring} kept={keptAs.get(item.name)} onOpen={openDetails} /> : null,
+                  )}
                 </ul>
               </>
             )}
@@ -1669,12 +1673,13 @@ export default function DatabasesPage({
 
 type DatabaseRowProps = {
   item: DatabaseListItem;
+  measuring: boolean;
   /** For what a restore left behind: where it came from. */
   kept: string | undefined;
   onOpen: (name: string) => void;
 };
 
-function DatabaseRow({ item, kept, onOpen }: DatabaseRowProps) {
+function DatabaseRow({ item, measuring, kept, onOpen }: DatabaseRowProps) {
   const name = item.name ?? "";
   return (
     <li>
@@ -1686,14 +1691,14 @@ function DatabaseRow({ item, kept, onOpen }: DatabaseRowProps) {
           {kept ? (
             <span className="browse-row-kept"> {kept}</span>
           ) : item.managed === false ? (
-            <span className="browse-row-kept"> Made by hand{item.size ? "" : ", closed to Redgres"}</span>
+            <span className="browse-row-kept"> Made by hand{item.size || measuring ? "" : ", closed to Redgres"}</span>
           ) : null}
         </span>{" "}
         <span className="browse-row-about meta-line">
           <span className="identifier">
             <NameText value={item.owner ?? ""} />
           </span>{" "}
-          <span className="browse-number metric">{item.size ? formatPostgresSize(item.size) : sizeUnknown}</span>{" "}
+          <span className="browse-number metric">{item.size ? formatPostgresSize(item.size) : measuring ? sizeMeasured : sizeUnknown}</span>{" "}
           <span className="browse-number metric">
             {item.connection_count ?? ""}
             {item.connection_count == null ? null : <span className="db-unit"> {item.connection_count === 1 ? "connection" : "connections"}</span>}
