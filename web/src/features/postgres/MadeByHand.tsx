@@ -35,7 +35,7 @@ export default function MadeByHand({
           <p>Run this as root on the server, and Redgres manages the user. Your application notices nothing.</p>
           <CopyCommand text={takeOverCommand(owner)} label="Copy the command that hands the user over" />
           <div className="made-by-hand-foot">
-            <button type="button" className="text-button" disabled={busy} onClick={onCheck}>
+            <button type="button" className="text-button" aria-disabled={busy || undefined} onClick={() => busy || onCheck()}>
               Check again
             </button>
             <button type="button" className="doc-link" onClick={() => onSelectArticle("postgres-databases", headingPlace("A database that was made by hand"))}>

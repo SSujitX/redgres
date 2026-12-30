@@ -231,7 +231,7 @@
   white-space: nowrap;
 }
 
-.ticket-rows > div > :is(.copy-button, .ticket-copy) {
+.ticket-rows .ticket-copy {
   grid-area: 1 / 2 / span 2;
   user-select: none;
 }
@@ -730,6 +730,13 @@
 
   .stack-list {
     display: block;
+  }
+}
+
+/* The left half holds the longest IPv4 address with its mask. */
+@media (max-width: 359px) {
+  .stack-list dl {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   }
 }
 

@@ -352,7 +352,7 @@ It answers what can be added to PostgreSQL, what is there already, and in which 
 It answers: everything is slow, who is to blame, and how do I stop it? Path `/postgres/activity`, [ADR-035](decisions/ADR-035-what-postgresql-does-now.md).
 
 - The sentence below the title says how things stand: who keeps others waiting comes before who holds many locks, then what was left open, then what only takes long.
-- **Right now** has one list. Whoever keeps others waiting stands first, with those that wait for it below, on a line that leads down from it. Then come those that hold many locks, once half of the room for them is taken: "Holds 9,214 locks", the most first. Then transactions that were left open for more than a minute, then queries that run for longer than a second, the longest first. The first line of each row says in words what is the matter. Below it are the database, the user, the program, the address and the process ID, and the start of the query, in which text in quotes is left out. One line below the list says why.
+- **Right now** has one list. Whoever keeps others waiting stands first, with those that wait for it below, on a line that leads down from it. Then come those that hold many locks, once half of the room for them is taken: "Holds 9,214 locks", the most first. Then transactions that were left open for more than a minute, then queries that run for longer than a second, the longest first. The first line of each row says in words what is the matter. Below it are the database, the user, the program, the address and the process ID, and the start of the query, up to 600 characters, in which text in quotes is left out. One line below the list says why.
 - **Cancel query** and **End connection** stand only at the connections of projects. At all others stands what they are instead: "PostgreSQL tidies up", "An administrator", "Redgres itself". A program whose user was made by hand says so, with **What to do**. A transaction in which nothing runs has no query to cancel, and neither has one whose query began less than a second ago.
 - Each asks in a dialog that says what the program gets and what is undone, with the database, the user, the query, the time that its row says, and that of the whole transaction when it is longer. It takes no password. What became of it stands above the list, and the heading of the list has the focus. When it was over by itself in the meantime, the page says so, also whether the connection goes on, and stopped nothing.
 - The page asks every three seconds, and only while its tab is shown. **Live** pauses it, as on Live stats. What is over stays for one more look and says "Has ended". While the pointer or the keyboard is in the list, nothing in it moves: new rows come below, and what is over keeps its place. A job that runs one query after the other in one transaction stays one row, and so does a procedure that saves after each part.
@@ -768,15 +768,17 @@ Who may connect, what this console may change, how much it keeps, and where it w
 
 ## Accessibility
 
-- Everything works with a keyboard and has a visible focus ring.
+- Everything works with a keyboard and has a visible focus ring. A button that waits keeps the focus. When what had the focus is gone, the part of the page around it has it.
 - State is always a word. Colour and shape only support it.
 - In the high contrast colours of the system, marks, switches, choices, the open entry of a list and the edges of what floats stay visible, and the three states of the health mark differ by shape.
 - Every field has letters of 16px on phones and for touch, so that no browser zooms into the page. The keyboard of a phone corrects no name, address or value, and no password that is shown (`fields.test.ts`).
 - A list to choose from keeps its entries and their order while it has the focus. Safari goes by the place of an entry and says nothing when the next choice has the place of the last one. A backup that ends while **Restore** is open comes into the list when the focus leaves it.
-- When a dialog closes, the focus goes to what opened it. Safari gives no focus to a button that is pressed with a mouse or a finger, so the console remembers what was pressed.
+- When a dialog closes, the focus goes to what opened it, or to its row or list when that is gone. Safari gives no focus to a button that is pressed with a mouse or a finger, so the console remembers what was pressed.
+- A finger that stays on a button for a moment marks none of its words. In Safari it did, and after about half a second the press was lost.
 - Every field has a label, and its problem is tied to it. Errors are announced.
 - While the drawer, search or a dialog is open, keyboard focus stays inside it.
 - At 200% zoom and on a 320px phone no page scrolls sideways. Wide tables scroll inside their own frame, or become labelled lists.
+- Values that are old because the server does not answer lose their colours and stay as easy to read as before.
 - With reduced motion, nothing slides, draws or spins.
 
 The viewports and checks are in [TESTING.md](TESTING.md).

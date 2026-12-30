@@ -15,3 +15,4 @@ ebad5b180c3c9946d005c05b3d361ccb24445315:internal/hostlogs/redact_test.go:privat
 f281ab1309c0630424b68631177db9463fc4cd93:internal/hostlogs/redact_test.go:private-key:218
 b6b449422cede9f233d0e93f693ea8e870bc627a:internal/postgresadmin/verifier_test.go:generic-api-key:18
 07d6a77ac7a04cc434471a8603ef7e7b5031c781:web/e2e/databases-data.ts:generic-api-key:7
+d0fd1ffacf3d567a8b008030726bc4d71e4b875c:web/e2e/views.ts:generic-api-key:618

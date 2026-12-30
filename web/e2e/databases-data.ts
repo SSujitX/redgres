@@ -55,6 +55,36 @@ export const ownTables = ["carts", "customers", "order_items", "orders", "paymen
 /** Somebody restored two tables as the administrator. */
 export const foreignTables = [...ownTables, table("invoices", "postgres", 48_210, false), table("invoice_lines", "postgres", 391_004, false)];
 
+/** The answer of the security overview: who can reach these databases, and who is connected, from addresses of all lengths. */
+export const securityOf = (names: string[]) => ({
+  summary: {
+    database_count: names.length,
+    public_connect_count: 0,
+    active_connection_count: 9,
+    connection_group_count: 4,
+    missing_password_count: 0,
+  },
+  databases: names.map((name) => ({
+    ...security,
+    name,
+    owner: `${name}_app`,
+    protected: name === "shop",
+    owner_createdb: true,
+    active_connections: 4,
+    rotation_eligible: true,
+  })),
+  connections: ["172.18.0.4/32", "255.255.255.255/32", "2001:db8:85a3:8d3:1319:8a2e:370:7348/128", "local"].map((client, index) => ({
+    database: names[index % names.length],
+    user: `${names[index % names.length]}_app`,
+    client,
+    application: ["node", "psql", "pgAdmin 4 - CONN:5012345", ""][index],
+    state: ["idle", "idle in transaction", "idle in transaction (aborted)", "active"][index],
+    count: 1200 + index,
+  })),
+  saved_credential: { status: "ok", reason: "" },
+  truncated: false,
+});
+
 type Shown = { database: typeof shop | typeof byHand; tables?: typeof ownTables; refusal?: { status: number; message: string } };
 
 /** Answers for one open database beside two others, and returns what the page sends. */

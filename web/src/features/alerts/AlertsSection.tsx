@@ -37,7 +37,6 @@ export default function AlertsSection({ csrf, answer, onNavigate, onSelectArticl
   /** What was tried since the page was opened, and what the server said when it did not try. */
   const [tried, setTried] = useState<Record<string, string>>({});
   const openerRef = useRef<HTMLElement | null>(null);
-  const listRef = useRef<HTMLUListElement>(null);
 
   if (alerts === null) {
     return error ? (
@@ -129,7 +128,7 @@ export default function AlertsSection({ csrf, answer, onNavigate, onSelectArticl
           The file with these settings is damaged, so nobody is told anything. Set them up again.
         </p>
       ) : null}
-      <ul ref={listRef} className="setting-rows" tabIndex={-1}>
+      <ul className="setting-rows" tabIndex={-1}>
         <li>
           <SettingRow
             id="setting-messages"
@@ -294,11 +293,9 @@ export default function AlertsSection({ csrf, answer, onNavigate, onSelectArticl
       </p>
       {opened?.what === "add" ? <WayDialog {...dialog} onNavigate={onNavigate} onSaved={(body) => saved(body, body.added)} /> : null}
       {opened?.what === "change" ? <WayDialog {...dialog} onNavigate={onNavigate} way={opened.way} onSaved={(body) => saved(body, opened.way.id)} /> : null}
-      {opened?.what === "remove" ? (
-        <RemoveWayDialog {...dialog} returnFocusRef={listRef} way={opened.way} last={alerts.ways.length === 1} onDone={(body) => saved(body)} />
-      ) : null}
+      {opened?.what === "remove" ? <RemoveWayDialog {...dialog} way={opened.way} last={alerts.ways.length === 1} onDone={(body) => saved(body)} /> : null}
       {opened?.what === "life" ? <LifeDialog {...dialog} onNavigate={onNavigate} life={alerts.life} onDone={(body) => saved(body, life)} /> : null}
-      {opened?.what === "life-off" ? <LifeOffDialog {...dialog} returnFocusRef={listRef} onDone={(body) => saved(body)} /> : null}
+      {opened?.what === "life-off" ? <LifeOffDialog {...dialog} onDone={(body) => saved(body)} /> : null}
       {opened?.what === "name" ? <NameDialog {...dialog} alerts={alerts} onDone={(body) => saved(body)} /> : null}
       {opened?.what === "sign-ins" ? <SignInsDialog {...dialog} alerts={alerts} onDone={(body) => saved(body)} /> : null}
     </>

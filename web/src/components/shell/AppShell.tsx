@@ -501,7 +501,6 @@ export default function AppShell({
                   ref={ownerButtonRef}
                   type="button"
                   className="owner-button"
-                  aria-label={username}
                   aria-expanded={ownerOpen}
                   aria-haspopup="menu"
                   onClick={() => setOwnerOpen((value) => !value)}

@@ -137,6 +137,8 @@ it("turns it off with the password and a code, and clears both after a refusal",
   fireEvent.click(button);
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(await screen.findByRole("button", { name: "Turn on" })).toBeVisible();
+  // The button that was pressed is gone, so the row has the focus.
+  expect(screen.getByRole("button", { name: "Turn on" }).closest('[tabindex="-1"]')).toHaveFocus();
   expect(server.sent[1]).toEqual({ path: "off", body: { owner_password: "secret", code: codes[0] } });
 });
 
@@ -165,10 +167,11 @@ it("puts new recovery codes first when few are left", async () => {
   expect(screen.getByRole("button", { name: "New recovery codes" })).toHaveClass("primary-button");
 });
 
-it("changes nothing on the page after Cancel", async () => {
+it("changes nothing on the page after Cancel, and gives the focus back", async () => {
   const server = open(off);
   fireEvent.click(await screen.findByRole("button", { name: "Turn on" }));
   press("Cancel");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("button", { name: "Turn on" })).toHaveFocus();
   expect(server.sent).toEqual([]);
 });

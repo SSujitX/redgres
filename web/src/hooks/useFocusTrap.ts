@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, type RefObject } from "react";
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
@@ -14,9 +14,14 @@ function isPassedOver(node: HTMLElement, root: HTMLElement): boolean {
   );
 }
 
+/** Some buttons keep their place while they are not there: the browser gives such a one no focus. */
+function isSeen(node: HTMLElement): boolean {
+  return node.checkVisibility?.({ visibilityProperty: true }) ?? true;
+}
+
 function focusableIn(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-    (node) => !node.hasAttribute("disabled") && node.tabIndex !== -1 && !isPassedOver(node, root),
+    (node) => !node.hasAttribute("disabled") && node.tabIndex !== -1 && isSeen(node) && !isPassedOver(node, root),
   );
 }
 
@@ -88,6 +93,18 @@ export function openBeside(root: HTMLElement | null): boolean {
  * `restoreFocusRef`, or without one to what had it before.
  */
 export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, active: boolean, restoreFocusRef?: RefObject<HTMLElement | null>) {
+  // With the drawing and not after it: a key that comes in between is lost otherwise.
+  useLayoutEffect(() => {
+    const root = containerRef.current;
+    if (!active || !root) {
+      return;
+    }
+    holders.push(root);
+    return () => {
+      holders.splice(holders.lastIndexOf(root), 1);
+    };
+  }, [active, containerRef]);
+
   useEffect(() => {
     if (!active) {
       return;
@@ -98,7 +115,6 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, active
     }
     const before = whereTheReaderIs();
     const region = regionOf(restoreFocusRef?.current ?? before);
-    holders.push(root);
 
     // A menu opens where the reader already is; anything else at the control it is there for, or at its
     // first one. The top of the dialog stays in view, so in a low window these wait for their turn, and
@@ -147,7 +163,6 @@ export function useFocusTrap(containerRef: RefObject<HTMLElement | null>, active
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("focusin", onFocusIn);
-      holders.splice(holders.lastIndexOf(root), 1);
       // eslint-disable-next-line react-hooks/exhaustive-deps -- what is there afterwards
       const target = restoreFocusRef ? restoreFocusRef.current : before;
       if (target?.isConnected) {

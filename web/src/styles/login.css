@@ -181,6 +181,10 @@ html:has(.login-page) {
   list-style: none;
 }
 
+.restore-away > li + li {
+  margin-top: 6px;
+}
+
 .restore-doing {
   display: flex;
   gap: var(--space-2);

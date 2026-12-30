@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 const viewports = [
-  { name: "360x800", width: 360, height: 800 },
+  { name: "320x640", width: 320, height: 640 },
   { name: "768x1024", width: 768, height: 1024 },
   { name: "1280x800", width: 1280, height: 800 },
   { name: "1600x1000", width: 1600, height: 1000 },
@@ -58,7 +58,7 @@ test("nothing stands beside the sign-in page, and the logo and the button of the
   const ground = (selector: string) => page.locator(selector).evaluate((node) => getComputedStyle(node).backgroundColor);
   await expect.poll(() => ground("html")).toBe(await ground(".login-art"));
 
-  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setViewportSize({ width: 320, height: 640 });
   await waitForLogin(page);
   const edges = await page.evaluate(() => {
     const field = document.querySelector("#username")!.getBoundingClientRect();

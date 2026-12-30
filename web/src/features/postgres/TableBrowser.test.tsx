@@ -437,7 +437,7 @@ describe("changing rows", () => {
           : Response.json({ column_details: details, row: { ...(rowsAnswer().rows ?? [])[0] }, ref: "ref-1", cut: [] }),
     );
     const { sheet } = await openCustomers();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Open id 1" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Open id 1, row 1" }));
     const row = await screen.findByRole("dialog", { name: "id 1" });
     expect(await within(row).findByRole("alert")).toHaveTextContent(/^PostgreSQL did not answer, so this row cannot be shown\.$/);
     down = false;
@@ -459,7 +459,7 @@ describe("changing rows", () => {
         : undefined,
     );
     const { sheet } = await openCustomers();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Open id 1" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Open id 1, row 1" }));
     const row = await screen.findByRole("dialog", { name: "id 1" });
     const meta = await within(row).findByLabelText(/^meta/);
     expect(calls.at(-1)?.url.searchParams.get("ref")).toBe("ref-1");
@@ -477,7 +477,7 @@ describe("changing rows", () => {
   it("says why a row cannot be opened", async () => {
     stubApi((call) => (call.url.pathname === `${base}/public/customers/row` ? problem(409, "conflict", "The saved password no longer works.") : undefined));
     const { sheet } = await openCustomers();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Open id 1" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Open id 1, row 1" }));
     const row = await screen.findByRole("dialog", { name: "id 1" });
     expect(await within(row).findByRole("alert")).toHaveTextContent("The saved password no longer works.");
     expect(within(row).queryByRole("button", { name: "Review changes" })).not.toBeInTheDocument();

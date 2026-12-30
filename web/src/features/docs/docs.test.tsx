@@ -389,8 +389,7 @@ describe("the contents", () => {
       const articles = docArticles.filter((article) => article.group === group.id);
       expect(entries).toHaveLength(articles.length);
       entries.forEach((entry, index) => {
-        expect(entry).toHaveAccessibleName(articles[index]!.title);
-        expect(entry).toHaveAccessibleDescription(articles[index]!.summary);
+        expect(entry).toHaveAccessibleName(`${articles[index]!.title} ${articles[index]!.summary}`);
         fireEvent.click(entry);
         expect(page.onSelectArticle).toHaveBeenLastCalledWith(articles[index]!.id);
       });

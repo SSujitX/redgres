@@ -11,10 +11,15 @@ type CopyButtonProps = Omit<ComponentProps<"button">, "children" | "className" |
 
 const done = "Copied";
 
-/** Says "Copied" in the same place and size once the value is in the clipboard. */
+/** Says "Copied" in the same place and size once the value is in the clipboard. What is read out has the words on it. */
 export default function CopyButton({ label, action = "Copy", copied, ...button }: CopyButtonProps) {
   return (
-    <button {...button} type="button" className={copied ? "text-button copy-button is-copied" : "text-button copy-button"} aria-label={label}>
+    <button
+      {...button}
+      type="button"
+      className={copied ? "text-button copy-button is-copied" : "text-button copy-button"}
+      aria-label={copied ? `${label}: ${done}` : label}
+    >
       <Icon key={copied ? "check" : "copy"} name={copied ? "check" : "copy"} size={16} />
       {copied && action.length > done.length ? (
         // Keeps the button as wide as the longer words were.

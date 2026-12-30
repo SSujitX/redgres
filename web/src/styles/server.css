@@ -296,9 +296,9 @@
   font-size: var(--text-sm);
 }
 
+/* Old values lose their colors, and stay as easy to read as they were. */
 [data-stale] {
-  opacity: 0.5;
-  transition: opacity var(--motion-base) ease;
+  filter: grayscale(1);
 }
 
 .stats-problems {
@@ -637,7 +637,7 @@
 
   .processes tr {
     display: grid;
-    grid-template-columns: fit-content(96px) max-content minmax(0, 1fr) 52px 68px;
+    grid-template-columns: fit-content(96px) max-content minmax(0, 1fr) 62px 68px;
     align-items: baseline;
     column-gap: var(--space-2);
     padding: 9px 0;
@@ -688,12 +688,29 @@
     text-align: left;
   }
 
+  /* Nothing stands behind it in its line, so it may be wider than its column. */
+  .processes tbody td:nth-child(4) {
+    justify-self: start;
+  }
+
   .processes tbody td:empty {
     display: none;
   }
 
   .processes-head > .segmented {
     width: 100%;
+  }
+}
+
+/* Two numbers have no room beside the name, so they stand below it. */
+@media (max-width: 359px) {
+  .track-two > .track-reading {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .track-two > .track-reading > :is(h2, .muted-copy) {
+    grid-column: 1 / -1;
+    justify-self: start;
   }
 }
 
@@ -1045,7 +1062,7 @@
 }
 
 .care-part .link-button {
-  margin-top: 4px;
+  margin-top: 2px;
   font-size: var(--text-sm);
 }
 

@@ -65,7 +65,13 @@ The rules of both style sheets, read by a browser, say the same: 2361 rules each
 
 - One vendor makes all tools. If Bun gets something wrong, everything here can have it at once. Against that stand the exact version, the test of the made page, and the page tests in three browsers, which look at the page that is delivered.
 - Bun 1.5.0 is twelve days old, and its type check, linter and formatter are new. None of them is part of what is delivered; the bundler is.
-- A new version of Bun is a change of its own: `packageManager` and `scripts/bun.sha256` together, read what it says about CSS and the bundler, compare the sizes, run the page tests in all browsers, and look whether `prefixes.ts` is still needed.
+- A new version of Bun is a change of its own: `packageManager`, `scripts/bun.sha256` and `scripts/bun-mac.sha256` together, read what it says about CSS and the bundler, compare the sizes, run the page tests in all browsers, and look whether `prefixes.ts` is still needed.
+
+## Note of 2026-12-30: Safari and axe-core
+
+The tests in Safari need Bun on a Mac. `scripts/bun-mac.sha256` names that archive, whose program is the one of `bun-darwin-aarch64.zip` on GitHub. `install-dev.sh` does not read it.
+
+`axe-core` 4.14.1 is a new package for the tests: it knows the rules of WCAG and needs no other package. Its license is MPL-2.0, and it is in no file that is delivered.
 
 ## Going back
 

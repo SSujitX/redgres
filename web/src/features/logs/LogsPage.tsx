@@ -377,9 +377,13 @@ type LinesProps = { reader: LogReader; shown: LogQuery; originColumn: boolean; o
  * anything is written, so the browser lays the page out once.
  */
 function markCut(box: HTMLElement) {
-  const texts = [...box.querySelectorAll<HTMLElement>(".log-line:not(.log-line-open) > .log-text")];
-  const cut = texts.map((text) => text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight + 2);
-  texts.forEach((text, index) => text.parentElement?.toggleAttribute("data-cut", cut[index]));
+  const lines = [...box.querySelectorAll(".log-line:not(.log-line-open)")];
+  // Where all lines have one origin, its name stands above them.
+  const parts = box.matches(".log-lines-one-origin") ? ".log-text" : ".log-from, .log-text";
+  const cut = lines.map((line) =>
+    [...line.querySelectorAll(parts)].some((part) => part.scrollWidth > part.clientWidth || part.scrollHeight > part.clientHeight + 2),
+  );
+  lines.forEach((line, index) => line.toggleAttribute("data-cut", cut[index]));
 }
 
 function Lines({ reader, shown, originColumn, originBesideName }: LinesProps) {

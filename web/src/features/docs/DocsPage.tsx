@@ -79,16 +79,9 @@ export default function DocsPage({ focusArticle = null, focusPlace = null, focus
                         className="docs-link"
                         data-article={item.id}
                         aria-current={article?.id === item.id ? "true" : undefined}
-                        aria-labelledby={`doc-title-${item.id}`}
-                        aria-describedby={`doc-summary-${item.id}`}
                         onClick={() => onSelectArticle(item.id)}
                       >
-                        <span id={`doc-title-${item.id}`} className="docs-link-title">
-                          {item.title}
-                        </span>
-                        <span id={`doc-summary-${item.id}`} className="docs-link-summary">
-                          {item.summary}
-                        </span>
+                        <span className="docs-link-title">{item.title}</span> <span className="docs-link-summary">{item.summary}</span>
                       </button>
                     </li>
                   ))}

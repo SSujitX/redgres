@@ -147,6 +147,27 @@ describe("Dialog", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("leads Tab back in when its first button is one that nobody sees", () => {
+    render(
+      <Dialog title="Add a row" submitting={false} confirmLabel="Add" onCancel={() => {}} onConfirm={() => {}}>
+        <button type="button" style={{ visibility: "hidden" }}>
+          Use the default
+        </button>
+        <input aria-label="Name" />
+      </Dialog>,
+    );
+    const unseen = screen.getByText("Use the default");
+    // A browser gives such a button no focus, and jsdom does.
+    unseen.focus = () => {};
+    unseen.checkVisibility = () => false;
+    const name = screen.getByRole("textbox", { name: "Name" });
+    screen.getByRole("button", { name: "Add" }).focus();
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(name).toHaveFocus();
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(screen.getByRole("button", { name: "Add" })).toHaveFocus();
+  });
+
   it("asks before something entered is lost, and only the question hears the keys then", () => {
     const onCancel = vi.fn();
     render(

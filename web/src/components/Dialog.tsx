@@ -109,20 +109,32 @@ function useClearOfActions(
     let inView = true;
     /** Of all the content, when the observer last saw it. */
     let height = 0;
-    /** The dialog scrolled by itself, and will be told so in a moment. */
-    let own = false;
+    /** Where in the content the field stood then. */
+    let field = { top: 0, bottom: 0 };
+    /** How far the dialog went by itself. It is told so in a moment, with an event like that of the owner. */
+    let own = -1;
+    const find = () => {
+      const { top, bottom } = (document.activeElement ?? dialog).getBoundingClientRect();
+      const start = dialog.getBoundingClientRect().top - dialog.scrollTop;
+      field = { top: top - start, bottom: bottom - start };
+    };
+    const judge = () => {
+      const { top, bottom } = dialog.getBoundingClientRect();
+      const room = Math.min(actions.getBoundingClientRect().top, bottom) - top;
+      inView = field.top >= dialog.scrollTop && field.bottom <= dialog.scrollTop + room;
+    };
+    const look = () => {
+      find();
+      judge();
+    };
     const show = () => {
       const before = dialog.scrollTop;
       showFocused();
-      own ||= dialog.scrollTop !== before;
+      if (dialog.scrollTop !== before) {
+        own = dialog.scrollTop;
+      }
+      find();
       inView = true;
-    };
-    const look = () => {
-      const focused = document.activeElement?.getBoundingClientRect();
-      inView =
-        focused !== undefined &&
-        focused.top >= dialog.getBoundingClientRect().top &&
-        focused.bottom <= Math.min(actions.getBoundingClientRect().top, dialog.getBoundingClientRect().bottom);
     };
     const observer = new ResizeObserver((entries) => {
       measure();
@@ -133,12 +145,13 @@ function useClearOfActions(
       }
       height = dialog.scrollHeight;
     });
-    // Growing content takes the field away too. Only a scroll without that is the owner's.
+    // Growing content takes the field away too, also in the moment in which the owner scrolls, and the page may be told
+    // of the scrolling first. So it counts where the field was before that.
     const onScroll = () => {
-      if (!own && dialog.scrollHeight === height) {
-        look();
+      if (dialog.scrollTop !== own) {
+        (dialog.scrollHeight === height ? look : judge)();
       }
-      own = false;
+      own = -1;
     };
     // Safari and Firefox leave what gets the focus where it is, half behind the bar. Under a pointer that is still
     // down nothing may move, or the press would end on something else.
@@ -247,7 +260,7 @@ export default function Dialog({
     }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       const root = dialogRef.current;
       if (event.key === "Escape" && !event.isComposing && root && ownsKeys(root)) {

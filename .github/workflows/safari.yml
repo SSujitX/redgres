@@ -1,0 +1,62 @@
+# The console in the real Safari, on a Mac and on the simulator of an iPhone (docs/TESTING.md, "Safari").
+# Only by hand: GitHub has few of these computers, and sometimes none is free for a quarter of an hour.
+name: safari
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safari-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  safari:
+    name: safari (${{ matrix.device }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          # Safari draws nothing on their macos-26 (actions/runner-images, issue 15474). The simulator does.
+          - { device: mac, os: macos-15 }
+          - { device: iphone, os: macos-26 }
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash ../scripts/get-bun.sh
+      - run: bun ci
+      - run: bun scripts/build.ts
+      - name: a phone with the newest iOS
+        if: matrix.device == 'iphone'
+        run: |
+          id="$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | select(.value | any(.name | startswith("iPhone")))] | sort_by(.key | [scan("[0-9]+") | tonumber]) | last.value | map(select(.name | startswith("iPhone"))) | first.udid')"
+          xcrun simctl list devices | grep "${id}"
+          xcrun simctl boot "${id}"
+          xcrun simctl bootstatus "${id}" -b
+          echo "SIMULATOR=${id}" >>"${GITHUB_ENV}"
+          # What Safari would lay over the page: its hints, and the question whether to keep a password.
+          xcrun simctl spawn "${id}" defaults write -g com.apple.TipKit.HideAllTips -bool true
+          xcrun simctl spawn "${id}" defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true
+          xcrun simctl spawn "${id}" defaults write com.apple.WebUI AutoFillPasswords -bool false
+          # A phone that starts for the first time keeps the computer busy for minutes, and the driver gives up while it
+          # does. Without this service, which collects what the phone says, it is done sooner.
+          sudo launchctl bootout system/com.apple.diagnosticd || true
+          for _ in $(seq 60); do
+            idle="$(top -l 2 -n 0 -s 4 | awk '/CPU usage/ { idle = int($7) } END { print idle }')"
+            echo "idle: ${idle}%"
+            [ "${idle}" -lt 40 ] || break
+          done
+      - run: sudo safaridriver --enable
+      - run: bun e2e/safari/safari.ts ${{ matrix.device }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: safari-${{ matrix.device }}
+          path: web/test-results/safari

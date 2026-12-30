@@ -647,6 +647,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  width: 100%;
   min-height: var(--control);
   padding: 0 10px;
   border: 0;
@@ -772,7 +773,8 @@
   gap: 10px;
   width: 100%;
   min-height: max(40px, var(--control));
-  padding: 0 10px;
+  /* A name of two lines stands apart from the next one. */
+  padding: 6px 10px;
   border: 0;
   border-radius: var(--radius-control);
   background: none;
@@ -784,7 +786,7 @@
 }
 
 .nav-result:focus-visible {
-  outline: none;
+  outline-offset: -2px;
   background: var(--surface-active);
 }
 

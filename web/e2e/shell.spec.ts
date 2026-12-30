@@ -518,6 +518,9 @@ test.describe("topbar", () => {
     // Sign out menu item
     const logoutItem = menu.getByRole("menuitem", { name: "Sign out" });
     await expect(logoutItem).toBeVisible();
+    // It can be pressed beside its words as well.
+    const width = (one: Locator) => one.evaluate((node) => (node as HTMLElement).offsetWidth);
+    expect(await width(logoutItem)).toBe(await width(menu));
 
     // Close by pressing Escape
     await shellPage.keyboard.press("Escape");
@@ -1255,6 +1258,15 @@ test.describe("page navigation", () => {
 
 test.describe("with a finger", () => {
   test.use({ hasTouch: true, isMobile: true });
+
+  test("a press that takes a moment does not mark the words of a button", async ({ shellPage: page }) => {
+    await page.goto("/settings");
+    await expect(page.getByRole("button", { name: "Change password" })).toBeVisible();
+    const marked = await page
+      .locator("button, summary")
+      .evaluateAll((all) => all.filter((one) => getComputedStyle(one).userSelect !== "none").map((one) => one.textContent));
+    expect(marked).toEqual([]);
+  });
 
   test("every row of the menu is high enough", async ({ shellPage }) => {
     for (const [width, height] of [

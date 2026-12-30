@@ -44,7 +44,7 @@
 - Terminal, Logs, Live stats, Updates and clean-up, Extensions, API and MCP, Settings: every state the server can report, the owner password before a change, and no secret that stays.
 - Loading, degraded, stale, and partial-failure states.
 - Keyboard/focus/dialog behavior and accessible names.
-- Responsive behavior at 360×800, 768×1024, 1280×800, and 1600×1000 plus 200% zoom, long identifiers, dense grids, safe areas, and no viewport overflow.
+- Responsive behavior at 320×640, 768×1024, 1280×800, and 1600×1000 plus 200% zoom, long identifiers, dense grids, safe areas, and no viewport overflow.
 
 ### Integration tests
 
@@ -197,6 +197,7 @@ The unit tests of the page run with `bun run test` in jsdom, each file in a page
 | [`install.yml`](../.github/workflows/install.yml) | push to `master` and pull request | a dry run of the installer, the check that the embedded copies in the scripts are the same, the test of the questions, of the changelog and of the rule for skipped tests |
 | [`ci.yml`](../.github/workflows/ci.yml) | by hand | `backend`, `root`, the same Go tests as root, which is where the helpers of root are tested, `cross-compile` (`linux/amd64`, `linux/arm64`), `arm64`, the Go tests on [the other processor](COMPATIBILITY.md#processors), `frontend` with the linter, the format and `bun audit`, `embedded-build`, which also looks at the licences of all parts (`cmd/parts`), `secret-scan` (gitleaks), `vulnerability` (`govulncheck`), `installer` in four parts, `copies`, `integration`, `servers` (the next row), `playwright` in three parts, `browsers` for Firefox, WebKit and an iPhone. The Go tests with the race detector have two machines of their own. These are 48 jobs, and GitHub gives 20 machines at once, so all of it takes about a quarter of an hour |
 | [`servers.yml`](../.github/workflows/servers.yml) | from `ci.yml` and `release.yml`, and by hand | the tests that need [a whole server](#a-whole-server), each part on a machine of its own, `capacity` ([500 databases and 5,000 Redis users](#capacity-and-speed)) and `libraries` ([programs with their real libraries](#programs-with-their-real-libraries)) |
+| [`safari.yml`](../.github/workflows/safari.yml) | by hand | the console in the [real Safari](#safari), on a Mac and on the simulator of an iPhone |
 | [`systems.yml`](../.github/workflows/systems.yml) | by hand, before a release | the [rehearsal](#rehearsal-of-a-system) on seven virtual machines, one for each system, with two releases built from the commit; its cycles about the data on four more, `doors` on two, and a backup file on Windows and macOS |
 | [`release.yml`](../.github/workflows/release.yml) | by hand, from the default branch only | before anything is published, with a read-only token: `gate` (the notes in `CHANGELOG.md` are written, [PostgreSQL and Redis have their newest patches](#newest-versions), `go vet`, `go test ./...`, messages through a real mail server, embedded copies), `root`, the same Go tests as root, `web` (linter, format, tests and build of the web pages), `installer`, all installer tests in four parts, `copies`, the backups that go to a real storage and a real server and come back, `integration`, the six pairs, and `servers`. The build stops when a part of the program has a licence that nobody allowed |
 | [`versions.yml`](../.github/workflows/versions.yml) | every Monday, and by hand | `scripts/check-versions.py`: [the newest versions](#newest-versions) |
@@ -248,6 +249,22 @@ The live tests in `./integration` skip without their variables, and accept addre
 
 Playwright (`web/e2e`, Chromium) answers the calls of the API itself, so it needs no server: every page at the documented sizes and at 200% zoom, keyboard and focus, dialogs, credentials that are not stored, and the workflows of data, settings, updates, extensions, terminal and domain. The one exception, against a real server, is under [Deployment tests](#deployment-tests).
 
+#### Accessibility
+
+```bash
+cd web && bun run test:a11y
+```
+
+`web/e2e/accessibility.spec.ts` looks at everything that the console can show: the sign-in, the code, the setup, every page, its states, the menus and about 70 windows. They stand in `web/e2e/views.ts`, and a new one gets its line there. Each is opened 320 px wide with a finger, and 1280 px wide with a mouse:
+
+- The rules of WCAG 2.2, A and AA, that [axe-core](https://github.com/dequelabs/axe-core) can check, in light and in dark. No rule and no part of a page is left out.
+- Nothing goes sideways and no text is cut, also at 640×400 and at 320×400, which is what 200% and 400% zoom leave of 1280×800. Cut is also what a list has chosen, what an empty field says, or a number in a field when it needs more room, and a word that is wider than its box and lies over its neighbor. A few places cut text because the whole of it is one press away: `shortened` in `web/e2e/accessibility.ts` names them, each with its reason.
+- Nothing is drawn beyond the right edge of the column, no choice is squeezed, no notice touches what stands above it, and no frame scrolls sideways by less than 40 px.
+- Tab goes to everything that can be pressed. What has the focus has a ring, and nothing lies on top of it.
+- Escape closes the window or the menu, and the focus is back on what opened it.
+
+These are the tests of `test:e2e` too, so the job `playwright` runs them. A program finds only a part of what makes a page hard to use. Whether a name says enough, and whether the order makes sense, somebody still has to look at.
+
 #### Other browsers
 
 About 50 of these tests carry the tag `@browsers`: copying over HTTPS and on the setup address, dialogs and the keyboard of a phone, the terminal, downloads and uploads, sign-in, changed rows, a restore. The job `browsers` of `ci.yml` runs them in Firefox, in WebKit, which is the engine of Safari, and as an iPhone, in about three minutes each. On your own computer:
@@ -265,11 +282,32 @@ A new test gets the tag when it is about something that browsers do differently.
 - Firefox draws no focus ring after a mouse, stops with Tab at a list that scrolls, and turns one page at most with a wheel.
 - The tests for sizes and for the pointer expect a mouse, so an iPhone runs only the ones with the tag.
 
+#### Safari
+
+`safari.yml` opens the console in the real Safari, on a computer of GitHub with macOS and on the simulator of an iPhone. Nobody but Apple has that Safari, so it runs only there. It signs in with a code, opens every page, uses the menu, chooses a log in a list, changes a password that is refused, copies a URL, scrolls a table, opens the terminal, and goes through nine pages in the dark. On each it asks what the test of the accessibility asks: the rules of WCAG, nothing sideways, no text cut. The pictures of the screen are in the artifacts `safari-mac` and `safari-iphone`; look at them.
+
+There is no framework behind it. `web/e2e/safari/driver.ts` sends the few calls of WebDriver to `safaridriver`, which comes with Safari, and `server.ts` serves the built page with the answers of the other tests. On a Mac of your own:
+
+```bash
+sudo safaridriver --enable
+cd web && bun run build && bun e2e/safari/safari.ts mac
+```
+
+What to know when it fails:
+
+- "The job was not acquired by Runner": GitHub had no Mac free for a quarter of an hour. Start it again.
+- "Safari went away": the driver lost it, as it does now and then on these computers. The test starts it again, at most three times, and goes on.
+- The simulator gets no keys from the driver, and its finger goes down and does not come up again. So the words come into the fields as if somebody had pasted them, and the page presses its buttons itself.
+- Safari copies only after a real press. On the simulator the test sees what the page shows when a browser refuses. On the Mac it reads the clipboard.
+- Safari 27 on a Mac gives the inside of every list a style, and reports it as one that the policy of the page refuses. The page has none there, so `server.ts` leaves out this one report.
+- On the Macs of GitHub with a processor of Apple, a small gray spot stands in the corner of everything that scrolls, also on a page with nothing but a box. Safari draws it there. On those with a processor of Intel there is none.
+
 Not there yet:
 
 - A Go linter besides `gofmt` and `go vet`, and ShellCheck for the scripts.
 - Signatures for the releases.
-- The console on a real iPhone and in Safari on a Mac.
+- The console on an iPhone in the hand. The simulator has its Safari and its size, and not its fingers and its speed.
+- A person who works with a screen reader has not tried the console.
 - `gitleaks-action` needs a `GITLEAKS_LICENSE` if the repository moves to an organization. The pinned program with a recorded checksum would replace it.
 
 Dependency/toolchain update changes additionally record old/new exact versions, official release/security notes, compatibility or migration impact, lockfile/checksum diff, vulnerability/license result, and full affected test/build evidence. Automated update pull requests never merge solely because dependency resolution succeeds.

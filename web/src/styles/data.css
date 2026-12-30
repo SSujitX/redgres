@@ -18,8 +18,10 @@
   max-width: 100%;
 }
 
+/* As high as WCAG asks for, in a line that stays as high as its words. */
 .link-button {
-  padding: 0;
+  margin-block: -2px;
+  padding: 2px 0;
   border: 0;
   background: none;
   color: var(--ink);
@@ -984,8 +986,19 @@ ol.strip-names {
 
 .expiry-amount {
   display: grid;
-  grid-template-columns: minmax(0, 88px) minmax(0, 128px);
+  grid-template-columns: minmax(0, 88px) minmax(102px, 128px);
   gap: var(--space-2);
+}
+
+/* No room beside the words for a number and its unit, so they stand below them. */
+@media (max-width: 359px) {
+  .expiry-choice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .expiry-amount {
+    margin-left: calc(16px + var(--space-2));
+  }
 }
 
 /* ---------------------------------------------------------- Change bar */

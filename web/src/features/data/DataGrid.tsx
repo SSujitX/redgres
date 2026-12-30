@@ -487,6 +487,7 @@ const Row = memo(function Row({
   handlers: RefObject<RowHandlers>;
 }) {
   const lead = (chooses ? 1 : 0) + (opens ? 1 : 0);
+  const number = row.number?.toLocaleString("en-US");
   return (
     <tr
       aria-rowindex={row.number === undefined ? undefined : row.number + 1}
@@ -515,11 +516,11 @@ const Row = memo(function Row({
             className="grid-open"
             data-cell={`${at}:${lead - 1}`}
             tabIndex={-1}
-            aria-label={`Open ${displayText(row.label)}`}
+            aria-label={`Open ${displayText(row.label)}${number ? `, row ${number}` : ""}`}
             title="Open row"
             onClick={(event) => handlers.current.open(row, event.currentTarget)}
           >
-            {row.number === undefined ? null : <span className="metric">{row.number.toLocaleString("en-US")}</span>}
+            {number ? <span className="metric">{number}</span> : null}
             <Icon name="open" size={14} />
           </button>
         </td>

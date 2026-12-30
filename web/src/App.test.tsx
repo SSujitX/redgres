@@ -2177,14 +2177,14 @@ describe("App session and login", () => {
     expect(within(details).getByRole("button", { name: "Copy Direct URL" })).toHaveClass("text-button");
     expect(within(details).getByRole("button", { name: "Copy Pooled URL" })).toHaveClass("text-button");
     expect(writeText).not.toHaveBeenCalled();
-    fireEvent.click(within(details).getByRole("button", { name: "Copy Direct URL" }));
+    const copyDirect = within(details).getByRole("button", { name: "Copy Direct URL" });
+    fireEvent.click(copyDirect);
     await waitFor(() => {
       expect(fetch.mock.calls.some((call) => isConnectionRevealUrl(String(call[0]), "project_a", call[1]))).toBe(true);
     });
     expect(writeText).toHaveBeenCalledTimes(1);
     expect(writeText).toHaveBeenCalledWith(revealedDirectUrl);
     // The button answers where it was pressed; nothing opens and the password is not on the page.
-    const copyDirect = within(details).getByRole("button", { name: "Copy Direct URL" });
     await waitFor(() => expect(copyDirect).toHaveTextContent("Copied"));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(document.body.innerHTML).not.toContain(revealedDirectUrl);
@@ -2193,7 +2193,7 @@ describe("App session and login", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2));
     expect(writeText).toHaveBeenLastCalledWith(revealedPooledUrl);
     await waitFor(() => expect(copyDirect).not.toHaveTextContent("Copied"));
-    expect(within(details).getByRole("button", { name: "Copy Pooled URL" })).toHaveTextContent("Copied");
+    expect(within(details).getByRole("button", { name: "Copy Pooled URL: Copied" })).toHaveTextContent("Copied");
     // The page keeps no password, so each copy asks for it again.
     expect(fetch.mock.calls.filter((call) => isConnectionRevealUrl(String(call[0]), "project_a", call[1])).length).toBe(2);
     expect(screen.queryByText("YOUR_PASSWORD")).not.toBeInTheDocument();
@@ -12156,7 +12156,7 @@ describe("Documentation catalog", () => {
     expect(screen.getByRole("heading", { name: "Documentation" })).toBeInTheDocument();
     expect(screen.queryByText("This view is not available yet.")).not.toBeInTheDocument();
     for (const title of articleTitles) {
-      expect(screen.getByRole("button", { name: title })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: new RegExp(`^${title}`) })).toBeInTheDocument();
     }
     expect(screen.queryByRole("button", { name: "Back to documentation" })).not.toBeInTheDocument();
   }
@@ -12205,7 +12205,7 @@ describe("Documentation catalog", () => {
     render(<App />);
     await landOnShell();
     goToDocs();
-    fireEvent.click(screen.getByRole("button", { name: "Using search" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Using search/ }));
     expect(await screen.findByRole("heading", { name: "Using search" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to documentation" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to documentation" }));
@@ -12310,7 +12310,7 @@ describe("Documentation catalog", () => {
     await landOnShell();
     goToDocs();
     for (const title of articleTitles) {
-      fireEvent.click(screen.getByRole("button", { name: title }));
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${title}`) }));
       expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
       expectNoCanary();
       expectNoArticlePersistence();
@@ -12318,7 +12318,7 @@ describe("Documentation catalog", () => {
       await waitFor(expectLanding);
       expectNoArticlePersistence();
     }
-    fireEvent.click(screen.getByRole("button", { name: "Passwords and tickets" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Passwords and tickets/ }));
     expect(await screen.findByRole("heading", { name: "Passwords and tickets" })).toBeInTheDocument();
     expectNoCanary();
     expectNoArticlePersistence();
@@ -12350,12 +12350,12 @@ describe("Documentation catalog", () => {
     render(<App />);
     await landOnShell();
     goToDocs();
-    fireEvent.click(screen.getByRole("button", { name: "PostgreSQL databases" }));
+    fireEvent.click(screen.getByRole("button", { name: /^PostgreSQL databases/ }));
     expect(await screen.findByRole("heading", { name: "PostgreSQL databases" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Help" }));
     expect(screen.queryByRole("heading", { name: "PostgreSQL databases" })).not.toBeInTheDocument();
     expectLanding();
-    fireEvent.click(screen.getByRole("button", { name: "Redis ACL users" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Redis ACL users/ }));
     expect(await screen.findByRole("heading", { name: "Redis ACL users" })).toBeInTheDocument();
     goToDocs();
     expect(screen.queryByRole("heading", { name: "Redis ACL users" })).not.toBeInTheDocument();

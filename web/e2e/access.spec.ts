@@ -3,6 +3,7 @@
  * documented viewport.
  */
 import type { Locator, Page, Route } from "@playwright/test";
+import { securityOf } from "./databases-data";
 import { linesOf, test, expect } from "./e2e-fixtures";
 
 const viewports = [
@@ -233,43 +234,10 @@ async function expectWholeAddresses(addresses: Locator, count: number) {
   }
 }
 
-const longAddress = "2001:db8:85a3:8d3:1319:8a2e:370:7348/128";
-
 async function mockSecurity(page: Page, names: string[], ready: Promise<void> = Promise.resolve()) {
   await page.route("**/api/v1/postgres/security", async (route) => {
     await ready;
-    await json(route, {
-      summary: {
-        database_count: names.length,
-        public_connect_count: 0,
-        active_connection_count: 9,
-        connection_group_count: 4,
-        missing_password_count: 0,
-      },
-      databases: names.map((name) => ({
-        name,
-        owner: `${name}_app`,
-        protected: name === "shop",
-        public_can_connect: false,
-        owner_is_superuser: false,
-        owner_can_login: true,
-        owner_createdb: true,
-        owner_createrole: false,
-        owner_replication: false,
-        active_connections: 4,
-        rotation_eligible: true,
-      })),
-      connections: ["172.18.0.4/32", "255.255.255.255/32", longAddress, "local"].map((client, index) => ({
-        database: names[index % names.length],
-        user: `${names[index % names.length]}_app`,
-        client,
-        application: ["node", "psql", "pgAdmin 4 - CONN:5012345", ""][index],
-        state: ["idle", "idle in transaction", "idle in transaction (aborted)", "active"][index],
-        count: 1200 + index,
-      })),
-      saved_credential: { status: "ok", reason: "" },
-      truncated: false,
-    });
+    await json(route, securityOf(names));
   });
 }
 

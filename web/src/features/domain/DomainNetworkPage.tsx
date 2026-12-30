@@ -1075,7 +1075,7 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
                         aria-invalid={tokenError ? true : undefined}
                       />
                     </div>
-                    <button type="submit" className="text-button" disabled={tokenBusy || token.trim() === ""}>
+                    <button type="submit" className="text-button" disabled={!tokenBusy && token.trim() === ""} aria-disabled={tokenBusy || undefined}>
                       Store token
                     </button>
                   </form>
@@ -1233,10 +1233,10 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
               </ul>
             ) : null}
             <div className="form-actions">
-              <button type="button" className="primary-button" disabled={manualAccessBusy} onClick={() => void handleManualConfirmAccess()}>
+              <button type="button" className="primary-button" aria-disabled={manualAccessBusy || undefined} onClick={() => void handleManualConfirmAccess()}>
                 Access configured manually
               </button>
-              <button type="button" className="text-button" disabled={manualVerifyBusy} onClick={() => void handleManualVerify()}>
+              <button type="button" className="text-button" aria-disabled={manualVerifyBusy || undefined} onClick={() => void handleManualVerify()}>
                 Verify public DNS
               </button>
             </div>
@@ -1280,7 +1280,12 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
               </p>
             ) : null}
             <div className="form-actions">
-              <button type="submit" className="primary-button" disabled={allowBusy || allowEmails.every((e) => e.trim() === "")}>
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={!allowBusy && allowEmails.every((e) => e.trim() === "")}
+                aria-disabled={allowBusy || undefined}
+              >
                 Allow these people
               </button>
               {allowEmails.length < 8 ? (
@@ -1349,7 +1354,8 @@ export default function DomainNetworkPage({ csrf, oauthResult = null, onSelectAr
               <button
                 type="submit"
                 className="primary-button"
-                disabled={oauthBusy || oauthClientID.trim() === "" || oauthClientSecret.trim() === "" || oauthPassword === ""}
+                disabled={!oauthBusy && (oauthClientID.trim() === "" || oauthClientSecret.trim() === "" || oauthPassword === "")}
+                aria-disabled={oauthBusy || undefined}
               >
                 Connect Cloudflare
               </button>

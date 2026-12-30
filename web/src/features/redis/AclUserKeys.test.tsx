@@ -472,7 +472,7 @@ describe("the two addresses", () => {
     const details = await openUser({ onSelectArticle });
     fireEvent.click(await details.findByRole("button", { name: "Copy URL for containers" }));
     await waitFor(() => expect(written).toEqual([`redis://shop:${password}@redgres-redis:6379/0`]));
-    expect(await details.findByRole("button", { name: "Copy URL for containers" })).toHaveTextContent("Copied");
+    expect(await details.findByRole("button", { name: "Copy URL for containers: Copied" })).toHaveTextContent("Copied");
     expect(details.getByRole("button", { name: "Copy URL for programs" })).toHaveTextContent("Copy");
     fireEvent.click(details.getByRole("button", { name: "Copy URL for programs" }));
     await waitFor(() => expect(written[1]).toBe(`redis://shop:${password}@127.0.0.1:6380/0`));
