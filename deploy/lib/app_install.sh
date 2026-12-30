@@ -839,7 +839,7 @@ redgres_enable_cloudflared_repository() {
     url='https://pkg.cloudflare.com/cloudflare-ascii-pubkey.gpg'
   fi
   /usr/bin/mkdir -p "${keyring%/*}"
-  tmp="$(/usr/bin/mktemp "${keyring}.XXXXXX")" || return 1
+  tmp="${keyring}.new"
   if /usr/bin/curl -fsSL --proto '=https' --retry 3 --retry-connrefused --max-time 30 -o "${tmp}" "${url}" && [[ -s "${tmp}" ]]; then
     /usr/bin/chmod 644 "${tmp}"
     /usr/bin/mv -fT "${tmp}" "${keyring}"

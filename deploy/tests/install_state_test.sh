@@ -645,6 +645,10 @@ t 'a signing key is saved only when it is exactly the expected one' '
   SERVED=$(printf "AAAA\nBBBB"); fails redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"; said "not the expected one"
   SERVED=CCCC; fails redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"
   [[ -z "$(ls -A "${W}/keys")" ]]
+  # What a run leaves that is killed during the download is gone after the next one.
+  fake_curl() { : >"${@: -2:1}"; exit 9; }; ! (redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc")
+  [[ "$(ls -A "${W}/keys")" == k.asc.new ]]
+  fake_curl() { : >"${W}/downloaded"; : >"${@: -2:1}"; }
   SERVED=AAAA; redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"
   [[ "$(ls -A "${W}/keys")" == k.asc && "$(stat -c %a "${W}/keys/k.asc")" == 644 ]]
   rm "${W}/downloaded"; redgres_install_signing_key https://x.test/gpg AAAA "${W}/keys/k.asc"; [[ ! -e "${W}/downloaded" ]]'

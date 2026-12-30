@@ -954,9 +954,10 @@ redgres_uninstall_purge_postgresql_packages() {
   redgres_uninstall_apt_get purge -y "${pkgs[@]}"
 }
 
-# The key only when no other entry names it. ARGS: FILE KEY
+# The key only when no other entry names it, but always what a killed installation left of its
+# download. ARGS: FILE KEY
 redgres_uninstall_remove_repository() {
-  rm -f "$1"
+  rm -f "$1" "$2.new"
   grep -RqsF -- "$2" /etc/apt/sources.list /etc/apt/sources.list.d /etc/yum.repos.d || rm -f "$2"
 }
 

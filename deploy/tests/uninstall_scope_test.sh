@@ -343,7 +343,7 @@ check 'only the colours of the script are left' test "$(sed 's/\x1b\[[0-9;]*m//g
 apt_files() {
   mkdir -p "${R}"/{etc/apt/{sources.list.d,keyrings},usr/share/{keyrings,postgresql-common/pgdg}}
   : >"${R}/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc"
-  touch "${R}/usr/share/keyrings/cloudflare-main.gpg" "${R}/etc/apt/keyrings/"{docker,apt.postgresql.org}.asc
+  touch "${R}/usr/share/keyrings/cloudflare-main.gpg"{,.new} "${R}/etc/apt/keyrings/"{docker,apt.postgresql.org}.asc
   echo "Signed-By: ${R}/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc" >"${R}/etc/apt/sources.list.d/pgdg.sources"
   echo "deb [signed-by=${R}/usr/share/keyrings/cloudflare-main.gpg] https://x any main" >"${R}/etc/apt/sources.list.d/cloudflared.list"
   echo "Signed-By: ${R}/etc/apt/keyrings/docker.asc" >"${R}/etc/apt/sources.list.d/docker.sources"
@@ -359,7 +359,7 @@ for record in none installed preexisting; do
   if [[ "${record}" == preexisting ]]; then
     check 'a repository that was there before stays, with its key' kept /etc/apt/sources.list.d/{pgdg.sources,cloudflared.list} /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc /usr/share/keyrings/cloudflare-main.gpg
   else
-    check "a full uninstall removes the repositories of Redgres with their keys (record: ${record})" gone /etc/apt/sources.list.d/{pgdg.sources,cloudflared.list} /etc/apt/keyrings/apt.postgresql.org.asc /usr/share/postgresql-common /usr/share/keyrings/cloudflare-main.gpg
+    check "a full uninstall removes the repositories of Redgres with their keys (record: ${record})" gone /etc/apt/sources.list.d/{pgdg.sources,cloudflared.list} /etc/apt/keyrings/apt.postgresql.org.asc /usr/share/postgresql-common /usr/share/keyrings/cloudflare-main.gpg{,.new}
   fi
   check "that of Docker stays (${record})" kept /etc/apt/sources.list.d/docker.sources /etc/apt/keyrings/docker.asc
 done
@@ -450,7 +450,7 @@ complete() {
   printf 'c1|redgres-pgadmin|redgres\nc2|redgres-redis|redgres\n' >"${R}/containers"
   printf 'i1|redis|<none>\ni2|dpage/pgadmin4|9.17\n' >"${R}/images"
   mkdir -p "${R}/var/lib/"{docker/volumes,containerd,letsencrypt} "${R}/etc/"{docker,letsencrypt/renewal,apt/keyrings} "${R}/var/log/letsencrypt"
-  touch "${R}/var/lib/redgres-install/"{install,upgrade}.log{,.1}
+  touch "${R}/var/lib/redgres-install/"{install,upgrade}.log{,.1} "${R}/etc/apt/keyrings/docker.asc.new"
 }
 left() { [[ "$(LC_ALL=C sort -u "${R}/packages" | tr '\n' ' ')" == "$* " ]]; }
 docker_stays() {

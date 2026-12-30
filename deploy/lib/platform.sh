@@ -507,13 +507,13 @@ redgres_key_fingerprints() {
 }
 
 # Saves the key of a package repository when it is exactly the expected one and
-# nothing else. ARGS: URL FINGERPRINT FILE
+# nothing else. A run that is killed leaves FILE.new, for the next one or the uninstaller.
+# ARGS: URL FINGERPRINT FILE
 redgres_install_signing_key() {
-  local url="$1" fingerprint="$2" file="$3" tmp
+  local url="$1" fingerprint="$2" file="$3" tmp="$3.new"
   if redgres_is_rhel; then redgres_package_install gnupg2 || return 1; else redgres_package_install gpg || return 1; fi
   [[ ! -f "${file}" || "$(redgres_key_fingerprints "${file}")" != "${fingerprint}" ]] || return 0
   /usr/bin/install -d -m 0755 "$(/usr/bin/dirname "${file}")" || return 1
-  tmp="$(/usr/bin/mktemp "${file}.XXXXXX")" || return 1
   if ! /usr/bin/curl -fsSL --proto '=https' --retry 3 --retry-connrefused --max-time 30 -o "${tmp}" "${url}"; then
     redgres_log "the signing key could not be downloaded: ${url}"
   elif [[ "$(redgres_key_fingerprints "${tmp}")" != "${fingerprint}" ]]; then
