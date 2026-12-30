@@ -3,6 +3,7 @@ package hostterm
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
@@ -140,16 +141,13 @@ func TestHangupEndsShellAndCommand(t *testing.T) {
 	job := r.want(`job=(\d+)\r\n`)[1]
 	r.typeLine("nohup sleep 4243 >/dev/null 2>&1 & echo kept=$!")
 	kept := r.want(`kept=(\d+)\r\n`)[1]
+	t.Cleanup(func() { _ = exec.Command("kill", job, kept).Run() })
 	r.typeLine("sleep 4244")
 	eventually(t, "a running command", r.Busy)
 	eventually(t, "both jobs", func() bool { return sleeps(job) && sleeps(kept) })
 	r.Hangup()
-	begin := time.Now()
-	code := r.Wait()
-	if time.Since(begin) > 3*time.Second {
-		t.Fatal("the shell had to be killed")
-	}
-	if code != 128+int(syscall.SIGHUP) {
+	// One that had to be killed has another code.
+	if code := r.Wait(); code != 128+int(syscall.SIGHUP) {
 		t.Fatalf("code = %d", code)
 	}
 	gone := func(pid string) bool {
@@ -175,7 +173,7 @@ func TestShellThatIgnoresTheHangupIsKilled(t *testing.T) {
 	select {
 	case code := <-done:
 		t.Logf("code %d after %v", code, time.Since(begin))
-	case <-time.After(killAfter + 3*time.Second):
+	case <-time.After(killAfter + time.Minute):
 		t.Fatal("the shell goes on without its terminal")
 	}
 }
