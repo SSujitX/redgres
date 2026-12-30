@@ -165,6 +165,7 @@ files /etc/ld\.so\.cache	caches that the system makes again
 files (/etc/(passwd|shadow|group|gshadow|subuid|subgid)-|/var/lib/sgml-base/supercatalog\.old)	copy that the system keeps of the list before its last change
 files /etc/firewalld/zones/[^/]+\.xml\.old	copy that firewalld keeps of a zone before its last change; the zone itself is compared
 files /etc/selinux/[a-z]+/policy/policy\.[0-9]+	policy that SELinux builds again from its modules, which are compared by name
+files /etc/selinux/[a-z]+/contexts/files/file_contexts\.[A-Za-z0-9]{10}	half a list of SELinux, which its tool leaves when it is killed
 files /etc/\.(pwd\.lock|updated)	lock of the list of accounts
 files /var/\.updated	lock of the list of accounts
 files /var/lib/(systemd/(timers(/stamp-(apt|dpkg|man|fstrim|e2scrub|motd|update|logrotate|dnf|unbound|raid|plocate|systemd|fwupd|snapd|sysstat|ua|esm|mdadm|xfs|apport)[^/]*)?|random-seed|credential\.secret|catalog/database|coredump|linger|rfkill|timesync(/clock)?|network(/.*)?)|logrotate(/.*)?|private/systemd(/.*)?|plocate(/.*)?|chrony(/.*)?|NetworkManager(/.*)?|cloud(/.*)?|dhcp(/.*)?|dhclient(/.*)?|selinux(/.*)?|rsyslog(/.*)?|authselect(/.*)?|fwupd(/.*)?|snapd(/.*)?|sss(/.*)?|landscape(/.*)?|ubuntu-advantage(/.*)?|amazon(/.*)?|misc(/.*)?|initramfs-tools(/.*)?|shim-signed(/.*)?|grub(/.*)?|os-prober(/.*)?|xfsprogs(/.*)?)	what the system notes for itself

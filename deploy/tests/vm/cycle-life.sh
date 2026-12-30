@@ -68,6 +68,7 @@ cut_off() {
   power_cut 'the power goes while packages come' ./vm/life.sh cut_install made "${old}" || return 1
   step 'the installation goes on and is cut off' ./vm/life.sh cut_install unpacking "${old}" || true
   step 'it goes on, and loses the network' ./vm/life.sh unplugged "${old}" || true
+  step 'files with zeros in them, as a power cut leaves them' ./vm/life.sh hollow || true
   step 'it is cut off while PostgreSQL makes its files' ./vm/life.sh cut_install cluster "${old}" || true
   power_cut 'the power goes while images are loaded' ./vm/life.sh cut_install images "${old}" || return 1
   step 'it is cut off when the console is there' ./vm/life.sh cut_install program "${old}" || true

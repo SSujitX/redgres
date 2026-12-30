@@ -394,7 +394,10 @@ remove() {
   is 'no account of Redgres' '' "$(getent passwd | cut -d: -f1 | grep redgres; getent group | cut -d: -f1 | grep redgres)"
   is 'no firewall rule of Redgres' '' "$(firewall_rules | grep -E 'redgres|\b(8989|5432|6432|6380|8790)\b')"
   is 'the firewall is still on' on "$(firewall_is_on)"
-  is 'no Docker, because it came with Redgres' '' "$(command -v docker dockerd containerd)"
+  left="$(command -v docker dockerd containerd)"
+  is 'no Docker, because it came with Redgres' '' "${left}"
+  # It says why Docker stays.
+  [[ -z "${left}" ]] || sed 's/^/       | /' last.log
   is 'no port of Redgres' '' "$(ss -Hlnt | awk '{ print $4 }' | grep -E ':(5432|6432|6380|8790|8989|5050|5052|5540|5542)$')"
   if [[ "${ID}" == almalinux ]]; then
     is 'no package of Redgres' '' "$(rpm -qa --qf '%{NAME}\n' 'postgresql*' pgbouncer cloudflared 'docker*' 'containerd*')"

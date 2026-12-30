@@ -447,6 +447,21 @@ unplugged() {
     holds 'what a killed dnf had brought was installed once more' grep -q 'installed once more after the interruption: .*postgresql' "${record}/install.log"
 }
 
+# Which files a power cut empties is a matter of seconds. With these an installation did not go on:
+# the settings with which PostgreSQL makes a cluster, and on AlmaLinux what Docker gives firewalld.
+hollow() {
+  local file files=(/etc/postgresql-common/{createcluster.conf,root.crt})
+  [[ "${ID}" != almalinux ]] || files=(/etc/firewalld/{zones/docker,policies/docker-forwarding}.xml)
+  for file in "${files[@]}"; do
+    holds "${file##*/} says something" test -s "${file}"
+    head -c "$(stat -c %s "${file}")" /dev/zero >zeros && cat zeros >"${file}"
+  done
+  [[ "${ID}" == almalinux ]] || return 0
+  systemctl stop docker.socket docker.service
+  systemctl restart firewalld
+  holds 'with that Docker does not start' eval '! systemctl start docker'
+}
+
 # --- things of the owner, and things that nobody needs ---
 
 # Four packages that the image of the system may not have: one to forget, one of the owner, one
@@ -551,6 +566,6 @@ case "${command}" in
   begin-update) updater "$(release "$1")" ;;
   older-redis) older_redis ;;
   tunnel) connector "$1" ;;
-  picture | keep | same | again | tampered | proof | cut_install | owner_between | reloaded | onward | cut_update | woke | updated | back | full | crowded | offline | unplugged | clutter | tidy | pinned) "${command}" "$@" ;;
+  picture | keep | same | again | tampered | proof | cut_install | owner_between | reloaded | onward | cut_update | woke | updated | back | full | crowded | offline | unplugged | hollow | clutter | tidy | pinned) "${command}" "$@" ;;
   *) exit 2 ;;
 esac
