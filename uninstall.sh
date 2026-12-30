@@ -1544,6 +1544,15 @@ redgres_uninstall_docker_was_going() {
     [[ -z "$(find "${data}/image" "${1:-}/var/lib/containerd/io.containerd.content.v1.content" -type f -newer "${mark}" -path '*/sha256/*' -print -quit 2>/dev/null)" ]]
 }
 
+# True when Docker came with an installation that was cut off before Docker ran for the first
+# time. So it does not answer, and there is nothing in it. ARGS: [ROOT]
+redgres_uninstall_docker_never_ran() {
+  [[ ! -e "${1:-}/etc/docker/daemon.json" ]] &&
+    grep -Eq '^(docker|containerd)' < <(redgres_uninstall_brought "${1:-}") &&
+    [[ -z "$(find -H "${1:-}/var/lib/docker" -mindepth 1 -print -quit 2>/dev/null)" ]] &&
+    [[ -z "$(find "${1:-}/var/lib/containerd/io.containerd.content.v1.content" -type f -print -quit 2>/dev/null)" ]]
+}
+
 # What happens to Docker. Sets UNINSTALL_DOCKER: remove, none (not here), foreign (it was here
 # first), old (nobody wrote down what was here first), used, or silent (it does not answer).
 # ARGS: [ROOT]
@@ -1552,7 +1561,7 @@ redgres_uninstall_plan_docker() {
   UNINSTALL_DOCKER_OTHERS=''
   UNINSTALL_DOCKER=none
   if ! command -v docker >/dev/null 2>&1; then
-    ! redgres_uninstall_docker_was_going "${1:-}" || UNINSTALL_DOCKER=remove
+    ! { redgres_uninstall_docker_was_going "${1:-}" || redgres_uninstall_docker_never_ran "${1:-}"; } || UNINSTALL_DOCKER=remove
     return 0
   fi
   if ! redgres_uninstall_has_record "${1:-}"; then
@@ -1567,7 +1576,7 @@ redgres_uninstall_plan_docker() {
   grep -Eq '^docker(\.io|-ce)$' < <(redgres_uninstall_brought "${1:-}") || return 0
   UNINSTALL_DOCKER=remove
   if ! others="$(redgres_uninstall_docker_others | redgres_uninstall_plain)"; then
-    redgres_uninstall_docker_was_going "${1:-}" || UNINSTALL_DOCKER=silent
+    redgres_uninstall_docker_was_going "${1:-}" || redgres_uninstall_docker_never_ran "${1:-}" || UNINSTALL_DOCKER=silent
     return 0
   fi
   [[ -n "${others}" ]] || return 0
@@ -1812,6 +1821,10 @@ redgres_uninstall_clean_after_packages() {
     done
     redgres_uninstall_forget_docker_zone
     rm -rf /run/docker /run/containerd /run/docker.sock 2>/dev/null || true
+  fi
+  # Also when the installation was cut off before the first package came from there.
+  if ! redgres_uninstall_pkg_installed docker.io && ! redgres_uninstall_pkg_installed docker-ce &&
+    { redgres_uninstall_file_is_root_only "${STATE_ROOT}/docker-goes" || [[ "$(redgres_uninstall_record_value "${STATE_ROOT}/journal" state)" == incomplete ]]; }; then
     ! redgres_uninstall_is_new /etc/apt/sources.list.d/docker.sources ||
       redgres_uninstall_remove_repository /etc/apt/sources.list.d/docker.sources /etc/apt/keyrings/docker.asc
     ! redgres_uninstall_is_new /etc/yum.repos.d/docker-ce.repo ||
@@ -3795,10 +3808,11 @@ step_programs() {
   # Again, because something can have changed since the question.
   redgres_uninstall_plan_docker
   redgres_uninstall_plan_packages
-  if [[ "${UNINSTALL_DOCKER}" == remove && " ${UNINSTALL_PACKAGES[*]-} " =~ \ docker(\.io|-ce)\  ]]; then
+  if [[ "${UNINSTALL_DOCKER}" == remove && " ${UNINSTALL_PACKAGES[*]-} " =~ \ (docker(\.io|-ce)|containerd(\.io)?)\  ]]; then
     # For a run that is cut off: without Docker nobody could tell later whose data this is.
     (umask 077 && : >"${STATE_ROOT}/docker-goes")
-    redgres_uninstall_stop_docker
+    # When it never ran, somebody else turned forwarding on.
+    redgres_uninstall_docker_never_ran || redgres_uninstall_stop_docker
   elif [[ "${UNINSTALL_DOCKER}" != remove ]]; then
     rm -f "${STATE_ROOT}/docker-goes"
   fi
