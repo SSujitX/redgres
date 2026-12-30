@@ -1640,7 +1640,7 @@ it("asks for no password on an address that others can read along", async () => 
 
 /* -------------------------------------------------------- To bring back */
 
-const file = new File([new Uint8Array(20)], "redgres-db1-2026-12-14.age");
+const file = new File(["0123456789".repeat(2)], "redgres-db1-2026-12-14.age");
 const nowDoing = () => text(screen.getByRole("region", { name: "What the server does now" }));
 
 it("sends a file in pieces and opens it with its password", async () => {
@@ -1659,7 +1659,7 @@ it("sends a file in pieces and opens it with its password", async () => {
   await confirm("Upload");
   await settle(500);
   expect(sent.map(({ method, path }) => `${method} ${path}`)).toEqual(["POST /file", `PUT /file/${id}?offset=0`, `POST /file/${id}/open`]);
-  expect(sent[0].body).toEqual({ name: file.name, size_bytes: 20 });
+  expect(sent[0].body).toEqual({ name: file.name, size_bytes: 20, begins: btoa("0123456789".repeat(2)) });
   expect(sent[2].body).toEqual({ file_password: "the password of the file", owner_password: "owner pw" });
   expect(nowDoing()).toMatch(/^Checking redgres-db1-2026-12-14\.age/);
 
@@ -1675,6 +1675,7 @@ it("goes on with a file after the page was loaded again", async () => {
   expect(screen.getByText("Choose the same file again, and it goes on where it stopped. What is here is removed after a day.")).toBeInTheDocument();
   press("Choose the file");
   expect(dialog()).toHaveAccessibleName("Go on with this file");
+  expect(text(dialog())).toContain("The same backup downloaded a second time is another file, and is uploaded from the beginning.");
   fireEvent.change(within(dialog()).getByLabelText("File"), { target: { files: [new File(["x"], "other.age")] } });
   expect(dialog()).toHaveTextContent("This is another file, so it is uploaded from the beginning.");
   await confirm("Cancel");

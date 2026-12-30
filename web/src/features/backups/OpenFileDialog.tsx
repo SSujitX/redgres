@@ -63,7 +63,8 @@ export default function OpenFileDialog({ file, csrf, go, onStarted, ...rest }: O
           </>
         ) : goesOn ? (
           <>
-            Choose <span className="identifier">{displayText(goesOn.name)}</span> again. It goes on where it stopped.
+            Choose <span className="identifier">{displayText(goesOn.name)}</span> again, and it goes on where it stopped. The same backup downloaded a second
+            time is another file, and is uploaded from the beginning.
           </>
         ) : (
           "A file that you downloaded here or on another server. It then stands in the list for a week, and you can restore from it."

@@ -27,8 +27,8 @@ import (
 // older than what this release brings, and with the images of this release. They need
 // root, /usr/bin/docker and an engine that nobody else needs (docs/TESTING.md).
 const (
-	redis82 = "redis:8.2.9"
-	redis88 = "redis:8.8.2"
+	redis82 = "redis:8.2.9@sha256:66b7f4c2f3c6ef1b298bbd7b13c806bc6f71e61f1136a4f58710daf2cb053b21"
+	redis88 = "redis:8.8.2@sha256:5d8b44c11651c3b5ab51357ecf38104737026837e7b6ce05dc7de326e3358e8a"
 
 	livePassword = "p\"w \\ü 'x"
 )

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Build a Redgres application release tarball + adjacent SHA256SUMS (OPS-005).
+# Build a Redgres application release tarball, the list of its parts and their SHA256SUMS (OPS-005, NFR-007).
 # Usage (from repository root, Linux/amd64 CI or cross-compile):
 #   ./deploy/build-release.sh [VERSION]
 # When VERSION is omitted, reads the root VERSION file (required for releases).
-# Emits dist/release/redgres_${VERSION}_linux_amd64.tar.gz and SHA256SUMS.
+# Emits dist/release/redgres_${VERSION}_linux_amd64.tar.gz, redgres_${VERSION}_sbom.cdx.json and SHA256SUMS.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,6 +27,7 @@ if [[ ! "${VERSION_FILE}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9._-]+)?$ ]]; 
 fi
 
 ASSET="redgres_${VERSION_FILE}_linux_amd64.tar.gz"
+PARTS="redgres_${VERSION_FILE}_sbom.cdx.json"
 OUT_DIR="${ROOT}/dist/release"
 STAGE="${OUT_DIR}/stage"
 LDFLAGS="-s -w -X github.com/SSujitX/redgres/internal/buildinfo.Version=${VERSION_FILE}"
@@ -56,12 +57,20 @@ find "${STAGE}/installer/lib" -type f -name '*.sh' -exec chmod 0644 {} +
 find "${STAGE}/installer/systemd" -type f -exec chmod 0644 {} +
 find "${STAGE}/installer/systemd" -type f -name '*.sh' -exec chmod 0755 {} +
 
+echo "Listing the parts and their licences..."
+go run ./cmd/parts -program "${STAGE}/redgres" -version "${VERSION_FILE}" \
+  -sbom "${OUT_DIR}/${PARTS}" -notices "${STAGE}/installer/THIRD_PARTY_NOTICES.txt"
+cp LICENSE "${STAGE}/installer/LICENSE"
+chmod 0644 "${STAGE}/installer/LICENSE" "${STAGE}/installer/THIRD_PARTY_NOTICES.txt" "${OUT_DIR}/${PARTS}"
+
 tar -C "${STAGE}" -czf "${OUT_DIR}/${ASSET}" redgres VERSION installer
 (
   cd "${OUT_DIR}"
-  sha256sum "${ASSET}" | awk '{print tolower($1) "  " $2}' >SHA256SUMS
+  # The archive stays the first line.
+  sha256sum "${ASSET}" "${PARTS}" | awk '{print tolower($1) "  " $2}' >SHA256SUMS
 )
 
 echo "Wrote ${OUT_DIR}/${ASSET}"
+echo "Wrote ${OUT_DIR}/${PARTS}"
 echo "Wrote ${OUT_DIR}/SHA256SUMS"
 cat "${OUT_DIR}/SHA256SUMS"

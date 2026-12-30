@@ -31,6 +31,6 @@ bash deploy/tests/run.sh
 
 `redgres-copies.socket` starts the root helper that sends backups to another place ([ADR-030](../docs/decisions/ADR-030-copies-away-from-the-server.md)), on full-stack hosts. It does nothing until the owner chose one.
 
-Release packaging: root `VERSION` (X.Y.Z) is the product version. `scripts/set-version.sh` / `scripts/sync-version.sh` write `VERSION` and sync `web/package.json`. `deploy/build-release.sh` emits `dist/release/redgres_<ver>_linux_amd64.tar.gz` + `SHA256SUMS` (binary stamped via `internal/buildinfo`). GitHub Actions workflow `release` (workflow_dispatch) commits VERSION, tags `vX.Y.Z`, and uploads those assets to the GitHub Release for `install.sh` / `upgrade.sh`.
+Release packaging: root `VERSION` (X.Y.Z) is the product version. `scripts/set-version.sh` / `scripts/sync-version.sh` write `VERSION` and sync `web/package.json`. `deploy/build-release.sh` emits `dist/release/redgres_<ver>_linux_amd64.tar.gz`, `redgres_<ver>_sbom.cdx.json` (the parts of the program and their licences, from `cmd/parts`) + `SHA256SUMS` (binary stamped via `internal/buildinfo`). GitHub Actions workflow `release` (workflow_dispatch) commits VERSION, tags `vX.Y.Z`, and uploads those assets to the GitHub Release for `install.sh` / `upgrade.sh`.
 
 Do not paste legacy A-to-Z runbooks here. Exact package/image mutation pins, Cloudflare, DNS, and live Ubuntu rehearsal are later slices.

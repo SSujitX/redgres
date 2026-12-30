@@ -385,15 +385,15 @@ main {
 }
 
 /* Beside the words only the page itself shows, without the menu that is the same everywhere. The link opens all of it.
-   The pictures are 1440 by 900, overview and activity higher, and 390 by 844. How much of the height shows is chosen so that no line is cut in half. */
+   The pictures are 1440 by 900 or higher, and 390 by 844. How much of the height shows is chosen so that no line is cut in half. */
 .row .shot {
   --tall: 838;
   --tall-phone: 650;
 }
 
 .row .shot-database {
-  --tall: 598;
-  --tall-phone: 686;
+  --tall: 660;
+  --tall-phone: 713;
 }
 
 .row .shot-rows {
@@ -420,7 +420,7 @@ main {
 }
 
 .row .shot-stats {
-  --tall: 770;
+  --tall: 940;
   --tall-phone: 735;
 }
 
@@ -446,6 +446,16 @@ main {
   --tall: 787;
 }
 
+.row .shot-updates {
+  --tall: 773;
+  --tall-phone: 676;
+}
+
+.row .shot-domain {
+  --tall: 650;
+  --tall-phone: 692;
+}
+
 @media (min-width: 600px) {
   .shot-overview {
     aspect-ratio: 1440 / 860;
@@ -460,11 +470,21 @@ main {
     max-width: none;
     margin: calc(-100% * 62 / 1174) 0 0 calc(-100% * 256 / 1174);
   }
+
+  /* The first page has no menu to leave out. */
+  .row .shot-setup {
+    aspect-ratio: 1440 / 900;
+  }
+
+  .row .shot-setup img {
+    width: 100%;
+    margin: 0;
+  }
 }
 
 @media (max-width: 599px) {
   .shot-overview {
-    aspect-ratio: 390 / 799;
+    aspect-ratio: 390 / 806;
   }
 
   .row .shot {
@@ -473,6 +493,14 @@ main {
 
   .row .shot img {
     margin-top: calc(-100% * 56 / 390);
+  }
+
+  .row .shot-setup {
+    aspect-ratio: 390 / 636;
+  }
+
+  .row .shot-setup img {
+    margin-top: 0;
   }
 }
 

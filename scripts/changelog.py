@@ -150,7 +150,7 @@ def notes(version, tag, previous=""):
         "---", "", "### Install", "", "Everything on a new server:", "",
         "```bash", f"curl -fsSL {RAW}/install.sh | sudo bash", "```", "", "Update a server that has Redgres:", "",
         "```bash", f"curl -fsSL {RAW}/upgrade.sh | sudo bash", "```", "",
-        f"[All releases](https://redgres.com/changelog/) · `redgres_{version}_linux_amd64.tar.gz` and `SHA256SUMS` are below.",
+        f"[All releases](https://redgres.com/changelog/) · `redgres_{version}_linux_amd64.tar.gz`, the list of its parts (`redgres_{version}_sbom.cdx.json`) and `SHA256SUMS` are below.",
     ]
     made = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "-q", "--verify", f"refs/tags/{tag}"], capture_output=True).returncode == 0
     kinds = commits(previous, tag if made else "HEAD")

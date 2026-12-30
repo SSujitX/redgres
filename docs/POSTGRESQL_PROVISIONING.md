@@ -1,6 +1,6 @@
 # PostgreSQL provisioning, adoption, extensions, and PgBouncer
 
-Status: target contract. No package, extension, or service is supported until its exact release artifact and applicable PostgreSQL-major job pass the release gates.
+Status: built for a new PostgreSQL that the installer brings, with PgBouncer and the 27 extensions of the console. Taking over a PostgreSQL that exists, and a plan for extensions in the installer, are a target: the installer refuses both. What is supported stands in [COMPATIBILITY.md](COMPATIBILITY.md).
 
 This document is the canonical PostgreSQL host-lifecycle contract for Redgres. It separates four operations that must never be confused:
 
@@ -20,7 +20,7 @@ PostgreSQL and PgBouncer are selected independently.
 | PostgreSQL | `existing` | Adopt a PostgreSQL cluster already installed on this server. | Inventory and preserve; no `initdb`, major upgrade, package-source replacement, restart, or extension mutation. |
 | PostgreSQL | `fresh` | Install a supported PostgreSQL major and create a new cluster on this server. | Refuse if a conflicting/non-empty cluster or data directory exists. |
 | PgBouncer | `existing` | Adopt an existing PgBouncer service. | Inventory version/config/listener/pool behavior; preserve until an explicit plan is approved. |
-| PgBouncer | `fresh` | Install the release-pinned PgBouncer package and configure a new service. | Refuse unexplained listener/config conflicts; verify direct and pooled paths independently. |
+| PgBouncer | `fresh` | Install the newest PgBouncer package of the PostgreSQL project, not below the lowest tested version ([COMPATIBILITY.md](COMPATIBILITY.md#2-target-matrix)), and configure a new service. | Refuse unexplained listener/config conflicts; verify direct and pooled paths independently. |
 | PgBouncer | `disabled` | Do not provide a pooled endpoint. | Development/test only unless the release profile explicitly permits it; never advertise port 6432. |
 
 Production installation must use PostgreSQL `existing` or `fresh`. It must use PgBouncer `existing` or `fresh` when pooled URLs are enabled. Redgres administrative SQL, migrations, extension DDL, backups, and health checks use the direct PostgreSQL path, never PgBouncer.
@@ -51,7 +51,7 @@ Fresh mode performs these stages:
 
 1. verify the system and architecture and confirm that no existing data-bearing cluster or conflicting data directory will be touched;
 2. configure a reviewed package source and key only when needed;
-3. resolve the selected supported major to exact release-pinned PostgreSQL server, client, and contrib packages;
+3. resolve the selected supported major to the exact version of the PostgreSQL server, client, and contrib packages that the PostgreSQL project offers, install that one and write it down;
 4. create one named cluster with explicit data/config paths, encoding UTF-8 and locale `C.UTF-8` (never the language of the shell that runs the installer), and record its system identifier;
 5. apply the TLS, SCRAM, protected-role, listener and backup baseline before opening public firewall rules, and the memory and the limits for many websites ([ADR-033](decisions/ADR-033-limits-for-many-websites.md));
 6. install only extension packages selected by the operator and supported by the release manifest;

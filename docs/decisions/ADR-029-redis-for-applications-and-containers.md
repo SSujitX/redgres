@@ -85,7 +85,7 @@ Tried with the real library against a user of the preset `app` on 8.2.13. Those 
 
 ## Addition of 30 December 2026: the libraries run
 
-Until then the integration tests sent the commands that the libraries were known to send. Now `scripts/redis-libraries-check.sh`, the job `libraries` of `ci.yml`, builds a small program with each real library and lets it work as a user that Redgres made, with the preset `app` and the setting from the table, against 8.2.13, 8.8.6 and 8.12.2:
+Until then the integration tests sent the commands that the libraries were known to send. Now `scripts/redis-libraries-check.sh`, the job `libraries` of `servers.yml`, builds a small program with each real library and lets it work as a user that Redgres made, with the preset `app` and the setting from the table, against 8.2.13, 8.8.6 and 8.12.2:
 
 | Program | What it does |
 |---|---|

@@ -4,7 +4,7 @@ Where the installer puts what, and who may reach it. What passed on a real host 
 
 ## 1. Supported production profile
 
-- Ubuntu Server 24.04 LTS (production profile). The installer also accepts Ubuntu 22.04 and 26.04, Debian 12 and 13 and AlmaLinux 9 and 10; which of them passed the rehearsal is in [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems); none of these is production-supported until §6 there.
+- Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, or AlmaLinux 9 or 10, on amd64. What each of them passed is in [COMPATIBILITY.md](COMPATIBILITY.md#operating-systems).
 - systemd for Redgres, a selected supported PostgreSQL release (17, 18 or 19), PgBouncer, cloudflared, timers, and log lifecycle.
 - Docker Engine + Compose plugin for a selected supported Redis release (8.12 or 8.2; 8.8 on servers that have it) and optional Redis Insight.
 - PostgreSQL and PgBouncer host-native to preserve existing cluster integration and simplify direct backup/recovery.
@@ -29,11 +29,13 @@ PostgreSQL may be safely adopted when already installed or provisioned fresh on 
 ├── redgres.env                  # settings without secrets
 ├── postgres.pass, redis.pass, redis.url
 ├── pgadmin/                     # for root and Docker
+├── redisinsight/                # the script that opens the socket of Redis Insight
 └── secrets/                     # key of the vault
 
 /var/lib/redgres/
 ├── redgres.db                   # SQLite state
 ├── redis/, pgadmin/, redisinsight/  # data of the containers
+├── redisinsight-door/           # the socket through which the console reaches Redis Insight
 ├── secrets/                     # Cloudflare tokens, the pgAdmin login, the key of the second step, where alerts go
 └── backups/                     # backup sets, see BACKUP_RECOVERY.md
     └── sets/<id>/
@@ -57,6 +59,9 @@ What the installer sets:
 | `/etc/postgresql/*/main/redgres-*.pem` | `postgres:postgres` `0644`/`0600` | Files PostgreSQL reload can re-read |
 | `redgres.env` | `root:redgres 0660` | Mutable non-secret application settings only; never a trust source for privileged credential selection |
 | `/etc/redgres/pgadmin` | `root:root 0700` | What root and Docker read for pgAdmin: its two passwords, the secret of the console, the hook that prints the master password, the environment file for Docker Compose |
+| `/etc/redgres/redisinsight/door.js` | `root:root 0644` | The script that Redis Insight loads first and that opens its socket; no secret. Every update writes it again |
+| `/var/lib/redgres/redisinsight` | `5540:1000 0700` | Data of Redis Insight, with the passwords that are saved in it |
+| `/var/lib/redgres/redisinsight-door` | `5540:redgres 0750` | The socket of Redis Insight, the only way to it |
 | `/var/lib/redgres` | `root:redgres 1770` next to containers, `redgres:redgres 0750` without | State of the console. The sticky bit keeps the web process from exchanging the folders of the containers |
 | `/var/lib/redgres/secrets` | `redgres:redgres 0700` | Cloudflare tokens, the token of the tunnel, copies of the pgAdmin login and of the secret of the console, what opens the key of the second step at sign-in; files `0600` |
 | `/var/lib/redgres-tls` | `root:root 0755` | Results of the certificate job (`0644`) and its own copy of the DNS token (`0600`) |
@@ -117,7 +122,7 @@ SELinux stays enforcing. Redgres sets no rule and no exception: its files have t
 | PgBouncer | systemd | `127.0.0.1:6432` |
 | Redis 8.2, 8.8 or 8.12, without TLS | Docker | `127.0.0.1:6380`; for containers of this server `redgres-redis:6379` on the internal Docker network `redgres` |
 | pgAdmin | Docker | `127.0.0.1:5052` |
-| Redis Insight | Docker | `127.0.0.1:5542` |
+| Redis Insight | Docker | no port; the Unix socket `/var/lib/redgres/redisinsight-door/http.sock`, for the console only ([ADR-014](decisions/ADR-014-expert-tool-launch.md)) |
 | cloudflared | systemd | outbound tunnel, no listener |
 
 The installer opens no database port, also not after a domain is connected.
@@ -141,7 +146,9 @@ Ports are discovered and checked before installation. The installer fails on une
 
 ## 4. Release model
 
-A release is `redgres_<version>_linux_amd64.tar.gz` and `SHA256SUMS` next to it. It holds the program, `VERSION` and the installer of that version. Releases are not signed.
+A release is `redgres_<version>_linux_amd64.tar.gz`, the list of its parts and `SHA256SUMS`, which has a line for both. The archive holds the program, `VERSION` and the installer of that version, and the licence of Redgres and those of its parts (`installer/LICENSE`, `installer/THIRD_PARTY_NOTICES.txt`). Releases are not signed.
+
+The list, `redgres_<version>_sbom.cdx.json`, is CycloneDX 1.6 and is what scanners read: every Go module in the program and Go itself, every package in the page, and what is copied into the repository, each with its version and licence, and with the checksum that `go.sum` or `web/bun.lock` has for it. `cmd/parts` makes it from the built program and `web/bun.lock`, and the same program gives the same list. It stops the build when a part has no licence, one it does not know, or one that is not in the list in `cmd/parts/licences.go`. Nothing on a server needs the list, so the installer and `upgrade.sh` do not download it.
 
 An update checks the sum, unpacks into a new folder, switches `current` in one step, restarts and asks for the health. The program applies the migrations of SQLite when it starts. When the new version does not become healthy, the update goes back by itself. The running release and the two before it are kept; a successful update removes older ones.
 

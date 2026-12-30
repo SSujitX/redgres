@@ -2809,7 +2809,8 @@ cp -r "/mnt/redgres-$1" source
 cd source
 bash deploy/build-release.sh "$2" 3>&-
 cd dist/release
-cat SHA256SUMS "redgres_$2_linux_amd64.tar.gz" >&3
+# The line of the archive, and the archive. A release has more files beside it.
+{ grep -F "  redgres_$2_linux_amd64.tar.gz" SHA256SUMS || :; cat "redgres_$2_linux_amd64.tar.gz"; } >&3
 BUILD
 }
 

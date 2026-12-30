@@ -44,6 +44,21 @@ func once(now func() bool, do func()) (happened func() bool) {
 // still meanwhile, with its session open.
 func (h *liveHost) inTheMiddle(option string, do func()) (happened func() bool) {
 	stop, over := make(chan struct{}), make(chan bool, 1)
+	// It is there for some hundredths of a second, which is not enough to look at all programs of
+	// a server.
+	old := map[string]bool{}
+	running := func() (paths []string) {
+		all, _ := os.ReadDir("/proc")
+		for _, entry := range all {
+			if name := entry.Name(); name[0] >= '1' && name[0] <= '9' && !old[name] {
+				paths = append(paths, "/proc/"+name)
+			}
+		}
+		return paths
+	}
+	for _, path := range running() {
+		old[filepath.Base(path)] = true
+	}
 	go func() {
 		yes := false
 		defer func() { over <- yes }()
@@ -53,17 +68,25 @@ func (h *liveHost) inTheMiddle(option string, do func()) (happened func() bool) 
 				return
 			case <-time.After(time.Millisecond):
 			}
-			comms, _ := filepath.Glob("/proc/[0-9]*/comm")
-			for _, comm := range comms {
-				if raw, _ := os.ReadFile(comm); yes || string(raw) != "pg_restore\n" {
+			for _, path := range running() {
+				if raw, _ := os.ReadFile(path + "/comm"); yes || string(raw) != "pg_restore\n" {
 					continue
 				}
-				if raw, _ := os.ReadFile(filepath.Join(filepath.Dir(comm), "cmdline")); !bytes.Contains(raw, []byte("\x00"+option+"\x00")) {
+				if raw, _ := os.ReadFile(path + "/cmdline"); !bytes.Contains(raw, []byte("\x00"+option+"\x00")) {
 					continue
 				}
-				if pid, err := strconv.Atoi(filepath.Base(filepath.Dir(comm))); err == nil && syscall.Kill(pid, syscall.SIGSTOP) == nil {
+				pid, err := strconv.Atoi(filepath.Base(path))
+				if err != nil {
+					continue
+				}
+				// A small database is through in a moment, so it gets no more than one at a time.
+				for syscall.Kill(pid, syscall.SIGSTOP) == nil {
 					yes = h.hasSession(do)
 					_ = syscall.Kill(pid, syscall.SIGCONT)
+					if yes {
+						break
+					}
+					time.Sleep(time.Millisecond)
 				}
 			}
 		}
