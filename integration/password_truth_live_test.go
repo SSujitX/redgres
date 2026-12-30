@@ -341,6 +341,16 @@ func TestLivePasswordChangedByHand(t *testing.T) {
 	}
 	shows("rotated")
 
+	// A new password would not help here, so nobody is told to make one.
+	mustExec(t, live.super, "ALTER ROLE "+role+" VALID UNTIL '2020-01-01'")
+	for who, reveal := range reveals {
+		if status, raw := reveal(); status != http.StatusConflict || !strings.Contains(raw, "VALID UNTIL") || strings.Contains(raw, "Rotate") {
+			t.Fatalf("%s: %d", who, status)
+		}
+	}
+	mustExec(t, live.super, "ALTER ROLE "+role+" VALID UNTIL 'infinity'")
+	shows("without an end")
+
 	// None of these says anything against the password.
 	for _, change := range []struct{ do, undo string }{
 		{"ALTER ROLE " + role + " NOLOGIN", "ALTER ROLE " + role + " LOGIN"},

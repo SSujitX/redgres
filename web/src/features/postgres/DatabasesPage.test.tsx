@@ -278,6 +278,15 @@ describe("a saved password that PostgreSQL does not take", () => {
     expect(writeText).not.toHaveBeenCalled();
   });
 
+  it("has no such way where a new password does not help", async () => {
+    const ended = "PostgreSQL refuses every password of shop_app, because the date that was set as its end (VALID UNTIL) has passed.";
+    stubApi((url) => (url.endsWith("/connection/reveal") ? Response.json({ error: { code: "conflict", message: ended } }, { status: 409 }) : undefined));
+    const details = await openShop();
+    fireEvent.click(within(details).getByRole("button", { name: "Reveal" }));
+    expect(await within(details).findByRole("alert")).toHaveTextContent(ended);
+    expect(within(details).queryByRole("button", { name: "Rotate now" })).not.toBeInTheDocument();
+  });
+
   it("stays the same when the rotation fails, and the page says that nothing was changed", async () => {
     const failed = "PostgreSQL did not save a new password, so nothing was changed.";
     stubOutdated(() => Response.json({ error: { code: "dependency_unavailable", message: failed } }, { status: 503 }));

@@ -96,6 +96,17 @@ func TestServiceRevealNeverShowsAnotherPassword(t *testing.T) {
 	}
 }
 
+func TestServiceRevealNamesAnEndDate(t *testing.T) {
+	fx := loadPython49(t)
+	cat := revealCatalog(t, fx)
+	cat.TryPasswordErr = errPasswordEnded
+	_, err := revealService(t, cat, fx).Reveal(context.Background(), "project_a")
+	var refused LoginRefused
+	if !errors.As(err, &refused) || !strings.Contains(refused.Message, "VALID UNTIL") || strings.Contains(refused.Message, "Rotate") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // PostgreSQL may be full, or let everybody in without a password. Then the saved one is
 // shown, and the answer says that nobody looked.
 func TestServiceRevealSaysWhenItCouldNotCheck(t *testing.T) {

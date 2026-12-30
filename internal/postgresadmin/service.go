@@ -238,6 +238,9 @@ func (s *Service) Reveal(ctx context.Context, name string) (RevealedConnection, 
 		}
 		login := ProjectLogin{Database: row.Name, Role: row.Owner, Password: string(plain)}
 		err = s.catalog.TryPassword(ctx, login)
+		if errors.Is(err, errPasswordEnded) {
+			return RevealedConnection{}, passwordEnded(row.Owner)
+		}
 		if errors.Is(err, errPasswordRefused) {
 			// A rotation may have ended since the vault was read, so look again.
 			refused = token

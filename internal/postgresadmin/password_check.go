@@ -8,8 +8,16 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// errPasswordRefused is the answer of PostgreSQL to a password that is not the one of the role.
-var errPasswordRefused = errors.New("password refused")
+var (
+	// errPasswordRefused is the answer of PostgreSQL to a password that is not the one of the role.
+	errPasswordRefused = errors.New("password refused")
+	// errPasswordEnded: it gives the same answer to every password of a role past its VALID UNTIL.
+	errPasswordEnded = errors.New("password past its end date")
+)
+
+func passwordEnded(owner string) LoginRefused {
+	return LoginRefused{Message: "PostgreSQL refuses every password of " + owner + ", because the date that was set as its end (VALID UNTIL) has passed. A new password does not change the date, so set another one in psql."}
+}
 
 func passwordOutdated(row CatalogRow) LoginRefused {
 	message := "The password that Redgres saved for " + row.Owner + " is no longer the one that PostgreSQL has, so it is not shown. "
@@ -19,9 +27,11 @@ func passwordOutdated(row CatalogRow) LoginRefused {
 	return LoginRefused{Message: message + "Rotate the password to get one that works."}
 }
 
+const passwordEndedSQL = `SELECT COALESCE(rolvaliduntil < now(), false) FROM pg_roles WHERE rolname = $1`
+
 // TryPassword signs in as the role, like its applications, and closes at once. The console
 // may not read the passwords of PostgreSQL, so nothing else can tell whether a saved one
-// still works. Any other error than errPasswordRefused means that nobody knows.
+// still works. Any other error than the two above means that nobody knows.
 func (c PoolCatalog) TryPassword(ctx context.Context, login ProjectLogin) error {
 	if c.pool == nil {
 		return ErrUnavailable
@@ -34,7 +44,12 @@ func (c PoolCatalog) TryPassword(ctx context.Context, login ProjectLogin) error 
 	defer cancel()
 	conn, err := pgx.ConnectConfig(connectCtx, connCfg)
 	if err != nil {
-		return passwordAnswer(err)
+		err = passwordAnswer(err)
+		var ended bool
+		if errors.Is(err, errPasswordRefused) && c.pool.QueryRow(ctx, passwordEndedSQL, login.Role).Scan(&ended) == nil && ended {
+			return errPasswordEnded
+		}
+		return err
 	}
 	closeConn(conn)
 	return nil

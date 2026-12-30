@@ -189,7 +189,7 @@ export default function DatabasesPage({
   const [ticketRotateWarning, setTicketRotateWarning] = useState(false);
   const [revealing, setRevealing] = useState(false);
   const [revealError, setRevealError] = useState("");
-  /** What the server said about a saved password that PostgreSQL refuses. */
+  /** What the server said when only a new password helps. */
   const [outdated, setOutdated] = useState("");
   const [copying, setCopying] = useState(false);
   /** The URL that is in the clipboard now, so its button can say so. Never the value. */
@@ -513,7 +513,7 @@ export default function DatabasesPage({
     if (!shown) {
       const reason = result.status === 401 ? sessionExpired : result.status === 404 ? passwordGone : errorMessage(result.body, noAnswer);
       setRevealError(reason);
-      setOutdated(result.status === 409 ? reason : "");
+      setOutdated(result.status === 409 && reason.includes("Rotate") ? reason : "");
     }
     return shown;
   }
