@@ -1154,7 +1154,8 @@ const { isMainThread } = require('worker_threads');
 
 const socket = '/run/redgres/http.sock';
 
-if (isMainThread) {
+// Any other Node in the container would take the socket away from Redis Insight, which is number 1.
+if (process.pid === 1 && isMainThread) {
   // Its files are for its group, too, which is the account of an older version, and for nobody else.
   process.umask(0o007);
   // The one of the last start is still there, and nothing can listen on it again.

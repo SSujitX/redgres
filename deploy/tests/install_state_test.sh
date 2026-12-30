@@ -153,7 +153,7 @@ t 'its script hands on every byte, also to a console that reads slowly' '
   # Redis Insight runs with Node, and most computers do not have it. The runners of GitHub do.
   command -v node >/dev/null || { [[ -z "${GITHUB_ACTIONS:-}" ]]; exit; }
   port="$(python3 -c "import socket; print(socket.create_server((\"127.0.0.1\", 0)).getsockname()[1])")"
-  redgres_redisinsight_door | sed "s#/run/redgres/http.sock#${W}/http.sock#; s/5540/${port}/" >"${W}/door.js"; echo "of the last start" >"${W}/http.sock"
+  redgres_redisinsight_door | sed "s#/run/redgres/http.sock#${W}/http.sock#; s/5540/${port}/; s/process.pid === 1/true/" >"${W}/door.js"; echo "of the last start" >"${W}/http.sock"
   node --require="${W}/door.js" -e "setInterval(() => {}, 1000)" & trap "kill $!" EXIT
   python3 - "${W}/http.sock" "${port}" <<\PY
 import os, socket, sys, threading, time
