@@ -3819,7 +3819,8 @@ step_containers() {
     [[ -z "${networks}" ]] || docker network rm ${networks} 2>/dev/null || true
   }
   containers="$(redgres_docker_containers || true)"
-  [[ -n "${containers}" ]] || return 0
+  # Docker cannot remove one whose files a power cut took. It goes with Docker and its folder.
+  [[ -n "${containers}" && "${UNINSTALL_DOCKER}" != remove ]] || return 0
   redgres_uninstall_note 'A container of Redgres could not be removed. Look at: docker ps -a'
   return 1
 }

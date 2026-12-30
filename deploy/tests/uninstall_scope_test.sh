@@ -693,6 +693,19 @@ for case in command answer image; do
   fi
 done
 
+# A power cut took the files of a container, so Docker cannot remove it.
+for case in goes stays; do
+  complete "record-container-lost-${case}"
+  : >"${R}/rm-fails"
+  [[ "${case}" == goes ]] || echo 'c9|shop|shop' >>"${R}/containers"
+  uninstall -y
+  if [[ "${case}" == goes ]]; then
+    check 'a container that Docker cannot remove goes with Docker' eval 'left bash && gone /var/lib/docker && [[ "${rc}" -eq 0 ]] && not_printed "could not be removed"'
+  else
+    check 'it is a failure when Docker stays for others' eval 'docker_stays && [[ "${rc}" -eq 1 ]] && printed "A container of Redgres could not be removed"'
+  fi
+done
+
 # Killed after apt had told dpkg what goes.
 complete record-purge-begun
 echo purge >"${R}/want"
