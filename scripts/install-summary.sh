@@ -826,6 +826,27 @@ redgres_ensure_app_identity() {
   chmod 750 /etc/redgres
 }
 
+# ARGS: MARKER, in the sticky folder of root. The console writes "the setup address is closed for
+# good" as its own file, and before 1.6.3 it stayed that way: a console that was taken over could
+# delete it and have the port opened again (ADR-038). Whatever is there counts as closed, so a new
+# file of root takes its place. Never chown or chmod on the old one: the web process can make a link
+# of it between the look and the change.
+redgres_own_closed_marker() {
+  local marker="$1" next
+  [[ -e "${marker}" || -L "${marker}" ]] || return 0
+  if [[ -f "${marker}" && ! -L "${marker}" && "$(stat -c '%u' -- "${marker}")" == 0 ]]; then return 0; fi
+  if next="$(mktemp -- "${marker}.XXXXXXXX")"; then
+    if printf '%s\n' 1 >"${next}" && chmod 0640 "${next}"; then
+      chown root:redgres "${next}" 2>/dev/null || true
+      # Only a folder has to go first. Anything else is replaced in one step, so it is never gone.
+      [[ ! -d "${marker}" || -L "${marker}" ]] || rm -rf -- "${marker}" || true
+      ! mv -fT -- "${next}" "${marker}" || return 0
+    fi
+    rm -f -- "${next}"
+  fi
+  printf '%s\n' "${marker} could not be given to root. The setup address stays closed, but run the update again." >&2
+}
+
 # ARGS: BINARY. The containers have their folders inside the one of the web process,
 # and Docker looks the paths up at every start. In a sticky folder of root the web
 # process keeps its own files, but can put nothing else in the place of theirs. A
@@ -842,6 +863,7 @@ redgres_set_state_folder() {
   # In this order: until it belongs to root, the web process can change the mode.
   chown root:redgres "${dir}" 2>/dev/null || true
   chmod 1770 "${dir}"
+  redgres_own_closed_marker "${dir}/bootstrap.closed"
   # From here on nobody can exchange them, so this look is not too early.
   for name in redis pgadmin redisinsight; do
     [[ -e "${dir}/${name}" || -L "${dir}/${name}" ]] || continue
@@ -858,15 +880,6 @@ redgres_chown_app_state() {
     # Not through a link: the web process can put one here.
     chown -h redgres:redgres "${db}" 2>/dev/null || true
     chown -h redgres:redgres "${db}-wal" "${db}-shm" 2>/dev/null || true
-  fi
-  # A server upgraded from an older version has the "closed for good" marker (ADR-024,
-  # ADR-038) owned by redgres in the sticky state folder, where the web process could delete
-  # it and have the setup port opened again. Give it to root so it cannot (invariant 18). Not
-  # through a link.
-  local closed="${REDGRES_VAR_DIR:-/var/lib/redgres}/bootstrap.closed"
-  if [[ -e "${closed}" && ! -L "${closed}" ]]; then
-    chown root:redgres "${closed}" 2>/dev/null || true
-    chmod 0640 "${closed}"
   fi
   # What root left there. Never what belongs to a container.
   find "${REDGRES_SECRETS_DIR:-/var/lib/redgres/secrets}" -mindepth 1 -maxdepth 1 ! -user redgres ! -user 5050 -execdir chown -h redgres:redgres '{}' + 2>/dev/null || true

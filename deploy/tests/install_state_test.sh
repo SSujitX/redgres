@@ -1331,22 +1331,38 @@ t 'the web process cannot exchange the folders of the containers' '
   source "${REPO}/scripts/install-summary.sh"
   redgres_set_state_folder "${W}/old"; [[ "$(stat -c %a "${W}/var")" == 750 ]]
   redgres_set_state_folder "${W}/new" 2>/dev/null; [[ "$(stat -c %a "${W}/var")" == 1770 ]]'
-t 'an older redgres-owned bootstrap.closed marker is given to root (ADR-038)' '
+t 'every start of a release gives the marker of the closed setup address to root (ADR-038)' '
   marker="${REDGRES_VAR_DIR}/bootstrap.closed"
-  printf "%s\n" 1 >"${marker}"; chmod 600 "${marker}"
-  # An older version left the "closed for good" marker owned by the web account in the sticky
-  # state folder. Where we are root and that account exists, set it up that way, then assert it.
-  check_owner=0
-  if [[ "${EUID}" -eq 0 ]] && id redgres >/dev/null 2>&1; then check_owner=1; fi
-  [[ "${check_owner}" -eq 0 ]] || chown redgres:redgres "${marker}"
-  redgres_chown_app_state
-  [[ "$(stat -c %a "${marker}")" == 640 ]]
-  [[ "${check_owner}" -eq 0 || "$(stat -c %U:%G "${marker}")" == root:redgres ]]
-  # A link in place of the marker is never followed, and its target stays as it is.
-  rm -f "${marker}"; echo keep >"${W}/outside-marker"; chmod 600 "${W}/outside-marker"
-  ln -s "${W}/outside-marker" "${marker}"
-  redgres_chown_app_state
-  [[ -L "${marker}" && "$(cat "${W}/outside-marker")" == keep && "$(stat -c %a "${W}/outside-marker")" == 600 ]]'
+  echo "sqlite directory of root must be closed to others" >"${W}/new"; echo old >"${W}/old"
+  is_roots() {
+    [[ -f "${marker}" && ! -L "${marker}" && "$(stat -c "%u %a" "${marker}")" == "${EUID} 640" ]]; belongs root:redgres "${marker}"
+    [[ -z "$(find "${REDGRES_VAR_DIR}" -name "bootstrap.closed.*")" ]]
+  }
+  # Any account but root will do for the web process, so this also counts where redgres is missing.
+  as_console() { [[ "${EUID}" -ne 0 ]] || chown -h 12345:12345 "$1"; }
+  # Both copies: the one of the installer, and the one in the scripts that run by themselves.
+  for copy in deploy/lib/app_install.sh scripts/install-summary.sh; do
+    source "${REPO}/${copy}"
+    # An open setup address stays open.
+    rm -rf "${marker}"; redgres_set_state_folder "${W}/new"; [[ ! -e "${marker}" ]]
+    # What 1.6.2 left: a file of the web process.
+    echo 1 >"${marker}"; chmod 600 "${marker}"; as_console "${marker}"
+    redgres_set_state_folder "${W}/new"; is_roots
+    # A second start changes nothing, and in the folder of an older release it stays as it is.
+    if [[ "${EUID}" -eq 0 ]]; then
+      was="$(stat -c %i "${marker}")"; redgres_set_state_folder "${W}/new"; [[ "$(stat -c %i "${marker}")" == "${was}" ]]
+    fi
+    redgres_set_state_folder "${W}/old"; [[ -f "${marker}" ]]
+    # A link: replaced, and what it leads to keeps its owner, mode and text.
+    rm -f "${marker}"; echo keep >"${W}/outside"; chmod 600 "${W}/outside"; as_console "${W}/outside"; was="$(stat -c "%u %g %a" "${W}/outside")"
+    ln -s "${W}/outside" "${marker}"; as_console "${marker}"; redgres_set_state_folder "${W}/new"; is_roots
+    [[ "$(cat "${W}/outside") $(stat -c "%u %g %a" "${W}/outside")" == "keep ${was}" ]]
+    # A link to nothing, and a folder.
+    ln -sfn "${W}/nothing" "${marker}"; redgres_set_state_folder "${W}/new"; is_roots; [[ ! -e "${W}/nothing" ]]
+    rm -f "${marker}"; mkdir -p "${marker}/sub"; as_console "${marker}"; redgres_set_state_folder "${W}/new"; is_roots
+  done
+  # The update, the way back and a rollback all come through this one.
+  [[ "$(declare -f redgres_update_apply redgres_restore_previous_release redgres_rollback_apply | grep -c redgres_release_state_folder)" == 3 ]]'
 
 # --- backups follow the installed version ---
 t 'automatic backups are set up only next to PostgreSQL and the Redgres Redis' '
