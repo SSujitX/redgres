@@ -40,7 +40,7 @@
 - Terminal, Logs, Live stats, Updates and clean-up, Extensions, API and MCP, Settings: every state the server can report, the owner password before a change, and no secret that stays.
 - Loading, degraded, stale, and partial-failure states.
 - Keyboard/focus/dialog behavior and accessible names.
-- Responsive behavior at 360×800, 768×1024, 1280×800, and 1600×1000 plus 200% zoom, long identifiers, dense grids, safe areas, and no viewport overflow.
+- Responsive behavior at 320×640, 768×1024, 1280×800, and 1600×1000 plus 200% zoom, long identifiers, dense grids, safe areas, and no viewport overflow.
 
 ### Integration tests
 
@@ -167,6 +167,21 @@ The live tests in `./integration` skip without their variables, and accept addre
 | `REDGRES_REAL_APT=1` | `TestRealApt…` in `internal/carejob`: updates, clean-up and the package of an extension with the real `apt`, which does only what was agreed. Root in a throwaway container of Ubuntu or Debian: they replace its package sources with packages of their own. `TestRealPgdgExtension` installs HypoPG instead and needs apt.postgresql.org with its lists and a PostgreSQL server |
 
 Playwright (`web/e2e`, Chromium) answers the calls of the API itself, so it needs no server: every page at the documented sizes and at 200% zoom, keyboard and focus, dialogs, credentials that are not stored, and the workflows of data, settings, updates, extensions, terminal and domain. The one exception, against a real server, is under [Deployment tests](#deployment-tests).
+
+#### Accessibility
+
+```bash
+cd web && bun run test:a11y
+```
+
+`web/e2e/accessibility.spec.ts` looks at everything that the console can show: the sign-in, the code, the setup, every page, its states, the menus and about 60 windows. They stand in `web/e2e/views.ts`, and a new one gets its line there. Each is opened 320 and 1280 px wide:
+
+- The rules of WCAG 2.2, A and AA, that [axe-core](https://github.com/dequelabs/axe-core) can check, in light and in dark. No rule and no part of a page is left out.
+- Nothing goes sideways and no text is cut, also in a window of 640×400, which is what 200% zoom leaves of 1280×800. A few places cut text because the whole of it is one press away: `shortened` in `web/e2e/accessibility.ts` names them, each with its reason.
+- Tab goes to everything that can be pressed. What has the focus has a ring, and nothing lies on top of it.
+- Escape closes the window or the menu, and the focus is back on what opened it.
+
+These are the tests of `test:e2e` too, so the job `playwright` runs them. A program finds only a part of what makes a page hard to use. Whether a name says enough, and whether the order makes sense, somebody still has to look at.
 
 #### Other browsers
 

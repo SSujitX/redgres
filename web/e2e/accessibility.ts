@@ -1,0 +1,165 @@
+/** What has to hold on every page for everybody: the rules of WCAG 2.2 A and AA that a program can check, and that all text can be read. */
+import type { Page } from "@playwright/test";
+import axe from "axe-core";
+
+/** All rules of A and AA, without an exception. Whoever needs one gives the reason here. */
+export const rules = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+
+/** Runs in the page, after `axe.source`. */
+export async function brokenRules(tags: string[]): Promise<string[]> {
+  const { axe: checker } = window as unknown as { axe: typeof axe };
+  const { violations } = await checker.run(document, { runOnly: tags, resultTypes: ["violations"] });
+  return violations.flatMap(({ id, nodes }) =>
+    nodes.map(({ html, target, any, all, none }) => {
+      const why = [...any, ...all, ...none].map((check) => check.message).join("; ");
+      return `${id}: ${target.join(" ")}: ${why}: ${html.slice(0, 160)}`;
+    }),
+  );
+}
+
+/** Runs in the page. How far it can be moved sideways. */
+export function sideways(): number {
+  return Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth);
+}
+
+/** What is cut on purpose, because the whole of it is one press away. */
+export const shortened = [
+  // A value in a table: the row or the key opens with all of it, and a name is whole in its title.
+  ".row-grid :is(td, th)",
+  // A line of a log: a press opens it.
+  ".log-line[data-cut] > :is(.log-from, .log-text)",
+  // The folder of a log, so that there is room for the name of the file. The title has both.
+  ".log-origin > span",
+  // Where all lines come from one place, its name stands above them.
+  ".log-lines-one-origin .log-from",
+  // The ID of a request in the table of the audit log: Copy stands beside it, and its title has all of it.
+  ".audit-grid .request-id .identifier",
+].join();
+
+/**
+ * Runs in the page. Text of which a part is out of sight for good: beyond the edge of the page, or of a box that hides
+ * the rest and does not scroll. What `whole` finds is left out.
+ */
+export function cutText(whole: string): string[] {
+  const cut: string[] = [];
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  words: for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+    const parent = text.parentElement!;
+    if (!text.textContent?.trim() || !parent.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || parent.closest(`[inert], ${whole}`)) {
+      continue;
+    }
+    range.selectNodeContents(text);
+    const { left, right, top, bottom } = range.getBoundingClientRect();
+    let [across, down] = [true, true];
+    let where = "";
+    for (let box: Element | null = parent; box && box !== document.documentElement && !where; box = box.parentElement) {
+      const { overflowX, overflowY, display, position, clipPath } = getComputedStyle(box);
+      // Only for whoever cannot see: a picture or a place says the same to the eyes.
+      if (clipPath === "inset(50%)") {
+        continue words;
+      }
+      if (display !== "inline" && display !== "contents") {
+        const edge = box.getBoundingClientRect();
+        const hides = (value: string) => value === "hidden" || value === "clip";
+        const beside = across && hides(overflowX) && (right > edge.right + 1 || left < edge.left - 1);
+        const below = down && hides(overflowY) && (bottom > edge.bottom + 1 || top < edge.top - 1);
+        if (beside || below) {
+          where = `${box.tagName.toLowerCase()}.${box.className}`;
+        }
+        across &&= overflowX === "visible" || hides(overflowX);
+        down &&= overflowY === "visible" || hides(overflowY);
+      }
+      if (position === "fixed") {
+        break;
+      }
+    }
+    if (!where && across && (right > document.documentElement.clientWidth + 1 || left < -1)) {
+      where = "the page";
+    }
+    if (where) {
+      cut.push(`${JSON.stringify(text.textContent.slice(0, 60))} is cut by ${where}`);
+    }
+  }
+  return cut;
+}
+
+/** What axe-core finds on the page as it is now. */
+export async function violations(page: Page): Promise<string[]> {
+  if (!(await page.evaluate(() => "axe" in window))) {
+    await page.evaluate(axe.source);
+  }
+  return page.evaluate(brokenRules, rules);
+}
+
+/**
+ * Runs in the page. What Tab goes to in there, and has not been at yet: controls that can be seen and pressed. Of a
+ * group of radio buttons, and of the lines of a log, only one is on the way of Tab. The arrows lead to the others.
+ */
+export function unreached(within: string): string[] {
+  const { walked = new Set() } = window as unknown as { walked?: Set<Element> };
+  const root = [...document.querySelectorAll(within)].at(-1)!;
+  return [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, summary, [tabindex]")]
+    .filter(
+      (one) =>
+        !walked.has(one) &&
+        one.tabIndex >= 0 &&
+        !one.matches(":disabled, [inert] *") &&
+        one.checkVisibility({ visibilityProperty: true }) &&
+        !(
+          one instanceof HTMLInputElement &&
+          one.type === "radio" &&
+          [...walked].some((other) => other instanceof HTMLInputElement && other.name === one.name && other.form === one.form)
+        ) &&
+        !(one.matches(".log-more") && [...walked].some((other) => other.matches(".log-more"))),
+    )
+    .map((one) => one.outerHTML.slice(0, 160));
+}
+
+/**
+ * Runs in the page. What is wrong with the place where the focus is now, for somebody who has only the keys: no ring
+ * around it, or something else lies on top of it. `end` says that Tab has been here before, or left the page.
+ */
+export function atFocus(): { end: boolean; wrong: string[] } {
+  const here = document.activeElement as HTMLElement;
+  const kept = window as unknown as { walked?: Set<Element>; strong?: { focus: string; danger: string } };
+  const all = (kept.walked ??= new Set());
+  if (here === document.body || all.has(here)) {
+    return { end: true, wrong: [] };
+  }
+  all.add(here);
+  const wrong: string[] = [];
+  // Asked for once: a page with hundreds of buttons gets slow when something is added to it at every step.
+  if (!kept.strong) {
+    const probe = document.body.appendChild(document.createElement("i"));
+    const color = (name: string) => {
+      probe.style.color = `var(${name})`;
+      return getComputedStyle(probe).color;
+    };
+    kept.strong = { focus: color("--focus"), danger: color("--danger") };
+    probe.remove();
+  }
+  // A field with a mistake keeps its red, and the line around it gets thicker.
+  const strong = kept.strong[here.ariaInvalid === "true" ? "danger" : "focus"];
+  let ringed = here.matches("input, select, textarea") && here.ariaInvalid !== "true" && getComputedStyle(here).borderTopColor === strong;
+  // Around the control, or around the row or the label that it stands in.
+  for (let box: Element | null = here, up = 0; box && up < 4 && !ringed; box = box.parentElement, up += 1) {
+    const { outlineStyle, outlineWidth, outlineColor, boxShadow } = getComputedStyle(box);
+    ringed = (outlineStyle !== "none" && parseFloat(outlineWidth) >= 2 && outlineColor === strong) || boxShadow.includes(strong);
+  }
+  const name = here.outerHTML.slice(0, 160);
+  if (!ringed) {
+    wrong.push(`no ring: ${name}`);
+  }
+  const { left, right, top, bottom } = here.getBoundingClientRect();
+  const seen = [0.1, 0.5, 0.9].some((across) =>
+    [0.1, 0.5, 0.9].some((down) => {
+      const top_ = document.elementFromPoint(left + (right - left) * across, top + (bottom - top) * down);
+      return top_ !== null && (here.contains(top_) || top_.contains(here) || (here as HTMLInputElement).labels?.[0]?.contains(top_));
+    }),
+  );
+  if (!seen) {
+    wrong.push(`something is on top of it: ${name}`);
+  }
+  return { end: false, wrong };
+}

@@ -904,7 +904,7 @@ const care = {
   request_id: requestId,
 };
 
-/** The last one that fits answers. What is not listed here is refused, so that a new question of the console is noticed. */
+/** The last one that fits answers. What is not listed here is left to others and counted, so that a new question of the console is noticed. */
 const answers: [RegExp, unknown][] = [
   [/^\/session$/, session],
   [/^\/status$/, status],
@@ -920,6 +920,7 @@ const answers: [RegExp, unknown][] = [
   [/^\/postgres\/databases\/shop\/connection$/, connection],
   [/^\/postgres\/databases\/shop\/tables$/, { tables, truncated: false, request_id: requestId }],
   [/^\/postgres\/databases\/shop\/tables\/public\/orders\/rows$/, rows],
+  [/^\/postgres\/databases\/shop\/tables\/public\/orders\/row$/, { column_details: orderColumns, row: orders[0], ref: rows.refs[0], cut: [] }],
   [/^\/postgres\/activity$/, activity],
   [/^\/postgres\/activity\/queries$/, slowQueries],
   [/^\/postgres\/activity\/tables$/, largeTables],
@@ -954,7 +955,7 @@ export async function answerConsole(page: Page): Promise<string[]> {
     const found = answers.find(([pattern]) => pattern.test(path));
     if (!found) {
       unknown.push(path);
-      return route.fulfill({ status: 404, json: { error: { code: "not_found", message: "Not found" } } });
+      return route.fallback();
     }
     return route.fulfill({ json: found[1] });
   });

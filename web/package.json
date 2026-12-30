@@ -15,6 +15,7 @@
     "fmt:check": "bun fmt --check",
     "test": "bun test --parallel",
     "test:e2e": "playwright test",
+    "test:a11y": "playwright test accessibility.spec.ts",
     "screenshots": "playwright test -c e2e/screenshots"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "@testing-library/react": "16.3.2",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.4",
+    "axe-core": "4.14.1",
     "bun-types": "1.5.0",
     "jsdom": "30.0.1"
   }
