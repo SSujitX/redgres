@@ -6,11 +6,11 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
-A restart of the console no longer loses a request.
+A restart of the console closes hardly any request without an answer any more.
 
 ### Fixed
 
-- **A page or a click that comes in the instant in which the console restarts gets its answer.** Before, about one restart in a hundred closed such a request without one. The same now holds for pgAdmin and Redis Insight, which a restart of the console cut off in the middle of an answer: they get up to three seconds to finish it.
+- **A page or a click that comes in the instant in which the console restarts gets its answer.** Before, about one in a hundred restarts of our tests closed such a request without one. Through a domain it can still happen, very rarely: load the page again, the request was not carried out. The same now holds for pgAdmin and Redis Insight, which a restart of the console cut off in the middle of an answer: they get up to three seconds to finish it.
 
 ## 1.6.4 (2026-12-31)
 

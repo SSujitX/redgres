@@ -164,7 +164,7 @@ const besideTime = 3 * time.Second
 type ender interface{ Shutdown(context.Context) error }
 
 // endServers ends the console and what answers beside it; setup can be nil. The setup address
-// ends after the console: a sign-in there that is the last request still closes it for good
+// ends after the console: a sign-in at the console that is the last request still closes it for good
 // (ADR-024), and it does that only while the setup address is open. What the others could not
 // finish is cut off and is no error of the console.
 func endServers(ctx context.Context, console ender, gates []ender, setup ender) error {

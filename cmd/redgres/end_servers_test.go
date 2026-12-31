@@ -46,6 +46,19 @@ func TestTheServersEndInTheirOrderAndTime(t *testing.T) {
 	})
 }
 
+func TestTheEndWaitsForAGate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var console, gate time.Time
+		begin := time.Now()
+		if err := endServers(t.Context(), after(0, &console), []ender{after(2*time.Second, &gate)}, nil); err != nil {
+			t.Error(err)
+		}
+		if took := time.Since(begin); took != 2*time.Second {
+			t.Errorf("it ended after %s", took)
+		}
+	})
+}
+
 func TestTheErrorOfTheConsoleCounts(t *testing.T) {
 	broken := errors.New("broken")
 	if err := endServers(t.Context(), ends(func(context.Context) error { return broken }), nil, nil); !errors.Is(err, broken) {
