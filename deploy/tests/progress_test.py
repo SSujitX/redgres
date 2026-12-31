@@ -536,7 +536,7 @@ def no_room_for_the_images(server):
     screen = server.start("--yes", PRETEND_FREE="2099")
     assert screen.finish() == 1
     server.save(screen, "no-room")
-    lines_with(screen, "✓ Redis 8.12", "✗ Database tools", "The disk is too full for Redis Insight and pgAdmin:\n  /var/lib has 2099 MB free, and 2100 MB are needed. Make\n  room first.\n",
+    lines_with(screen, "✓ Redis 8.12", "✗ Database tools", "The disk is too full for Redis Insight and pgAdmin: /var/lib has\n  2099 MB free, and 2100 MB are needed. Make room first.\n",
                "This command goes on from here:")
     assert server.journal()["stage"] == "tools"
     again = server.start("--yes", PRETEND_FREE="2100")
@@ -558,7 +558,7 @@ def nothing_to_update(server):
 @case
 def redis_that_its_makers_end(server):
     """8.8 is no choice any more. Who names it hears why, and the installation can go on with it."""
-    said = "The makers of Redis end 8.8 on 29 January 2027. The better\n  choice is 8.12 or 8.2.\n"
+    said = "The makers of Redis end 8.8 on 29 January 2027. The better choice\n  is 8.12 or 8.2.\n"
     screen = server.start("--redis-version", "8.8", PRETEND_FAIL="tools")
     screen.wait("  PostgreSQL\n")
     server.save(screen, "redis-8.8")
@@ -641,7 +641,8 @@ def the_terminal_of_the_console(server):
     screen.type(ENTER)
     screen.wait("Waiting for your account")
     server.save(screen, "waiting-for-account")
-    lines_with(screen, "Ctrl+C ends")
+    # Whoever waits here needs the link, also on a terminal of 24 rows.
+    lines_with(screen, LINK, "Ctrl+C ends")
     # Neither this nor the Enter before is a try: nobody was asked yet.
     screen.type("early\r")
     (server.box / "owner").touch()
@@ -654,7 +655,7 @@ def the_terminal_of_the_console(server):
     screen.type("right\r")
     assert screen.finish() == 0, screen.text()
     server.save(screen, "terminal-on")
-    lines_with(screen, LINK, "\n  Terminal          On")
+    lines_with(screen, "\n  Terminal          On")
     assert "right" not in screen.raw and "wrong" not in screen.raw, "the password was visible"
     assert (server.box / "terminal-on").exists()
     server.check(screen)
