@@ -168,8 +168,7 @@ def lines_with(screen, *wanted):
 @case
 def questions_progress_and_end(server):
     server.env["PRETEND_NAP"] = "0.12"
-    # The long path of the program here breaks two lines, which are whole on a server with its 24.
-    screen = server.start(rows=26)
+    screen = server.start(rows=32)
     screen.wait("Looking at this server")
     screen.wait("with fixes until 2029")
     lines_with(screen, "Redgres 1.5.0", "Ubuntu 24.04", "› 19   recommended, the newest", "  18   the one before it", "  17   with fixes")
@@ -197,10 +196,20 @@ def questions_progress_and_end(server):
     status = screen.finish()
     server.save(screen, "end")
     assert status == 0, screen.text()
-    lines_with(screen, "✓ Redgres 1.5.0 is ready", f"\n  {LINK}\n", "The link works once, for ", "198.51.100.24.",
+    lines_with(screen, "✓ Redgres 1.5.0 is ready", f"\n  {LINK}\n", "Open or copy this link. It works once, for ", "198.51.100.24.",
                "Another link", " setup-link\n", "\n  From a backup", " restore FILE\n", "ssh -L 8790:127.0.0.1:8790 root@203.0.113.10", f"  {server.log}")
     assert "%" not in screen.text() and "password" not in screen.text().lower()
-    assert len(screen.text().split("\n")) <= 26 and not screen.scrolled, "more than one screen"
+    assert not screen.scrolled, "more than one screen"
+    # On a terminal of 24 rows nobody has to scroll for the end. The long path of the program here
+    # breaks two lines, which are whole on a server.
+    end = screen.text().split("\n")
+    at = next(i for i, line in enumerate(end) if "is ready" in line)
+    assert end[at - 1] == "  ╭" + "─" * 63 + "╮" and len(end[at]) == 67 and end[at + 1] == "  ╰" + "─" * 63 + "╯", screen.text()
+    assert len(end[at - 1:]) <= 26, "the end is longer than one screen"
+    link = end.index(f"  {LINK}")
+    assert end[link - 2] == "  ━━ CREATE YOUR ACCOUNT " + "━" * 42 and end[link + 2] == "  " + "━" * 65, screen.text()
+    assert end[link - 1] == end[link + 1] == "", "something stands beside the link"
+    assert f"\x1b[1;4;36m{LINK}\x1b[0m" in screen.raw, "the link does not stand out"
     assert "100%" in screen.raw
     journal = server.journal()
     assert journal["state"] == "complete" and journal["postgres_version"] == "18" and journal["redis_version"] == "8.12", journal
@@ -717,7 +726,7 @@ def the_address_is_asked_for(server):
     screen.wait("  Ready\n")
     screen.type(ENTER)
     assert screen.finish() == 0, screen.text()
-    lines_with(screen, "\n  198.51.100.77.", "The link works once, for ")
+    lines_with(screen, "198.51.100.77.", "Open or copy this link. It works once, for ")
     server.check(screen)
 
 

@@ -89,7 +89,8 @@ redgres_screen_close() {
 
 # How wide the text below the title is.
 redgres_width() {
-  REDGRES_WIDTH=$((UI_COLS < 62 ? UI_COLS - 4 : 58))
+  ui_width
+  REDGRES_WIDTH="${UI_WIDTH}"
 }
 
 # ARGS: TEXT [INDENT [MARK]]. Whole words, as many on a line as there is room for. A word
@@ -496,7 +497,8 @@ redgres_painter() {
   local wpart work=0 wnote='' percent width='' full_width rows=24 wanted i text
   local -a shown=() entry=()
   exec {nap}<> <(:)
-  full_width=$((UI_COLS < 62 ? UI_COLS - 4 : 58))
+  redgres_width
+  full_width="${REDGRES_WIDTH}"
   printf '\033[?25l' >&"${UI_OUT}"
   while :; do
     if IFS= read -r line <"${REDGRES_PROGRESS_DIR}/now" && [[ "${line}" == *'|.' ]]; then

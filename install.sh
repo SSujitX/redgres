@@ -1683,7 +1683,10 @@ redgres_print_install_summary() {
 # after a change run ./scripts/sync-install-summary-embed.sh
 #
 #   ui_open                              finds the terminal; fails when there is none
+#   ui_banner NOTE                       the name in large letters, where an installation begins
 #   ui_title TEXT NOTE                   the first line of a screen
+#   ui_box_edge top|bottom               a box of ui_box_row between two of these
+#   ui_box_row TEXT COLOUR NOTE [MARK COLOUR]
 #   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows or a number, and Enter
 #   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
 #   ui_answer LABEL TEXT                 the line that stays when a question is answered
@@ -1702,6 +1705,9 @@ set -euo pipefail
 UI_OPEN=0
 UI_COLS=80
 UI_LABEL_WIDTH=18
+# How wide a screen is where there is room for it, and how wide it is here.
+UI_WIDE=65
+UI_WIDTH=65
 UI_SETTINGS=''
 
 # The size comes from bash itself, which asks again after each program that ran.
@@ -1716,6 +1722,10 @@ ui_size() {
   UI_COLS="${cols}"
 }
 
+ui_width() {
+  UI_WIDTH=$((UI_COLS < UI_WIDE + 4 ? UI_COLS - 4 : UI_WIDE))
+}
+
 ui_open() {
   [[ "${UI_OPEN}" -eq 0 ]] || return 0
   [[ "${TERM:-dumb}" != dumb ]] || return 1
@@ -1724,15 +1734,19 @@ ui_open() {
   UI_OPEN=1
   UI_BOLD=$'\033[1m' UI_DIM=$'\033[2m' UI_OFF=$'\033[0m'
   UI_ACCENT=$'\033[36m' UI_GOOD=$'\033[32m' UI_BAD=$'\033[31m' UI_WARN=$'\033[33m'
+  UI_LINK=$'\033[1;4;36m'
   if [[ -n "${NO_COLOR:-}" ]]; then
-    UI_ACCENT='' UI_GOOD='' UI_BAD='' UI_WARN=''
+    UI_ACCENT='' UI_GOOD='' UI_BAD='' UI_WARN='' UI_LINK=$'\033[1;4m'
   fi
   # A letter of several bytes counts as one only where bash knows the encoding.
+  # The console of a server itself has few signs.
   local probe='›'
-  if [[ "${#probe}" -eq 1 ]]; then
+  if [[ "${#probe}" -eq 1 && "${TERM}" != linux ]]; then
+    UI_BOX=(╭ ╮ ╰ ╯ ─ │) UI_RULE='━'
     UI_POINT='›' UI_OK='✓' UI_NO='✗' UI_FULL='█' UI_EMPTY='░' UI_DOTS='…'
     UI_SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
   else
+    UI_BOX=(+ + + + - '|') UI_RULE='='
     UI_POINT='>' UI_OK='+' UI_NO='x' UI_FULL='#' UI_EMPTY='-' UI_DOTS='...'
     UI_SPIN=('-' "\\" '|' '/')
   fi
@@ -1788,10 +1802,62 @@ ui_line() {
 }
 
 ui_title() {
-  local gap width=$((UI_COLS < 62 ? UI_COLS - 4 : 58))
-  ui_cut "$2" "$((width - ${#1} - 2))"
-  gap=$((width - ${#1} - ${#UI_CUT}))
+  local gap
+  ui_width
+  ui_cut "$2" "$((UI_WIDTH - ${#1} - 2))"
+  gap=$((UI_WIDTH - ${#1} - ${#UI_CUT}))
   printf '\n  %s%s%s%*s%s%s%s\033[K\n\n' "${UI_BOLD}" "$1" "${UI_OFF}" "${gap}" '' "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
+}
+
+# As wide as ui_width says. ARGS: top|bottom
+ui_box_edge() {
+  local line left="${UI_BOX[0]}" right="${UI_BOX[1]}"
+  [[ "$1" == top ]] || left="${UI_BOX[2]}" right="${UI_BOX[3]}"
+  printf -v line '%*s' "$((UI_WIDTH - 2))" ''
+  printf '  %s%s%s%s%s\033[K\n' "${UI_DIM}" "${left}" "${line// /${UI_BOX[4]}}" "${right}" "${UI_OFF}" >&"${UI_OUT}"
+}
+
+# The text and the note have to fit into the width without 8. ARGS: TEXT COLOUR NOTE [MARK COLOUR]
+ui_box_row() {
+  local side="${UI_DIM}${UI_BOX[5]}${UI_OFF}" mark="${4:-}"
+  local gap=$((UI_WIDTH - 8 - ${#1} - ${#3} - (${#mark} > 0 ? ${#mark} + 1 : 0)))
+  printf '  %s   %s%s%s%s%*s%s%s%s   %s\033[K\n' "${side}" "${mark:+${5:-}${mark}${UI_OFF} }" "$2" "$1" "${UI_OFF}" \
+    "${gap}" '' "${UI_DIM}" "$3" "${UI_OFF}" "${side}" >&"${UI_OUT}"
+}
+
+# Where it does not fit, the title stands alone. ARGS: NOTE
+ui_banner() {
+  local text='PostgreSQL and Redis on your own server' row
+  local -a rows=()
+  ui_width
+  if ((UI_WIDTH < UI_WIDE)); then
+    ui_title Redgres "$1"
+    return 0
+  fi
+  if [[ "${UI_FULL}" == '#' ]]; then
+    rows=('     ####   #####  ####    ####  ####   #####   ####'
+      '     #   #  #      #   #  #      #   #  #      #'
+      '     ####   ###    #   #  #  ##  ####   ###     ###'
+      '     #  #   #      #   #  #   #  #  #   #          #'
+      '     #   #  #####  ####    ####  #   #  #####  ####')
+  else
+    rows=('██████╗ ███████╗██████╗  ██████╗ ██████╗ ███████╗███████╗'
+      '██╔══██╗██╔════╝██╔══██╗██╔════╝ ██╔══██╗██╔════╝██╔════╝'
+      '██████╔╝█████╗  ██║  ██║██║  ███╗██████╔╝█████╗  ███████╗'
+      '██╔══██╗██╔══╝  ██║  ██║██║   ██║██╔══██╗██╔══╝  ╚════██║'
+      '██║  ██║███████╗██████╔╝╚██████╔╝██║  ██║███████╗███████║'
+      '╚═╝  ╚═╝╚══════╝╚═════╝  ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝')
+  fi
+  printf '\n' >&"${UI_OUT}"
+  ui_box_edge top
+  for row in '' "${rows[@]}" ''; do
+    ui_box_row "${row}" "${UI_ACCENT}" ''
+  done
+  ui_cut "$1" "$((UI_WIDTH - 10 - ${#text}))"
+  ui_box_row "${text}" '' "${UI_CUT}"
+  ui_box_row '' '' ''
+  ui_box_edge bottom
+  printf '\n' >&"${UI_OUT}"
 }
 
 ui_answer() {
@@ -2382,6 +2448,13 @@ redgres_title() {
   if [[ "${SCREEN}" -eq 1 ]]; then ui_title "$1" "$2"; else printf '\n  %s on %s\n\n' "$1" "$2"; fi
 }
 
+# The same for the whole installation, with the name in large letters.
+redgres_banner() {
+  [[ "${SCREEN}" -eq 1 ]] || { redgres_title Redgres "$1" && return 0; }
+  TITLED=1
+  ui_banner "$1"
+}
+
 # What the script waits for, until redgres_waited. Only on the screen.
 redgres_waiting() {
   [[ "${SCREEN}" -eq 1 ]] || return 0
@@ -2876,7 +2949,7 @@ redgres_continue_release() {
       "  $(redgres_public_command uninstall.sh)"
   stopped_at="$(redgres_stopped_at)"
   redgres_open_screen 1
-  redgres_title Redgres "${SYSTEM}"
+  redgres_banner "${SYSTEM}"
   redgres_line "Continuing the installation of Redgres ${VERSION}${stopped_at}."
 }
 
@@ -2894,7 +2967,7 @@ redgres_install_everything() {
     fi
     redgres_refuse_the_rest "${installed}"
     redgres_open_screen 1
-    redgres_title Redgres "${SYSTEM}"
+    redgres_banner "${SYSTEM}"
     redgres_choose_release
   fi
   redgres_fetch_release

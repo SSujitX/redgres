@@ -6,6 +6,12 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+The installer looks better.
+
+### Changed
+
+- **The installation begins with the name of Redgres in large letters**, and ends with the link for your account between two lines, in bold and underlined, so that nobody overlooks it. Nothing stands beside the link, so it can be copied whole. A narrow window and a terminal without these signs get a simpler screen.
+
 ## 1.6.3 (2026-12-31)
 
 Redgres was gone through once more as a whole, point by point, and then attacked on a rented server of our own: as a stranger, as a hacked website, and as a program on the same server. This release repairs what that showed, and what more than 400 power cuts and kills showed. With it the README calls Redgres ready for production, and says what is tested and what is not.

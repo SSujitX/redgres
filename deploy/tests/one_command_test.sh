@@ -446,7 +446,12 @@ def _():
     t = start(root, LC_ALL="C.UTF-8")
     t.wait("1.3.0")
     lines = t.text().split("\n")
-    is_(lines, ["", "  Redgres                                       Ubuntu 24.04", "", "  Version", "  › 1.4.1   newest, 1 Dec 2026", "    1.4.0   8 Nov 2026", "    1.3.0   15 Oct 2026"])
+    is_([lines[0], lines[13]], ["", ""])
+    is_([lines[1], lines[12]], ["  ╭" + "─" * 63 + "╮", "  ╰" + "─" * 63 + "╯"])
+    is_({(line[:3], len(line), line[-1]) for line in lines[2:12]}, {("  │", 67, "│")})
+    is_(lines[3], "  │   ██████╗ ███████╗██████╗  ██████╗ ██████╗ ███████╗███████╗   │")
+    is_(lines[10], "  │   PostgreSQL and Redis on your own server      Ubuntu 24.04   │")
+    is_(lines[14:], ["  Version", "  › 1.4.1   newest, 1 Dec 2026", "    1.4.0   8 Nov 2026", "    1.3.0   15 Oct 2026"])
     assert not t.cursor, "the cursor shows in the list"
     t.type(ENTER)
     is_(t.finish(), 0)
@@ -687,12 +692,14 @@ def _():
 def _():
     t = start(server("narrow", slow="0.1"), cols=42)
     t.wait("1.3.0")
+    is_(t.text().split("\n")[:3], ["", "  Redgres" + "Ubuntu 24.04".rjust(31), ""])
     t.type(ENTER)
     t.finish()
     assert "ended with 0" in t.text(), t.text()
     t = start(server("plain", slow="0.1"), LC_ALL="C", NO_COLOR="1")
     t.wait("1.3.0")
     assert "  > 1.4.1   newest" in t.text(), t.text()
+    assert "\n  |        ####   #####  ####    ####  ####   #####   ####        |\n" in t.text(), t.text()
     t.type(ENTER)
     t.finish()
     assert not re.search(r"\x1b\[3\dm", t.raw), "a colour"
@@ -709,7 +716,7 @@ def _():
     root = server("dev", build_slow="1.3", slow="0.1")
     t = start(root, script=DEV)
     t.wait("Cancel")
-    is_(t.text().split("\n"), ["", "  Redgres, unreleased                           Ubuntu 24.04", "",
+    is_(t.text().split("\n"), ["", "  Redgres, unreleased                                  Ubuntu 24.04", "",
         "  This is code that no release has yet. It is for a test server.", "",
         "  Commit            8401892c, 24 Dec 2026", "  Build it here and install it?", "  › Continue   takes some minutes", "    Cancel     nothing is changed"])
     t.type(ENTER)
@@ -741,7 +748,7 @@ def _():
 def _():
     t = start(server("dev-nothing"), "--commit " + "1" * 40, script=DEV)
     t.finish()
-    is_(t.text().split("\n")[:4], ["", "  Redgres, unreleased                           Ubuntu 24.04", "", "  GitHub has no commit 11111111."])
+    is_(t.text().split("\n")[:4], ["", "  Redgres, unreleased                                  Ubuntu 24.04", "", "  GitHub has no commit 11111111."])
 
 @test("unreleased code: --verbose shows what the build says, without its colours")
 def _():

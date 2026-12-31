@@ -124,7 +124,7 @@ redgres_finish_output() {
   fi
   # A terminal that shows lines and nothing else, or none.
   UI_COLS=80
-  UI_BOLD='' UI_DIM='' UI_OFF='' UI_ACCENT='' UI_GOOD='' UI_BAD='' UI_WARN='' UI_OK='+' UI_DOTS='...'
+  UI_BOLD='' UI_DIM='' UI_OFF='' UI_ACCENT='' UI_GOOD='' UI_BAD='' UI_WARN='' UI_LINK='' UI_OK='+' UI_DOTS='...'
   { exec {UI_OUT}>/dev/tty; } 2>/dev/null && return 0
   exec {UI_OUT}>&1
   REDGRES_HAS_TERMINAL=0
@@ -139,10 +139,36 @@ redgres_finish_copy() {
   printf '  %s%s%s\n' "${UI_BOLD}" "$1" "${UI_OFF}" >&"${UI_OUT}"
 }
 
+# The link for the account, so that nobody overlooks it. Nothing stands beside it: a border
+# would be copied, too. ARGS: LINK
+redgres_finish_link() {
+  local rule head='CREATE YOUR ACCOUNT'
+  if [[ "${UI_OPEN}" -ne 1 ]]; then
+    redgres_paragraph 'Create your account:'
+    redgres_finish_copy "$1"
+    redgres_finish_blank
+    return 0
+  fi
+  redgres_width
+  printf -v rule '%*s' "${REDGRES_WIDTH}" ''
+  rule="${rule// /${UI_RULE}}"
+  printf '  %s%s%s %s%s%s %s%s%s\n\n' "${UI_ACCENT}" "${UI_RULE}${UI_RULE}" "${UI_OFF}" "${UI_BOLD}" "${head}" "${UI_OFF}" \
+    "${UI_ACCENT}" "${rule:$((${#head} + 4))}" "${UI_OFF}" >&"${UI_OUT}"
+  printf '  %s%s%s\n\n' "${UI_LINK}" "$1" "${UI_OFF}" >&"${UI_OUT}"
+  printf '  %s%s%s\n' "${UI_ACCENT}" "${rule}" "${UI_OFF}" >&"${UI_OUT}"
+}
+
 redgres_finish_headline() {
   local name pad
   name="Redgres $(redgres_installed_app_version) is ready"
   redgres_width
+  if [[ "${UI_OPEN}" -eq 1 ]] && ((${#name} + ${#1} + 12 <= REDGRES_WIDTH)); then
+    ui_box_edge top
+    ui_box_row "${name}" "${UI_BOLD}" "$1" "${UI_OK}" "${UI_GOOD}"
+    ui_box_edge bottom
+    redgres_finish_blank
+    return 0
+  fi
   pad=$((REDGRES_WIDTH - 2 - ${#name} - ${#1}))
   ((pad >= 2)) || pad=2
   printf '  %s%s%s %s%s%s%*s%s%s%s\n\n' "${UI_GOOD}" "${UI_OK}" "${UI_OFF}" "${UI_BOLD}" "${name}" "${UI_OFF}" \
@@ -177,7 +203,7 @@ redgres_finish_ssh_first() {
 redgres_finish_screen() {
   local time="$1" bin line from until=''
   bin="$(redgres_finish_app_binary)"
-  redgres_finish_headline "${time}"
+  redgres_ui redgres_finish_headline "${time}"
   if [[ "${REDGRES_WAY}" == ssh ]]; then
     redgres_finish_ssh_first 'The console opens through SSH only. Run this on your own computer and leave it open:'
   fi
@@ -185,11 +211,9 @@ redgres_finish_screen() {
     redgres_paragraph 'Your account was kept. Sign in:'
     redgres_finish_copy "${REDGRES_ORIGIN}"
   elif [[ -n "${REDGRES_SETUP_LINK}" ]]; then
-    redgres_paragraph 'Create your account:'
-    redgres_finish_copy "${REDGRES_SETUP_LINK}"
-    redgres_finish_blank
+    redgres_ui redgres_finish_link "${REDGRES_SETUP_LINK}"
     from="$(redgres_env_value REDGRES_BOOTSTRAP_ALLOW_FROM)"
-    until="The link works once, for $((($(redgres_link_end) - EPOCHSECONDS + 59) / 60)) minutes, until $(redgres_link_until)"
+    until="Open or copy this link. It works once, for $((($(redgres_link_end) - EPOCHSECONDS + 59) / 60)) minutes, until $(redgres_link_until)"
     [[ "${REDGRES_WAY}" == ssh || -z "${from}" ]] || until+=", from ${from}"
     redgres_paragraph "${until}."
   elif [[ -n "${REDGRES_FINISH_OWNER_PASSWORD}" && "${REDGRES_HAS_TERMINAL}" -eq 1 ]]; then
@@ -207,9 +231,9 @@ redgres_finish_screen() {
     redgres_paragraph 'This command creates your account:'
     redgres_finish_copy "$(redgres_sudo)${bin} create-owner --generate --username admin --sqlite-path ${REDGRES_SQLITE_FILE:-/var/lib/redgres/redgres.db}"
   fi
+  redgres_finish_blank
   [[ -z "${until}" ]] || redgres_fact 'Another link' "$(redgres_sudo)${bin} setup-link"
   [[ -z "${until}" ]] || ! redgres_restores_everything || redgres_fact 'From a backup' "$(redgres_sudo)${bin} restore FILE"
-  [[ -n "${until}" ]] || redgres_finish_blank
   if [[ "${REDGRES_WAY}" != ssh ]]; then
     redgres_fact 'Through SSH' "$(redgres_ssh_command)"
     if [[ -n "${until}" ]]; then

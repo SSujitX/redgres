@@ -405,6 +405,13 @@ redgres_title() {
   if [[ "${SCREEN}" -eq 1 ]]; then ui_title "$1" "$2"; else printf '\n  %s on %s\n\n' "$1" "$2"; fi
 }
 
+# The same for the whole installation, with the name in large letters.
+redgres_banner() {
+  [[ "${SCREEN}" -eq 1 ]] || { redgres_title Redgres "$1" && return 0; }
+  TITLED=1
+  ui_banner "$1"
+}
+
 # What the script waits for, until redgres_waited. Only on the screen.
 redgres_waiting() {
   [[ "${SCREEN}" -eq 1 ]] || return 0
