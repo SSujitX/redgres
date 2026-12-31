@@ -46,13 +46,16 @@ The evidence was gone through on 2026-12-30, each row by an agent that opened th
 
 ## Current slice
 
-### Not released: a clearer beginning and end of the installation, the upgrade and the uninstallation (2026-12-31)
+### 1.6.4: a clearer beginning and end of the installation, the upgrade and the uninstallation (2026-12-31)
 
 Only the screens changed; no step of the three did (INSTALLER_SPEC, "The name" and "The end"; ADR-022). Pull request 8.
 
 - **In a pretend terminal**, with the logo, narrow, without colours, without UTF-8, and with 24 rows: `one_command_test.sh`, `progress_test.sh`, `upgrade_screen_test.sh` and `uninstall_question_test.sh`, all in `ci.yml` run [52927908762](https://github.com/SSujitX/redgres/actions/runs/52927908762) (50 of 50 jobs, one of them at the second try, see below).
 - **On virtual machines**, all seven systems, `systems.yml` run [52926937682](https://github.com/SSujitX/redgres/actions/runs/52926937682) (18 of 18 jobs, one at the second try). It ran on `a7213507`; after that only two files of tests changed.
 - **Two tests failed once and passed when repeated, and are not repaired:** `TestLiveOneWebsiteTakesTheRoomForLocks` (PostgreSQL 17: one sign-in still got through when the room for locks should have been full), and on AlmaLinux 10 the comparison of files after a refused installation, which found `alerts-state.json` changed. The console writes that file itself when its look of every minute finds something new. Neither cause was proven.
+- **The published release** (`v1.6.4`, `release.yml` run [52946345599](https://github.com/SSujitX/redgres/actions/runs/52946345599)) with the public commands on a terminal with colours and UTF-8 (run [52951715021](https://github.com/SSujitX/redgres/actions/runs/52951715021), 7 of 7 jobs, 182 to 198 checks on each system): new installations on Ubuntu 24.04 and 26.04, Debian 13 and AlmaLinux 10; the public upgrade from 1.6.2 on Ubuntu 22.04 and Debian 12 and from 1.6.3 on AlmaLinux 9, where the console refused requests for 1.3, 1.1 and 0 seconds and made one wait for 5.4 seconds at most; the public removal on all seven. The logo, CREATE YOUR ACCOUNT and the boxed ends of the upgrade and the removal were looked for in what the terminal showed. The run before it installed, upgraded and removed 1.6.4 on all seven too and ended red on five: the test looked for the new screens without a terminal, looked for a port that 1.6.3 closed, and found the closed request below.
+
+Known and left: the closed request at a restart of the console (see 1.6.3) came in 2 of the 112 restarts of these two runs, more often than the one in 224 of 1.6.3. Not repaired in 1.6.4.
 
 Not tested: how it looks in PuTTY, Windows Terminal and the terminal of a Mac.
 
