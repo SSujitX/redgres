@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -154,40 +155,33 @@ func repairRecords(db *sql.DB, log *slog.Logger) {
 	}
 }
 
-// gateTime is how long the end of the console waits for the answer of pgAdmin or Redis Insight.
-// Everybody else waits for the next console meanwhile, and a query there can take minutes.
-const gateTime = 3 * time.Second
+// besideTime is how long the end of the console waits for the last answers of a gate or of the
+// setup address. Everybody else waits for the next console meanwhile, and a query in pgAdmin
+// can take minutes.
+const besideTime = 3 * time.Second
 
 // ender is a server that answers what it has taken and then ends, or gives up with ctx.
 type ender interface{ Shutdown(context.Context) error }
 
-// within ends an ender after limit at the latest.
-type within struct {
-	ender
-	limit time.Duration
-}
-
-func (w within) Shutdown(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, w.limit)
-	defer cancel()
-	return w.ender.Shutdown(ctx)
-}
-
-// endServers ends all of them at the same time. What the others could not finish is cut off
-// and is no error of the console.
-func endServers(ctx context.Context, console ender, others []ender) error {
-	ended := make(chan struct{}, len(others))
-	for _, other := range others {
-		go func() { _ = other.Shutdown(ctx); ended <- struct{}{} }()
+// endServers ends the console and what answers beside it; setup can be nil. The setup address
+// ends after the console: a sign-in there that is the last request still closes it for good
+// (ADR-024), and it does that only while the setup address is open. What the others could not
+// finish is cut off and is no error of the console.
+func endServers(ctx context.Context, console ender, gates []ender, setup ender) error {
+	beside := func(server ender) {
+		ctx, cancel := context.WithTimeout(ctx, besideTime)
+		defer cancel()
+		_ = server.Shutdown(ctx)
+	}
+	var ended sync.WaitGroup
+	for _, gate := range gates {
+		ended.Go(func() { beside(gate) })
 	}
 	err := console.Shutdown(ctx)
-	for range others {
-		select {
-		case <-ended:
-		case <-ctx.Done():
-			return err
-		}
+	if setup != nil {
+		beside(setup)
 	}
+	ended.Wait()
 	return err
 }
 
@@ -248,10 +242,8 @@ func run(args []string) error {
 	go func() { api.WatchAlerts(ctx); close(told) }()
 	watched := make(chan struct{})
 	go func() { api.WatchBackups(ctx); close(watched) }()
-	var others []ender // beside the console
-	for _, gate := range startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), ports, log) {
-		others = append(others, within{gate, gateTime})
-	}
+	gates := startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), ports, log)
+	var setup ender
 
 	srv := lastanswer.New(&http.Server{
 		Handler:           handler,
@@ -279,7 +271,7 @@ func run(args []string) error {
 		if err := bootstrapLn.Start(); err != nil {
 			return err
 		}
-		others = append(others, bootstrapLn)
+		setup = bootstrapLn
 		if limit == 0 {
 			log.Info("the setup address stays open until the console is used over its domain", slog.String("address", bootstrapLn.Addr()))
 		} else {
@@ -316,7 +308,7 @@ func run(args []string) error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		err := endServers(shutdownCtx, srv, others)
+		err := endServers(shutdownCtx, srv, gates, setup)
 		<-watched // it removes a backup file that is half opened
 		select {
 		case <-told: // it writes down who was told what

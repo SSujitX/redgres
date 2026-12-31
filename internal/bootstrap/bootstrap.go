@@ -290,8 +290,7 @@ func (l *Listener) Close() error {
 	return l.closeErr
 }
 
-// Shutdown stops accepting new connections, answers those it has (up to ctx),
-// then closes the listener. Prefer this when closing from a
+// Shutdown closes the listener and answers the connections it has (up to ctx). Prefer this when closing from a
 // request served on this listener so the success body can flush. Idempotent with
 // Close (whichever runs first wins via closeOnce). The hard-cap timer still uses
 // force Close.

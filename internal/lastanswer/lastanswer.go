@@ -1,8 +1,11 @@
-// Package lastanswer ends an HTTP server without losing a request that it has already taken.
+// Package lastanswer ends an HTTP server without losing the request of a new connection.
 //
-// http.Server.Shutdown drops a connection whose first request it reads after the end has
-// begun: the client sees it closed, without an answer. While root holds the ports (ADR-038)
-// everything else waits for the next console, so these were the only requests a restart lost.
+// http.Server.Shutdown drops a connection whose request it reads after the end has begun: the
+// client sees it closed, without an answer. While root holds the ports (ADR-038), connections
+// that are not taken yet wait for the next console.
+//
+// One case is left, as with every HTTP server: a client that keeps its connection can send the
+// next request in the instant in which the server closes it. It is not carried out.
 package lastanswer
 
 import (
@@ -70,7 +73,7 @@ func (s *Server) Serve(listener net.Listener) error {
 
 // Shutdown takes no more connections, answers one request on each that it has, and closes
 // them. A connection that waits for its next request is closed at once. When ctx ends first,
-// it returns the error of ctx and leaves the rest open, as http.Server does.
+// it returns the error of ctx and leaves the rest open, as http.Server does. Call it once.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.ending = true

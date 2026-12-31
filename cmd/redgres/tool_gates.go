@@ -8,16 +8,15 @@ import (
 
 	"github.com/SSujitX/redgres/internal/config"
 	"github.com/SSujitX/redgres/internal/heldports"
-	"github.com/SSujitX/redgres/internal/lastanswer"
 	"github.com/SSujitX/redgres/internal/toolgate"
 )
 
 // startToolGates gives the servers of the gates that answer.
-func startToolGates(cfg config.Config, store *toolgate.Memory, origin *toolgate.Origin, ports *heldports.Set, log *slog.Logger) []*lastanswer.Server {
+func startToolGates(cfg config.Config, store *toolgate.Memory, origin *toolgate.Origin, ports *heldports.Set, log *slog.Logger) []ender {
 	if store == nil {
 		return nil
 	}
-	var gates []*lastanswer.Server
+	var gates []ender
 	startOne := func(tool, listen, upstream, remoteUser, secretFile, socket string) {
 		if listen == "" || upstream == "" {
 			return

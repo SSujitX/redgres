@@ -119,6 +119,9 @@ func TestTheConsoleTheGatesAndTheSetupAddressAnswerAtTheirEnd(t *testing.T) {
 	}
 	time.Sleep(300 * time.Millisecond)
 	for i, name := range []string{"the console", "the setup address", "pgAdmin", "Redis Insight"} {
+		if i == 1 {
+			time.Sleep(500 * time.Millisecond) // the console has ended, so only the end of the others keeps it alive
+		}
 		if _, err := io.WriteString(conns[i], "GET /api/v1/healthz HTTP/1.1\r\nHost: "+addresses[i]+"\r\n\r\n"); err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue

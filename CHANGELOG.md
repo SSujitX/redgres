@@ -6,6 +6,12 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+A restart of the console no longer loses a request.
+
+### Fixed
+
+- **A page or a click that comes in the instant in which the console restarts gets its answer.** Before, about one restart in a hundred closed such a request without one. The same now holds for pgAdmin and Redis Insight, which a restart of the console cut off in the middle of an answer: they get up to three seconds to finish it.
+
 ## 1.6.4 (2026-12-31)
 
 The screens of the installation, the upgrade and the uninstallation look better.

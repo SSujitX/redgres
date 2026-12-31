@@ -73,7 +73,7 @@ func TestSetupLinkIsShownOnTheTerminalAndWorks(t *testing.T) {
 	if err := setupLink([]string{"--sqlite-path", path, "--base-url", "http://203.0.113.10:8989/"}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(shown(), "\n  http://203.0.113.10:8989/setup#") || strings.Contains(shown(), "ssh") {
+	if !strings.Contains(shown(), "\n  http://203.0.113.10:8989/setup#") || strings.Contains(shown(), "ssh ") { // the link can have the letters ssh, but no space
 		t.Fatalf("shown %q", shown())
 	}
 	first := shownToken(t, shown())
