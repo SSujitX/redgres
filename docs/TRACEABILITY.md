@@ -46,6 +46,16 @@ The evidence was gone through on 2026-12-30, each row by an agent that opened th
 
 ## Current slice
 
+### Not released: a clearer beginning and end of the installation, the upgrade and the uninstallation (2026-12-31)
+
+Only the screens changed; no step of the three did (INSTALLER_SPEC, "The name" and "The end"; ADR-022). Pull request 8.
+
+- **In a pretend terminal**, with the logo, narrow, without colours, without UTF-8, and with 24 rows: `one_command_test.sh`, `progress_test.sh`, `upgrade_screen_test.sh` and `uninstall_question_test.sh`, all in `ci.yml` run [52927908762](https://github.com/SSujitX/redgres/actions/runs/52927908762) (50 of 50 jobs, one of them at the second try, see below).
+- **On virtual machines**, all seven systems, `systems.yml` run [52926937682](https://github.com/SSujitX/redgres/actions/runs/52926937682) (18 of 18 jobs, one at the second try). It ran on `a7213507`; after that only two files of tests changed.
+- **Two tests failed once and passed when repeated, and are not repaired:** `TestLiveOneWebsiteTakesTheRoomForLocks` (PostgreSQL 17: one sign-in still got through when the room for locks should have been full), and on AlmaLinux 10 the comparison of files after a refused installation, which found `alerts-state.json` changed. The console writes that file itself when its look of every minute finds something new. Neither cause was proven.
+
+Not tested: how it looks in PuTTY, Windows Terminal and the terminal of a Mac.
+
 ### 1.6.3: the faults of the audit repaired, the ports and credentials closed, and the console taken to production (2026-12-30)
 
 Seventeen parts were built, reviewed and joined on `int/1.6.3`. The owner accepted the evidence on 2026-12-30 and ordered the release, so most groups move from Partial to Accepted (1.6.3); PLAT-005..009, the domain rows, OPS-001..007 and a few backup rows stay Partial for what needs the owner's domain or is not built. ADR-038 is new; dated additions touch ADR-003, ADR-004, ADR-014, ADR-018, ADR-023, ADR-029, ADR-033 and ADR-035. Each part was built by one agent and checked by another; what the reviews found was repaired.
