@@ -6,6 +6,8 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+## 1.6.4 (2026-12-31)
+
 The screens of the installation, the upgrade and the uninstallation look better.
 
 ### Changed
