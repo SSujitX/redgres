@@ -46,13 +46,15 @@ The evidence was gone through on 2026-12-30, each row by an agent that opened th
 
 ## Current slice
 
-### Not released: a restart of the console answers what it has already taken (2027-01-01)
+### 1.6.5: a restart of the console answers what it has already taken (2026-12-31)
 
 The fault that 1.6.3 and 1.6.4 name under "Known and left" (ADR-038, point 11; `internal/lastanswer`, `endServers` in `cmd/redgres/main.go`). It holds for the console, the setup address and the doors of pgAdmin and Redis Insight.
 
 - **Before and after**, the whole program restarted without a pause for 70 seconds with six requests at each of its four ports around every stop, three times each (run [53021005645](https://github.com/SSujitX/redgres/actions/runs/53021005645), Ubuntu 24.04, a test on a temporary branch): 1.6.4 lost 6,423 of 116,544 requests in 4,856 restarts, the repaired one none of 123,432 in 5,143.
 - **Tests that stay**: `internal/lastanswer` (one of them says when Go repairs it itself), `end_servers_test.go`, and `TestTheConsoleTheGatesAndTheSetupAddressAnswerAtTheirEnd` with the real program. Two tests of `lastanswer` need an answer after the end and skip on Windows, which resets connections that a Go server closes.
 - **Both full runs** on `cd704147`: `ci.yml` run [53020951946](https://github.com/SSujitX/redgres/actions/runs/53020951946) (50 of 50 jobs) and `systems.yml` run [53020957293](https://github.com/SSujitX/redgres/actions/runs/53020957293) (18 of 18 jobs, all seven systems). After it only a comment, a test and documents changed.
+- **The published release** (`v1.6.5`, `release.yml` run [53029296318](https://github.com/SSujitX/redgres/actions/runs/53029296318), 46 of 46 jobs at the second try) with the public commands (run [53033551648](https://github.com/SSujitX/redgres/actions/runs/53033551648), 7 of 7 jobs, 182 to 196 checks on each system): new installations on Ubuntu 24.04 and 26.04, Debian 13 and AlmaLinux 10; the public upgrade from 1.6.3 on Ubuntu 22.04 and Debian 12 and from 1.6.4 on AlmaLinux 9, where the console refused no request and made one wait for 4 seconds at most; a request during each of 56 restarts, all answered; the public removal on all seven.
+- **Two jobs of the release failed once**, outside of this change, and both causes are known: a test of the page Extensions expected two databases to be asked in a fixed order; and a restore of everything that is cut off right after it brought the account, and goes on, remembers the addresses of the old server's sign-ins at once and not at the next start of the console. Both are in 1.6.5, and neither loses data.
 - An independent review found that the first version could leave the setup address open when the last sign-in should have closed it; the setup address now ends after the console.
 
 Known and left: a kept connection, such as those of the tunnel, whose next request comes in the instant in which the console closes it. Not tested: a restart behind the real Cloudflare Tunnel.
