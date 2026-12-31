@@ -6,11 +6,12 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
-The installer looks better.
+The screens of the installation, the upgrade and the uninstallation look better.
 
 ### Changed
 
 - **The installation begins with the name of Redgres in large letters**, and ends with the link for your account between two lines, in bold and underlined, so that nobody overlooks it. Nothing stands beside the link, so it can be copied whole. A narrow window and a terminal without these signs get a simpler screen.
+- **The upgrade and the uninstallation show how they began and how they ended in a box each.** In a script and in the log of the console they are plain lines, as before.
 
 ## 1.6.3 (2026-12-31)
 

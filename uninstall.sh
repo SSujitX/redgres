@@ -29,6 +29,7 @@ _uninstall_flags="$-"
 #   ui_title TEXT NOTE                   the first line of a screen
 #   ui_box_edge top|bottom               a box of ui_box_row between two of these
 #   ui_box_row TEXT COLOUR NOTE [MARK COLOUR]
+#   ui_headline TEXT NOTE [MARK COLOUR]  a box of one row; fails when it does not fit
 #   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows or a number, and Enter
 #   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
 #   ui_answer LABEL TEXT                 the line that stays when a question is answered
@@ -46,6 +47,7 @@ set -euo pipefail
 
 UI_OPEN=0
 UI_COLS=80
+UI_ROWS=24
 UI_LABEL_WIDTH=18
 # How wide a screen is where there is room for it, and how wide it is here.
 UI_WIDE=65
@@ -62,6 +64,8 @@ ui_size() {
   [[ "${cols}" =~ ^[1-9][0-9]{0,3}$ ]] || cols=80
   ((cols >= 40)) || cols=40
   UI_COLS="${cols}"
+  UI_ROWS="${LINES:-}"
+  [[ "${UI_ROWS}" =~ ^[1-9][0-9]{0,3}$ ]] || UI_ROWS=24
 }
 
 ui_width() {
@@ -165,6 +169,15 @@ ui_box_row() {
   local gap=$((UI_WIDTH - 8 - ${#1} - ${#3} - (${#mark} > 0 ? ${#mark} + 1 : 0)))
   printf '  %s   %s%s%s%s%*s%s%s%s   %s\033[K\n' "${side}" "${mark:+${5:-}${mark}${UI_OFF} }" "$2" "$1" "${UI_OFF}" \
     "${gap}" '' "${UI_DIM}" "$3" "${UI_OFF}" "${side}" >&"${UI_OUT}"
+}
+
+# ARGS: TEXT NOTE [MARK COLOUR]
+ui_headline() {
+  ui_width
+  ((${#1} + ${#2} + 12 <= UI_WIDTH)) || return 1
+  ui_box_edge top
+  ui_box_row "$1" "${UI_BOLD}" "$2" "${3:-}" "${4:-}"
+  ui_box_edge bottom
 }
 
 # Where it does not fit, the title stands alone. ARGS: NOTE
@@ -382,8 +395,6 @@ ui_ask() {
   printf -v "${ui_name}" '%s' "${typed}"
 }
 # REDGRES_UI_END
-# The lines of the steps below are this wide.
-UI_WIDE=58
 [[ "${_uninstall_flags}" == *e* ]] || set +e
 UNINSTALL_OUT=1
 UNINSTALL_NOTES=()
@@ -2019,6 +2030,15 @@ redgres_uninstall_wrap() {
   UNINSTALL_WRAPPED+=("${line}")
 }
 
+# What the end begins with. Without a terminal it is a line of text. ARGS: HEADLINE TEXT
+redgres_uninstall_headline() {
+  if [[ "${UI_OPEN}" -eq 1 ]] && ui_headline "$1" '' "${UI_OK}" "${UI_GOOD}"; then
+    redgres_uninstall_say
+  else
+    redgres_uninstall_say "$2" "${UI_BOLD:-}"
+  fi
+}
+
 # ARGS: [TEXT] [COLOUR] [INDENT]
 redgres_uninstall_say() {
   local line indent="${3:-  }"
@@ -2061,7 +2081,17 @@ redgres_uninstall_rows() {
 
 redgres_uninstall_title() {
   if [[ "${UI_OPEN}" -eq 1 ]]; then
-    ui_title "$1" "$2"
+    ui_size
+    ui_width
+    # The question has to fit the screen as a whole, so a low one gets a line instead of a box.
+    if ((UI_ROWS < 28 || UI_WIDTH < UI_WIDE)); then
+      ui_title "$1" "$2"
+      return 0
+    fi
+    ui_cut "$2" "$((UI_WIDTH - 30))"
+    printf '\n' >&"${UI_OUT}"
+    ui_headline 'REDGRES  Uninstall' "${UI_CUT}"
+    printf '\n' >&"${UI_OUT}"
   else
     printf '\n  %s  (%s)\n\n' "$1" "$2" >&"${UNINSTALL_OUT}"
   fi
@@ -2083,7 +2113,9 @@ redgres_uninstall_seconds() {
 
 # The line of a step, as wide as the title. Sets UNINSTALL_LINE. ARGS: MARK COLOUR LABEL TIME
 redgres_uninstall_line() {
-  local width=$((UI_COLS < 62 ? UI_COLS - 4 : 58))
+  local width
+  ui_width
+  width="${UI_WIDTH}"
   ui_cut "$3" "$((width - 4 - ${#4}))"
   printf -v UNINSTALL_LINE '  %s%s%s %-*s%s%s%s' "$2" "$1" "${UI_OFF}" "$((width - 2 - ${#4}))" "${UI_CUT}" "${UI_DIM}" "$4" "${UI_OFF}"
 }
@@ -4366,7 +4398,8 @@ show_what_stays() {
 show_console_end() {
   local -a rows=()
   local cluster port text
-  redgres_uninstall_say 'The console is gone. The databases still run:' "${UI_BOLD:-}"
+  redgres_uninstall_headline 'The console is gone' 'The console is gone.'
+  redgres_uninstall_say 'The databases still run:'
   while IFS= read -r cluster; do
     [[ -n "${cluster}" ]] || continue
     port="$(redgres_uninstall_cluster_port "${cluster}")"
@@ -4417,7 +4450,7 @@ UNINSTALL_STAGE='done'
 if [[ "${APP_ONLY}" -eq 1 ]]; then
   show_console_end
 else
-  redgres_uninstall_say 'Redgres is gone from this server.' "${UI_BOLD:-}"
+  redgres_uninstall_headline 'Redgres is gone from this server' 'Redgres is gone from this server.'
   show_what_stays
   show_cloudflare_followup
 fi

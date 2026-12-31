@@ -1460,18 +1460,19 @@ redgres_look() {
   local probe='✓' cols=80
   LOOK_BOLD='' LOOK_DIM='' LOOK_GOOD='' LOOK_BAD='' LOOK_WARN='' LOOK_ACCENT='' LOOK_OFF='' LOOK_LIVE=0
   LOOK_OK='+' LOOK_NO='x' LOOK_SPIN=('-' "\\" '|' '/')
-  LOOK_WIDTH=58 LOOK_TEXT=75
+  LOOK_WIDTH=65 LOOK_TEXT=75 LOOK_BOX=(+ + + + - '|')
   [[ -t 1 && "${TERM:-dumb}" != dumb ]] || return 0
   # The size comes from bash itself, which asks after each program that ran.
   shopt -s checkwinsize
   (:)
   [[ ! "${COLUMNS:-}" =~ ^[1-9][0-9]{1,3}$ ]] || cols="${COLUMNS}"
-  ((cols >= 62)) || LOOK_WIDTH=$((cols - 4))
+  ((cols >= 69)) || LOOK_WIDTH=$((cols - 4))
   ((cols >= 80)) || LOOK_TEXT=$((cols - 5))
   LOOK_LIVE=1 LOOK_BOLD=$'\033[1m' LOOK_DIM=$'\033[2m' LOOK_OFF=$'\033[0m'
   [[ -n "${NO_COLOR:-}" ]] || LOOK_GOOD=$'\033[32m' LOOK_BAD=$'\033[31m' LOOK_WARN=$'\033[33m' LOOK_ACCENT=$'\033[36m'
   # A letter of several bytes counts as one only where bash knows the encoding.
-  [[ "${#probe}" -ne 1 ]] || LOOK_OK='✓' LOOK_NO='✗' LOOK_SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+  # The console of a server itself has few signs.
+  [[ "${#probe}" -ne 1 || "${TERM}" == linux ]] || LOOK_BOX=(╭ ╮ ╰ ╯ ─ │) LOOK_OK='✓' LOOK_NO='✗' LOOK_SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
 }
 
 # ARGS: MARK COLOUR TEXT NOTE. The note ends where it does on the other screens.
@@ -1479,6 +1480,22 @@ redgres_look_line() {
   local gap=$((LOOK_WIDTH - ${#1} - ${#3} - ${#4} - (${#1} > 0)))
   ((gap > 1)) || gap=2
   printf '  %s%s%s%s%s%s%*s%s%s%s' "$2" "$1" "${LOOK_OFF}${1:+ }" "${LOOK_BOLD}" "$3" "${LOOK_OFF}" "${gap}" '' "${LOOK_DIM}" "$4" "${LOOK_OFF}"
+}
+
+# What a screen begins or ends with: a box with an empty line above and below. In a file, and
+# where it does not fit, only the line. ARGS: MARK COLOUR TEXT NOTE
+redgres_look_headline() {
+  local gap=$((LOOK_WIDTH - 8 - ${#1} - ${#3} - ${#4} - (${#1} > 0))) edge side
+  if ((LOOK_LIVE == 0 || gap < 2)); then
+    printf '\n%s\n\n' "$(redgres_look_line "$@")"
+    return 0
+  fi
+  printf -v edge '%*s' "$((LOOK_WIDTH - 2))" ''
+  edge="${edge// /${LOOK_BOX[4]}}" side="${LOOK_DIM}${LOOK_BOX[5]}${LOOK_OFF}"
+  printf '\n  %s%s%s%s%s\n' "${LOOK_DIM}" "${LOOK_BOX[0]}" "${edge}" "${LOOK_BOX[1]}" "${LOOK_OFF}"
+  printf '  %s   %s%s%s%s%s%s%*s%s%s%s   %s\n' "${side}" "$2" "$1" "${LOOK_OFF}${1:+ }" "${LOOK_BOLD}" "$3" "${LOOK_OFF}" \
+    "${gap}" '' "${LOOK_DIM}" "$4" "${LOOK_OFF}" "${side}"
+  printf '  %s%s%s%s%s\n\n' "${LOOK_DIM}" "${LOOK_BOX[2]}" "${edge}" "${LOOK_BOX[3]}" "${LOOK_OFF}"
 }
 
 # ARGS: LABEL TEXT. What does not fit beside its label stands below it.
@@ -1638,7 +1655,7 @@ redgres_print_install_summary() {
   fi
 
   redgres_look
-  printf '\n%s\n\n' "$(redgres_look_line "${LOOK_OK}" "${LOOK_GOOD}" "Redgres ${version} runs" '')"
+  redgres_look_headline "${LOOK_OK}" "${LOOK_GOOD}" "Redgres ${version} runs" ''
   if [[ "${way}" == ssh ]]; then
     redgres_look_text 'The console opens through SSH only. Run this on your own computer and leave it open:'
     redgres_look_command "ssh -L 8790:127.0.0.1:8790 root@${server:-SERVER}"
@@ -1842,7 +1859,9 @@ trap 'STOPPED=129' HUP
 INSTALLED="$(redgres_installed_now)"
 HEALTHZ="$(redgres_local_healthz)"
 SYSTEM="$(. /etc/os-release 2>/dev/null && printf '%s %s' "${NAME%% *}" "${VERSION_ID:-}" || true)"
-printf '\n%s\n\n' "$(redgres_look_line '' '' 'Redgres upgrade' "${SYSTEM}")"
+TITLE='Redgres upgrade'
+[[ "${LOOK_LIVE}" -eq 0 ]] || TITLE='REDGRES  Upgrade'
+redgres_look_headline '' '' "${TITLE}" "${SYSTEM}"
 TITLED=1
 
 redgres_spin 'Asking GitHub'
@@ -1872,7 +1891,7 @@ fi
 if [[ "${INSTALLED}" == "${VERSION}" && "${REPAIR}" -eq 0 ]]; then
   if redgres_wait_for_healthz "${HEALTHZ}" 5 && redgres_wait_for_healthz "${HEALTHZ}?service=postgres" 2 &&
     redgres_wait_for_healthz "${HEALTHZ}?service=redis" 2; then
-    printf '\n%s\n\n' "$(redgres_look_line "${LOOK_OK}" "${LOOK_GOOD}" 'Already up to date' '')"
+    redgres_look_headline "${LOOK_OK}" "${LOOK_GOOD}" 'Already up to date' ''
     redgres_look_text 'Nothing was changed. To install this version once more, add --repair.'
     printf '\n'
     exit 0
@@ -1948,12 +1967,12 @@ if [[ "${rc}" -ne 0 ]]; then
   redgres_spin_end
   # The new version runs already when what comes after it fails, such as the daily backup.
   if [[ "${now}" == "${VERSION}" && "${FORMER}" != "${VERSION}" && "${answers}" -eq 1 ]]; then
-    printf '\n%s\n\n' "$(redgres_look_line '!' "${LOOK_WARN}" "${VERSION} runs, but not everything is set up" "${took}")"
+    redgres_look_headline '!' "${LOOK_WARN}" "${VERSION} runs, but not everything is set up" "${took}"
     ending='Run the same command again: it adds the rest.'
   elif [[ "${now}" == "${VERSION}" && "${FORMER}" != "${VERSION}" ]]; then
-    printf '\n%s\n\n' "$(redgres_look_line "${LOOK_NO}" "${LOOK_BAD}" "${VERSION} is installed, but it does not answer" "${took}")"
+    redgres_look_headline "${LOOK_NO}" "${LOOK_BAD}" "${VERSION} is installed, but it does not answer" "${took}"
   else
-    printf '\n%s\n\n' "$(redgres_look_line "${LOOK_NO}" "${LOOK_BAD}" "${VERSION} was not installed" "${took}")"
+    redgres_look_headline "${LOOK_NO}" "${LOOK_BAD}" "${VERSION} was not installed" "${took}"
     ending="Redgres $(redgres_plain "${now:-}") runs, as before. Correct the problem above, then run the same command again."
   fi
   if [[ -n "${LOG}" ]]; then
@@ -1973,7 +1992,7 @@ if [[ "${rc}" -ne 0 ]]; then
   exit "${rc}"
 fi
 
-printf '\n%s\n\n' "$(redgres_look_line "${LOOK_OK}" "${LOOK_GOOD}" "Redgres ${VERSION} runs" "${took}")"
+redgres_look_headline "${LOOK_OK}" "${LOOK_GOOD}" "Redgres ${VERSION} runs" "${took}"
 redgres_look_text 'The upgrade changed no data in PostgreSQL or Redis.'
 if [[ -n "${LOG}" ]] && notes="$(redgres_upgrade_notes "${written}")" && [[ -n "${notes}" ]]; then
   while IFS= read -r line; do

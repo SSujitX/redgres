@@ -1464,18 +1464,19 @@ redgres_look() {
   local probe='✓' cols=80
   LOOK_BOLD='' LOOK_DIM='' LOOK_GOOD='' LOOK_BAD='' LOOK_WARN='' LOOK_ACCENT='' LOOK_OFF='' LOOK_LIVE=0
   LOOK_OK='+' LOOK_NO='x' LOOK_SPIN=('-' "\\" '|' '/')
-  LOOK_WIDTH=58 LOOK_TEXT=75
+  LOOK_WIDTH=65 LOOK_TEXT=75 LOOK_BOX=(+ + + + - '|')
   [[ -t 1 && "${TERM:-dumb}" != dumb ]] || return 0
   # The size comes from bash itself, which asks after each program that ran.
   shopt -s checkwinsize
   (:)
   [[ ! "${COLUMNS:-}" =~ ^[1-9][0-9]{1,3}$ ]] || cols="${COLUMNS}"
-  ((cols >= 62)) || LOOK_WIDTH=$((cols - 4))
+  ((cols >= 69)) || LOOK_WIDTH=$((cols - 4))
   ((cols >= 80)) || LOOK_TEXT=$((cols - 5))
   LOOK_LIVE=1 LOOK_BOLD=$'\033[1m' LOOK_DIM=$'\033[2m' LOOK_OFF=$'\033[0m'
   [[ -n "${NO_COLOR:-}" ]] || LOOK_GOOD=$'\033[32m' LOOK_BAD=$'\033[31m' LOOK_WARN=$'\033[33m' LOOK_ACCENT=$'\033[36m'
   # A letter of several bytes counts as one only where bash knows the encoding.
-  [[ "${#probe}" -ne 1 ]] || LOOK_OK='✓' LOOK_NO='✗' LOOK_SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+  # The console of a server itself has few signs.
+  [[ "${#probe}" -ne 1 || "${TERM}" == linux ]] || LOOK_BOX=(╭ ╮ ╰ ╯ ─ │) LOOK_OK='✓' LOOK_NO='✗' LOOK_SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
 }
 
 # ARGS: MARK COLOUR TEXT NOTE. The note ends where it does on the other screens.
@@ -1483,6 +1484,22 @@ redgres_look_line() {
   local gap=$((LOOK_WIDTH - ${#1} - ${#3} - ${#4} - (${#1} > 0)))
   ((gap > 1)) || gap=2
   printf '  %s%s%s%s%s%s%*s%s%s%s' "$2" "$1" "${LOOK_OFF}${1:+ }" "${LOOK_BOLD}" "$3" "${LOOK_OFF}" "${gap}" '' "${LOOK_DIM}" "$4" "${LOOK_OFF}"
+}
+
+# What a screen begins or ends with: a box with an empty line above and below. In a file, and
+# where it does not fit, only the line. ARGS: MARK COLOUR TEXT NOTE
+redgres_look_headline() {
+  local gap=$((LOOK_WIDTH - 8 - ${#1} - ${#3} - ${#4} - (${#1} > 0))) edge side
+  if ((LOOK_LIVE == 0 || gap < 2)); then
+    printf '\n%s\n\n' "$(redgres_look_line "$@")"
+    return 0
+  fi
+  printf -v edge '%*s' "$((LOOK_WIDTH - 2))" ''
+  edge="${edge// /${LOOK_BOX[4]}}" side="${LOOK_DIM}${LOOK_BOX[5]}${LOOK_OFF}"
+  printf '\n  %s%s%s%s%s\n' "${LOOK_DIM}" "${LOOK_BOX[0]}" "${edge}" "${LOOK_BOX[1]}" "${LOOK_OFF}"
+  printf '  %s   %s%s%s%s%s%s%*s%s%s%s   %s\n' "${side}" "$2" "$1" "${LOOK_OFF}${1:+ }" "${LOOK_BOLD}" "$3" "${LOOK_OFF}" \
+    "${gap}" '' "${LOOK_DIM}" "$4" "${LOOK_OFF}" "${side}"
+  printf '  %s%s%s%s%s\n\n' "${LOOK_DIM}" "${LOOK_BOX[2]}" "${edge}" "${LOOK_BOX[3]}" "${LOOK_OFF}"
 }
 
 # ARGS: LABEL TEXT. What does not fit beside its label stands below it.
@@ -1642,7 +1659,7 @@ redgres_print_install_summary() {
   fi
 
   redgres_look
-  printf '\n%s\n\n' "$(redgres_look_line "${LOOK_OK}" "${LOOK_GOOD}" "Redgres ${version} runs" '')"
+  redgres_look_headline "${LOOK_OK}" "${LOOK_GOOD}" "Redgres ${version} runs" ''
   if [[ "${way}" == ssh ]]; then
     redgres_look_text 'The console opens through SSH only. Run this on your own computer and leave it open:'
     redgres_look_command "ssh -L 8790:127.0.0.1:8790 root@${server:-SERVER}"
@@ -1687,6 +1704,7 @@ redgres_print_install_summary() {
 #   ui_title TEXT NOTE                   the first line of a screen
 #   ui_box_edge top|bottom               a box of ui_box_row between two of these
 #   ui_box_row TEXT COLOUR NOTE [MARK COLOUR]
+#   ui_headline TEXT NOTE [MARK COLOUR]  a box of one row; fails when it does not fit
 #   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows or a number, and Enter
 #   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
 #   ui_answer LABEL TEXT                 the line that stays when a question is answered
@@ -1704,6 +1722,7 @@ set -euo pipefail
 
 UI_OPEN=0
 UI_COLS=80
+UI_ROWS=24
 UI_LABEL_WIDTH=18
 # How wide a screen is where there is room for it, and how wide it is here.
 UI_WIDE=65
@@ -1720,6 +1739,8 @@ ui_size() {
   [[ "${cols}" =~ ^[1-9][0-9]{0,3}$ ]] || cols=80
   ((cols >= 40)) || cols=40
   UI_COLS="${cols}"
+  UI_ROWS="${LINES:-}"
+  [[ "${UI_ROWS}" =~ ^[1-9][0-9]{0,3}$ ]] || UI_ROWS=24
 }
 
 ui_width() {
@@ -1823,6 +1844,15 @@ ui_box_row() {
   local gap=$((UI_WIDTH - 8 - ${#1} - ${#3} - (${#mark} > 0 ? ${#mark} + 1 : 0)))
   printf '  %s   %s%s%s%s%*s%s%s%s   %s\033[K\n' "${side}" "${mark:+${5:-}${mark}${UI_OFF} }" "$2" "$1" "${UI_OFF}" \
     "${gap}" '' "${UI_DIM}" "$3" "${UI_OFF}" "${side}" >&"${UI_OUT}"
+}
+
+# ARGS: TEXT NOTE [MARK COLOUR]
+ui_headline() {
+  ui_width
+  ((${#1} + ${#2} + 12 <= UI_WIDTH)) || return 1
+  ui_box_edge top
+  ui_box_row "$1" "${UI_BOLD}" "$2" "${3:-}" "${4:-}"
+  ui_box_edge bottom
 }
 
 # Where it does not fit, the title stands alone. ARGS: NOTE

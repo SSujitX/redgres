@@ -136,11 +136,13 @@ def an_upgrade(server):
     save(t, "end")
     text = t.text().replace(server.root, "")
     lines = text.split("\n")
-    same(lines[1], "  Redgres upgrade" + " " * 31 + "Ubuntu 24.04")
-    same(lines[2:5], ["", "  Installed         1.4.0", "  Newest            1.4.1"])
-    assert re.fullmatch(r"  Download          \d\.\d MB, checked", lines[5]), text
-    assert re.fullmatch(r"  ✓ Redgres 1\.4\.1 runs {5,}\d+s", lines[7]) and len(lines[7]) == 60, text
-    same(lines[8:12], ["", "  The upgrade changed no data in PostgreSQL or Redis.", "", "  What is new       https://redgres.com/changelog/"])
+    top, bottom = "  ╭" + "─" * 63 + "╮", "  ╰" + "─" * 63 + "╯"
+    same(lines[:5], ["", top, "  │   REDGRES  Upgrade" + "Ubuntu 24.04".rjust(41) + "   │", bottom, ""])
+    same(lines[5:7], ["  Installed         1.4.0", "  Newest            1.4.1"])
+    assert re.fullmatch(r"  Download          \d\.\d MB, checked", lines[7]), text
+    same([lines[8], lines[9], lines[11]], ["", top, bottom])
+    assert re.fullmatch(r"  │   ✓ Redgres 1\.4\.1 runs {5,}\d+s   │", lines[10]) and len(lines[10]) == 67, text
+    same(lines[12:16], ["", "  The upgrade changed no data in PostgreSQL or Redis.", "", "  What is new       https://redgres.com/changelog/"])
     assert "already-correct" not in text and "result=" not in text, text
     assert "rollback --non-interactive --to 1.4.0" in text.replace("\n", ""), text
     assert t.cursor and server.version() == "1.4.1"
@@ -254,7 +256,7 @@ def an_answer_that_names_no_release(server):
 def no_network(server):
     server.write("no-network", "")
     t = server.start()
-    assert t.finish() == 1 and "24.04\n\n  ✗ GitHub did not name the newest release. Look" in t.everything() and t.cursor, t.everything()
+    assert t.finish() == 1 and "24.04   │\n  ╰" + "─" * 63 + "╯\n\n  ✗ GitHub did not name the newest release. Look" in t.everything() and t.cursor, t.everything()
     save(t, "no-network")
 
 

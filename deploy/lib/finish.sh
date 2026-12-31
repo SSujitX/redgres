@@ -162,10 +162,7 @@ redgres_finish_headline() {
   local name pad
   name="Redgres $(redgres_installed_app_version) is ready"
   redgres_width
-  if [[ "${UI_OPEN}" -eq 1 ]] && ((${#name} + ${#1} + 12 <= REDGRES_WIDTH)); then
-    ui_box_edge top
-    ui_box_row "${name}" "${UI_BOLD}" "$1" "${UI_OK}" "${UI_GOOD}"
-    ui_box_edge bottom
+  if [[ "${UI_OPEN}" -eq 1 ]] && ui_headline "${name}" "$1" "${UI_OK}" "${UI_GOOD}"; then
     redgres_finish_blank
     return 0
   fi

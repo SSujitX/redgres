@@ -8,6 +8,7 @@
 #   ui_title TEXT NOTE                   the first line of a screen
 #   ui_box_edge top|bottom               a box of ui_box_row between two of these
 #   ui_box_row TEXT COLOUR NOTE [MARK COLOUR]
+#   ui_headline TEXT NOTE [MARK COLOUR]  a box of one row; fails when it does not fit
 #   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows or a number, and Enter
 #   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
 #   ui_answer LABEL TEXT                 the line that stays when a question is answered
@@ -25,6 +26,7 @@ set -euo pipefail
 
 UI_OPEN=0
 UI_COLS=80
+UI_ROWS=24
 UI_LABEL_WIDTH=18
 # How wide a screen is where there is room for it, and how wide it is here.
 UI_WIDE=65
@@ -41,6 +43,8 @@ ui_size() {
   [[ "${cols}" =~ ^[1-9][0-9]{0,3}$ ]] || cols=80
   ((cols >= 40)) || cols=40
   UI_COLS="${cols}"
+  UI_ROWS="${LINES:-}"
+  [[ "${UI_ROWS}" =~ ^[1-9][0-9]{0,3}$ ]] || UI_ROWS=24
 }
 
 ui_width() {
@@ -144,6 +148,15 @@ ui_box_row() {
   local gap=$((UI_WIDTH - 8 - ${#1} - ${#3} - (${#mark} > 0 ? ${#mark} + 1 : 0)))
   printf '  %s   %s%s%s%s%*s%s%s%s   %s\033[K\n' "${side}" "${mark:+${5:-}${mark}${UI_OFF} }" "$2" "$1" "${UI_OFF}" \
     "${gap}" '' "${UI_DIM}" "$3" "${UI_OFF}" "${side}" >&"${UI_OUT}"
+}
+
+# ARGS: TEXT NOTE [MARK COLOUR]
+ui_headline() {
+  ui_width
+  ((${#1} + ${#2} + 12 <= UI_WIDTH)) || return 1
+  ui_box_edge top
+  ui_box_row "$1" "${UI_BOLD}" "$2" "${3:-}" "${4:-}"
+  ui_box_edge bottom
 }
 
 # Where it does not fit, the title stands alone. ARGS: NOTE

@@ -69,6 +69,17 @@ check("and that nothing was changed", "Nothing was changed." in screen.text(), s
 check("and nothing was changed", untouched(root), screen)
 check("the cursor is back", screen.cursor, screen)
 
+# Where there is room, the title is in a box.
+root, screen = run("cancel", rows=30)
+screen.wait("you type the name of this server")
+save(screen, "question-boxed")
+lines = screen.text().split("\n")
+check("a higher screen has the title in a box", lines[0] == lines[4] == "" and lines[1] == "  ╭" + "─" * 63 + "╮" and lines[3] == "  ╰" + "─" * 63 + "╯" and
+      lines[2].startswith("  │   REDGRES  Uninstall ") and "web1 · " in lines[2] and lines[2].endswith("   │") and len(lines[2]) == 67, screen)
+check("and still shows the whole question", not screen.scrolled and "› Cancel" in screen.text(), screen)
+screen.type(ENTER)
+screen.finish()
+
 root, screen = run("wrong-name")
 screen.wait("Everything")
 screen.type(DOWN + DOWN)
@@ -152,7 +163,7 @@ save(screen, "end")
 text = screen.everything()
 check("the right name removes everything", status == 0 and not os.path.exists(root + "/etc/redgres") and not os.path.exists(root + "/var/lib/redgres"), screen)
 for wanted in ("✓ Console stopped", "✓ Services and firewall", "✓ Redis and the other containers", "✓ PostgreSQL", "✓ Programs",
-               "✓ Files, accounts and settings", "Redgres is gone from this server.", "Stays "):
+               "✓ Files, accounts and settings", "  │   ✓ Redgres is gone from this server ", "Stays "):
     check(f"the end shows: {wanted.strip()}", wanted in text, screen)
 check("and the clone is gone", not os.path.exists(root + "/home/redgres"), screen)
 check("the times end where the title ends", len({len(line) for line in text.splitlines() if re.match("  ✓ ", line)} | {len(text.splitlines()[1])}) == 1, screen)
@@ -169,7 +180,7 @@ text = screen.text()
 check("only the console: it goes, and the data stays", status == 0 and not os.path.exists(root + "/opt/redgres") and
       os.path.exists(root + "/home/redgres") and os.path.exists(root + "/var/lib/redgres/redgres.db") and os.path.exists(root + "/var/lib/postgresql/18/main/PG_VERSION"), screen)
 flat = re.sub(r"\s+", " ", text)
-for wanted in ("The databases still run:", "PostgreSQL 18 127.0.0.1:5432", "PostgreSQL 16 127.0.0.1:5433", "Redis 127.0.0.1:6380",
+for wanted in ("✓ The console is gone", "The databases still run:", "PostgreSQL 18 127.0.0.1:5432", "PostgreSQL 16 127.0.0.1:5433", "Redis 127.0.0.1:6380",
                "No backup is made any more.", "| sudo bash -s -- --app-only"):
     check(f"only the console: the end shows: {wanted}", wanted in flat, screen)
 
@@ -190,7 +201,7 @@ check("and says where, and how to finish", "Stopped in the middle, at: PostgreSQ
 check("and does not claim that nothing was changed", "Nothing was changed." not in text and "is gone from this server" not in text, screen)
 os.remove(root + "/slow")
 root, screen = run("cut", "-y")
-check("the second run finishes", screen.finish(120) == 0 and "Redgres is gone from this server." in screen.text(), screen)
+check("the second run finishes", screen.finish(120) == 0 and "✓ Redgres is gone from this server" in screen.text(), screen)
 check("and nothing is left", not any(os.path.exists(root + path) for path in ("/etc/redgres", "/var/lib/redgres", "/var/lib/redgres-install", "/var/lib/postgresql/18/main")), screen)
 
 # A failure shows the end of the log and keeps it.
