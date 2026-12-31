@@ -18,6 +18,7 @@ import (
 	"github.com/SSujitX/redgres/internal/database"
 	"github.com/SSujitX/redgres/internal/heldports"
 	"github.com/SSujitX/redgres/internal/httpapi"
+	"github.com/SSujitX/redgres/internal/lastanswer"
 	"github.com/SSujitX/redgres/internal/operations"
 	"github.com/SSujitX/redgres/internal/postgresadmin"
 	"github.com/SSujitX/redgres/internal/redisadmin"
@@ -153,6 +154,43 @@ func repairRecords(db *sql.DB, log *slog.Logger) {
 	}
 }
 
+// gateTime is how long the end of the console waits for the answer of pgAdmin or Redis Insight.
+// Everybody else waits for the next console meanwhile, and a query there can take minutes.
+const gateTime = 3 * time.Second
+
+// ender is a server that answers what it has taken and then ends, or gives up with ctx.
+type ender interface{ Shutdown(context.Context) error }
+
+// within ends an ender after limit at the latest.
+type within struct {
+	ender
+	limit time.Duration
+}
+
+func (w within) Shutdown(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, w.limit)
+	defer cancel()
+	return w.ender.Shutdown(ctx)
+}
+
+// endServers ends all of them at the same time. What the others could not finish is cut off
+// and is no error of the console.
+func endServers(ctx context.Context, console ender, others []ender) error {
+	ended := make(chan struct{}, len(others))
+	for _, other := range others {
+		go func() { _ = other.Shutdown(ctx); ended <- struct{}{} }()
+	}
+	err := console.Shutdown(ctx)
+	for range others {
+		select {
+		case <-ended:
+		case <-ctx.Done():
+			return err
+		}
+	}
+	return err
+}
+
 func run(args []string) error {
 	cfg, err := config.Load(args)
 	if err != nil {
@@ -210,9 +248,12 @@ func run(args []string) error {
 	go func() { api.WatchAlerts(ctx); close(told) }()
 	watched := make(chan struct{})
 	go func() { api.WatchBackups(ctx); close(watched) }()
-	startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), ports, log)
+	var others []ender // beside the console
+	for _, gate := range startToolGates(cfg, api.ToolStore(), api.ConsoleOrigin(), ports, log) {
+		others = append(others, within{gate, gateTime})
+	}
 
-	srv := &http.Server{
+	srv := lastanswer.New(&http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
@@ -220,7 +261,7 @@ func run(args []string) error {
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 		ConnContext:       api.ConnContext,
-	}
+	})
 
 	if cfg.BootstrapAddress != "" && !bootstrap.MarkerPresent(cfg.SQLitePath) {
 		bootstrapLn, err := setupListener(cfg, handler)
@@ -238,6 +279,7 @@ func run(args []string) error {
 		if err := bootstrapLn.Start(); err != nil {
 			return err
 		}
+		others = append(others, bootstrapLn)
 		if limit == 0 {
 			log.Info("the setup address stays open until the console is used over its domain", slog.String("address", bootstrapLn.Addr()))
 		} else {
@@ -274,7 +316,7 @@ func run(args []string) error {
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		err := srv.Shutdown(shutdownCtx)
+		err := endServers(shutdownCtx, srv, others)
 		<-watched // it removes a backup file that is half opened
 		select {
 		case <-told: // it writes down who was told what

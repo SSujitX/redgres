@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SSujitX/redgres/internal/lastanswer"
 	"github.com/SSujitX/redgres/internal/localpeer"
 	"github.com/SSujitX/redgres/internal/securefile"
 )
@@ -252,11 +253,10 @@ func Listen(addr string, listen func(network, address string) (net.Listener, err
 	return listen("tcp", addr)
 }
 
-// Serve answers on the port of a gate.
-func Serve(listener net.Listener, handler http.Handler) error {
-	srv := &http.Server{
-		Handler:           handler,
+// NewServer answers on the port of a gate.
+func NewServer(gate http.Handler) *lastanswer.Server {
+	return lastanswer.New(&http.Server{
+		Handler:           gate,
 		ReadHeaderTimeout: 5 * time.Second,
-	}
-	return srv.Serve(listener)
+	})
 }

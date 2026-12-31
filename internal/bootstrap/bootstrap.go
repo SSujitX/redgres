@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/SSujitX/redgres/internal/lastanswer"
 )
 
 // DefaultTTL is the hard-cap auto-close used when the caller supplies a
@@ -28,7 +30,7 @@ const DefaultTTL = 30 * time.Minute
 // idempotent. The timer calls Close after ttl as a failsafe; NoLimit is the only
 // way to go without it.
 type Listener struct {
-	server  *http.Server
+	server  *lastanswer.Server
 	ttl     time.Duration
 	noLimit bool
 
@@ -54,14 +56,14 @@ func New(handler http.Handler, addr string, ttl time.Duration) *Listener {
 		ttl = DefaultTTL
 	}
 	return &Listener{
-		server: &http.Server{
+		server: lastanswer.New(&http.Server{
 			Handler:           handler,
 			ReadHeaderTimeout: 5 * time.Second,
 			ReadTimeout:       15 * time.Second,
 			WriteTimeout:      30 * time.Second,
 			IdleTimeout:       60 * time.Second,
 			MaxHeaderBytes:    16 << 10,
-		},
+		}),
 		addr:   addr,
 		ttl:    ttl,
 		listen: net.Listen,
@@ -288,8 +290,8 @@ func (l *Listener) Close() error {
 	return l.closeErr
 }
 
-// Shutdown stops accepting new connections and waits for in-flight handlers to
-// finish (up to ctx), then closes the listener. Prefer this when closing from a
+// Shutdown stops accepting new connections, answers those it has (up to ctx),
+// then closes the listener. Prefer this when closing from a
 // request served on this listener so the success body can flush. Idempotent with
 // Close (whichever runs first wins via closeOnce). The hard-cap timer still uses
 // force Close.

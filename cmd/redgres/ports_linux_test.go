@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"net"
@@ -61,6 +62,77 @@ func ask(address, path string) <-chan int {
 		answer <- response.StatusCode
 	}()
 	return answer
+}
+
+// takenBy gives connections to the addresses that the console has accepted and that said
+// nothing yet: it answers a later one on each.
+func takenBy(t *testing.T, addresses ...string) []net.Conn {
+	t.Helper()
+	conns := make([]net.Conn, len(addresses))
+	for i, address := range addresses {
+		conn, err := net.Dial("tcp", address)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+		conns[i] = conn
+		if got := <-ask(address, "/"); got == 0 {
+			t.Fatalf("%s does not answer", address)
+		}
+	}
+	return conns
+}
+
+func TestTheConsoleTheGatesAndTheSetupAddressAnswerAtTheirEnd(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts the console")
+	}
+	var addresses [4]string
+	var sockets []*os.File
+	for i := range addresses {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		file, err := listener.(*net.TCPListener).File()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		sockets = append(sockets, file)
+		addresses[i] = listener.Addr().String()
+	}
+	console := consoleOn(t, []string{
+		"REDGRES_SQLITE_PATH=" + filepath.Join(t.TempDir(), "redgres.sqlite3"),
+		"REDGRES_ADDRESS=" + addresses[0],
+		"REDGRES_BOOTSTRAP_ADDRESS=" + addresses[1],
+		"REDGRES_TOOL_GATE_PGADMIN_LISTEN=" + addresses[2],
+		"REDGRES_TOOL_GATE_PGADMIN_UPSTREAM=http://127.0.0.1:1",
+		"REDGRES_TOOL_GATE_REDISINSIGHT_LISTEN=" + addresses[3],
+		"REDGRES_TOOL_GATE_REDISINSIGHT_UPSTREAM=http://127.0.0.1:1",
+	}, sockets...)
+	conns := takenBy(t, addresses[:]...)
+	if err := console.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(300 * time.Millisecond)
+	for i, name := range []string{"the console", "the setup address", "pgAdmin", "Redis Insight"} {
+		if _, err := io.WriteString(conns[i], "GET /api/v1/healthz HTTP/1.1\r\nHost: "+addresses[i]+"\r\n\r\n"); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		response, err := http.ReadResponse(bufio.NewReader(conns[i]), nil)
+		if err != nil {
+			t.Errorf("%s closed the connection without an answer: %v", name, err)
+			continue
+		}
+		_ = response.Body.Close()
+	}
+	if err := console.Wait(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestTheConsoleAnswersOnThePortsThatRootHolds(t *testing.T) {
