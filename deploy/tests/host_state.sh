@@ -21,12 +21,15 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 # PATH <tab> kind, mode, owner <tab> what is in it: a checksum, or where a link leads.
 save_files() {
-  local skip=() folder
+  local skip=() folder accounts
   for folder in ${SKIP} ${HOST_STATE_SKIP:-} "${out}"; do
     skip+=(-path "${folder}" -prune -o)
   done
+  # The third field is the day of the last change of a password, so an account that is made after
+  # midnight would be another one. The rest of the line counts.
+  accounts="$(cut -d: -f1,2,4- /etc/shadow | sha256sum | cut -c1-64)"
   find / "${skip[@]}" -type f -print0 2>/dev/null | xargs -0 -r sha256sum -- 2>/dev/null |
-    awk '{ sum = substr($0, 1, 64); sub(/^\\?[0-9a-f]+ [ *]/, ""); print $0 "\t" sum }' | sort >"${out}/sums"
+    awk -v accounts="${accounts}" '{ sum = substr($0, 1, 64); sub(/^\\?[0-9a-f]+ [ *]/, ""); if ($0 == "/etc/shadow") sum = accounts; print $0 "\t" sum }' | sort >"${out}/sums"
   find / "${skip[@]}" -printf '%p\t%y %m %u:%g\t%l\n' 2>/dev/null | sort >"${out}/found"
   awk -F '\t' 'NR == FNR { sum[$1] = $2; next } { print $1 "\t" $2 "\t" ($1 in sum ? sum[$1] : $3) }' \
     "${out}/sums" "${out}/found" >"${out}/files"

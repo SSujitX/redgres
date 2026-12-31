@@ -767,7 +767,7 @@ def full_disk():
         if status == 202:
             run = Watch("restore", data["id"], 300).run
             said = {"reason": run["failed"], **{k: run[k] for k in ("need_bytes", "free_bytes")}}
-        ok("a restore without room does not begin, and the page says how much it needs", said.get("reason") == "no_space" and int(said["need_bytes"]) > 5 * GB and int(said["free_bytes"]) <= GB, (status, said))
+        ok("a restore without room does not begin, and the page says how much it needs", said.get("reason") == "no_space" and int(said["need_bytes"]) > 5 * GB and int(said["free_bytes"]) < GB + (64 << 20), (status, said))  # other programs give a little back meanwhile
         run = Watch("backup", start_backup("a backup without room"), 300).run
         ok("it does not begin, and the page says how much it needs", run["failed"] == "disk_full" and run["need_bytes"] > run["free_bytes"], {k: run[k] for k in ("failed", "step", "need_bytes", "free_bytes")})
         os.remove(FILLER)

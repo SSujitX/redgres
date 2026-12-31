@@ -315,15 +315,18 @@ alike() {
 
 # Whether what runs in the two containers answers.
 tools() {
-  local port got=''
-  for port in 5052 5542; do
+  local name got='' way=()
+  for name in pgAdmin 'Redis Insight'; do
+    way=(http://127.0.0.1:5052/)
+    # It has no port. The console reaches it through this socket, and so does root.
+    [[ "${name}" == pgAdmin ]] || way=(--unix-socket /var/lib/redgres/redisinsight-door/http.sock http://localhost/)
     for _ in $(seq 60); do
-      [[ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/")" == 000 ]] || { got+="${port} "; break; }
+      [[ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "${way[@]}")" == 000 ]] || { got+="${name}, "; break; }
       sleep 2
     done
   done
-  is 'pgAdmin and Redis Insight answer' '5052 5542 ' "${got}"
-  [[ "${got}" == '5052 5542 ' ]] || docker ps -a --format '{{.Names}} {{.Status}}' | sed 's/^/       /'
+  is 'pgAdmin and Redis Insight answer' 'pgAdmin, Redis Insight, ' "${got}"
+  [[ "${got}" == 'pgAdmin, Redis Insight, ' ]] || docker ps -a --format '{{.Names}} {{.Status}}' | sed 's/^/       /'
 }
 
 cut_update() {
