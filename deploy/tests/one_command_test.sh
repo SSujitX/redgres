@@ -577,7 +577,7 @@ def _():
     root = server("no-tar")
     t = start(root, "v=1.4.0", **without_tar(root))
     t.wait("nothing is changed")
-    is_(t.text().split("\n")[3:], ["  Version           1.4.0", "  This server has no tar, and Redgres needs it.", "  Install it",
+    is_(t.text().split("\n")[14:], ["  Version           1.4.0", "  This server has no tar, and Redgres needs it.", "  Install it",
         "  › Yes   from the packages of the system", "    No    nothing is changed"])
     assert "dnf" not in open(f"{root}/calls").read()
     t.type(ENTER)
