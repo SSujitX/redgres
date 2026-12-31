@@ -40,6 +40,11 @@ func BringOwner(db *sql.DB, owner RestoredOwner) error {
 	if owner.Username != NormalizeUsername(owner.Username) || !UsableHash(owner.PasswordHash) || owner.RequestID == "" {
 		return ErrInvalidHash
 	}
+	// It comes before EnsureSignIn, which would take the addresses of the old server from its log.
+	var done bool
+	if err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM audit_events WHERE request_id = ? AND action IN ('owner.create', 'owner.replace'))`, owner.RequestID).Scan(&done); err != nil || done {
+		return err
+	}
 	if err := errors.Join(EnsureSetupLink(db), EnsureSignIn(db)); err != nil {
 		return err
 	}
@@ -50,10 +55,6 @@ func BringOwner(db *sql.DB, owner RestoredOwner) error {
 	defer func() { _ = tx.Rollback() }()
 	// Writing first takes the lock, so no other account can be made meanwhile.
 	if _, err := tx.Exec(`DELETE FROM setup_link`); err != nil {
-		return err
-	}
-	var done bool
-	if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM audit_events WHERE request_id = ? AND action IN ('owner.create', 'owner.replace'))`, owner.RequestID).Scan(&done); err != nil || done {
 		return err
 	}
 	var id int64

@@ -144,6 +144,7 @@ func TestPostgresExtensionsShowsTheLookAndWhatPostgreSQLSays(t *testing.T) {
 			t.Fatalf("%s\nwant %s", raw, want)
 		}
 	}
+	slices.Sort(catalog.ExtensionsInCalls) // several are asked at the same time
 	if !slices.Equal(catalog.ExtensionsInCalls, []string{"blog", "shop"}) {
 		t.Fatalf("asked %q", catalog.ExtensionsInCalls)
 	}
