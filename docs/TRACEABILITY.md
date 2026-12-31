@@ -46,6 +46,17 @@ The evidence was gone through on 2026-12-30, each row by an agent that opened th
 
 ## Current slice
 
+### Not released: a restart of the console answers what it has already taken (2027-01-01)
+
+The fault that 1.6.3 and 1.6.4 name under "Known and left" (ADR-038, point 11; `internal/lastanswer`, `endServers` in `cmd/redgres/main.go`). It holds for the console, the setup address and the doors of pgAdmin and Redis Insight.
+
+- **Before and after**, the whole program restarted without a pause for 70 seconds with six requests at each of its four ports around every stop, three times each (run [53021005645](https://github.com/SSujitX/redgres/actions/runs/53021005645), Ubuntu 24.04, a test on a temporary branch): 1.6.4 lost 6,423 of 116,544 requests in 4,856 restarts, the repaired one none of 123,432 in 5,143.
+- **Tests that stay**: `internal/lastanswer` (one of them says when Go repairs it itself), `end_servers_test.go`, and `TestTheConsoleTheGatesAndTheSetupAddressAnswerAtTheirEnd` with the real program. Two tests of `lastanswer` need an answer after the end and skip on Windows, which resets connections that a Go server closes.
+- **Both full runs** on `cd704147`: `ci.yml` run [53020951946](https://github.com/SSujitX/redgres/actions/runs/53020951946) (50 of 50 jobs) and `systems.yml` run [53020957293](https://github.com/SSujitX/redgres/actions/runs/53020957293) (18 of 18 jobs, all seven systems). After it only a comment, a test and documents changed.
+- An independent review found that the first version could leave the setup address open when the last sign-in should have closed it; the setup address now ends after the console.
+
+Known and left: a kept connection, such as those of the tunnel, whose next request comes in the instant in which the console closes it. Not tested: a restart behind the real Cloudflare Tunnel.
+
 ### 1.6.4: a clearer beginning and end of the installation, the upgrade and the uninstallation (2026-12-31)
 
 Only the screens changed; no step of the three did (INSTALLER_SPEC, "The name" and "The end"; ADR-022). Pull request 8.
@@ -55,7 +66,7 @@ Only the screens changed; no step of the three did (INSTALLER_SPEC, "The name" a
 - **Two tests failed once and passed when repeated, and are not repaired:** `TestLiveOneWebsiteTakesTheRoomForLocks` (PostgreSQL 17: one sign-in still got through when the room for locks should have been full), and on AlmaLinux 10 the comparison of files after a refused installation, which found `alerts-state.json` changed. The console writes that file itself when its look of every minute finds something new. Neither cause was proven.
 - **The published release** (`v1.6.4`, `release.yml` run [52946345599](https://github.com/SSujitX/redgres/actions/runs/52946345599)) with the public commands on a terminal with colours and UTF-8 (run [52951715021](https://github.com/SSujitX/redgres/actions/runs/52951715021), 7 of 7 jobs, 182 to 198 checks on each system): new installations on Ubuntu 24.04 and 26.04, Debian 13 and AlmaLinux 10; the public upgrade from 1.6.2 on Ubuntu 22.04 and Debian 12 and from 1.6.3 on AlmaLinux 9, where the console refused requests for 1.3, 1.1 and 0 seconds and made one wait for 5.4 seconds at most; the public removal on all seven. The logo, CREATE YOUR ACCOUNT and the boxed ends of the upgrade and the removal were looked for in what the terminal showed. The run before it installed, upgraded and removed 1.6.4 on all seven too and ended red on five: the test looked for the new screens without a terminal, looked for a port that 1.6.3 closed, and found the closed request below.
 
-Known and left: the closed request at a restart of the console (see 1.6.3) came in 2 of the 112 restarts of these two runs, more often than the one in 224 of 1.6.3. Not repaired in 1.6.4.
+Known and left: the closed request at a restart of the console (see 1.6.3) came in 2 of the 112 restarts of these two runs, more often than the one in 224 of 1.6.3. Not repaired in 1.6.4. Repaired after it, see above.
 
 Not tested: how it looks in PuTTY, Windows Terminal and the terminal of a Mac.
 
