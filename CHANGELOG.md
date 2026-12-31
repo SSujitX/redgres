@@ -6,6 +6,8 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+## 1.6.5 (2026-12-31)
+
 A restart of the console closes hardly any request without an answer any more.
 
 ### Fixed
