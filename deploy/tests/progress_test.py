@@ -21,7 +21,7 @@ import tempfile
 import time
 import traceback
 
-from terminal import CTRL_C, DOWN, ENTER, UP, Terminal
+from terminal import CTRL_C, DOWN, ENTER, ESCAPE, LEFT, UP, Terminal
 
 HERE = pathlib.Path(__file__).resolve().parent
 # Not /tmp: the installer trusts nothing below a folder that everyone can write to.
@@ -486,8 +486,95 @@ def typed_versions(server):
         screen.type(ENTER)
     screen.wait("  Ready\n")
     lines_with(screen, "  PostgreSQL        18\n", "  Redis             8.12\n", "  PgBouncer         Yes\n")
-    screen.type(DOWN + ENTER)
+    screen.type(UP + ENTER)
     assert screen.finish() == 1
+    server.check(screen)
+
+
+@case
+def going_back(server):
+    """Escape and the left arrow lead to the question before, which has its answer marked."""
+    screen = server.start()
+    screen.wait("with fixes until 2029")
+    lines_with(screen, "\n  Arrows and Enter choose.")
+    assert "goes back" not in screen.text(), "nothing is before the first question"
+    screen.type(ESCAPE)
+    time.sleep(0.3)
+    screen.type("17" + ENTER)
+    screen.wait("  Redis\n")
+    lines_with(screen, "  PostgreSQL        17\n", "\n  Arrows and Enter choose. Esc goes back.")
+    server.save(screen, "goes-back")
+    # What is typed goes first, and then the question.
+    screen.type("8.2")
+    screen.wait("Redis   8.2\n")
+    screen.type(ESCAPE)
+    screen.wait("  Redis\n")
+    screen.type(ESCAPE)
+    screen.wait("› 17   with fixes")
+    assert "  Redis" not in screen.text() and "  PostgreSQL        17" not in screen.text(), screen.text()
+    screen.type(UP + ENTER)
+    screen.wait("  Redis\n")
+    screen.type(DOWN + ENTER)
+    screen.wait("  PgBouncer\n")
+    screen.type(LEFT)
+    screen.wait("› 8.2    with long support")
+    lines_with(screen, "  PostgreSQL        18\n")
+    screen.type(ENTER)
+    for question in ("PgBouncer", "Terminal", "System updates"):
+        screen.wait(f"  {question}\n")
+        screen.type(ENTER)
+    screen.wait("  Ready\n")
+    lines_with(screen, "    PostgreSQL        18\n", "    Redis             8.2\n")
+    # From the list it goes back to the last one.
+    screen.type(ESCAPE)
+    screen.wait("› Install first")
+    screen.type(ESCAPE)
+    screen.wait("› Install now")
+    screen.type("c" + ENTER)
+    assert screen.finish() == 1
+    server.check(screen)
+
+
+@case
+def changed_at_the_end(server):
+    """The list shows every answer, each can be changed, and what stands there is installed."""
+    screen = server.start()
+    for question in ("PostgreSQL", "Redis", "PgBouncer", "Terminal", "System updates"):
+        screen.wait(f"  {question}\n")
+        screen.type(ENTER)
+    screen.wait("  Ready\n")
+    server.save(screen, "ready")
+    lines_with(screen, "  Ready\n  › Install now\n    PostgreSQL        19\n    Redis             8.12\n    PgBouncer         Yes\n"
+                       "    Terminal          No\n    System updates    Install first\n    Cancel            nothing is changed\n"
+                       "  To change an answer, go to its line and press Enter.")
+    assert screen.text().count("PostgreSQL") == 1, screen.text()
+    screen.type(DOWN + ENTER)
+    screen.wait("› 19   recommended")
+    lines_with(screen, "Esc leaves it as it is.")
+    assert "  Ready" not in screen.text(), screen.text()
+    screen.type("17" + ENTER)
+    screen.wait("    PostgreSQL        17\n")
+    lines_with(screen, "› Install now")
+    screen.type("r" + ENTER)
+    screen.wait("› 8.12")
+    screen.type(DOWN + ESCAPE)
+    screen.wait("    Redis             8.12\n")
+    screen.type("t" + ENTER)
+    screen.wait("› No")
+    screen.type("y" + ENTER)
+    screen.wait("    Terminal          Yes\n")
+    screen.type("s" + ENTER)
+    screen.wait("› Install first")
+    screen.type(DOWN + ENTER)
+    screen.wait("    System updates    Not now\n")
+    assert not server.journal(), "something began before the yes"
+    screen.type(ENTER)
+    screen.wait("Redis 8.12      downloading")
+    lines_with(screen, "  PostgreSQL        17\n  Redis             8.12\n  PgBouncer         Yes\n  Terminal          Yes\n  System updates    Not now\n\n")
+    assert "Ready" not in screen.text() and "Esc" not in screen.text(), screen.text()
+    assert screen.finish() == 0, screen.text()
+    journal = server.journal()
+    assert (journal["postgres_version"], journal["redis_version"], journal["system_update"]) == ("17", "8.12", "no"), journal
     server.check(screen)
 
 
@@ -510,8 +597,7 @@ def cancelled(server):
         screen.wait(f"  {question}\n")
         screen.type(ENTER)
     screen.wait("nothing is changed")
-    server.save(screen, "ready")
-    screen.type("2")
+    screen.type("7")
     screen.wait("› Cancel")
     screen.type(ENTER)
     assert screen.finish() == 1
@@ -723,8 +809,15 @@ def the_address_is_asked_for(server):
     server.save(screen, "address")
     screen.type("10.0.0.0/8\r")
     screen.wait("One address, like 198.51.100.24")
-    screen.type("198.51.100.77\r")
+    screen.type("198.51.100.7\r")
     screen.wait("  Ready\n")
+    lines_with(screen, "    PostgreSQL        18\n", "    Your address      198.51.100.7\n")
+    server.save(screen, "address-ready")
+    # One digit is missing, and nobody else could open the first page.
+    screen.type("y" + ENTER)
+    screen.wait("  Your address  ")
+    screen.type("198.51.100.77\r")
+    screen.wait("    Your address      198.51.100.77\n")
     screen.type(ENTER)
     assert screen.finish() == 0, screen.text()
     lines_with(screen, "198.51.100.77.", "Open or copy this link. It works once, for ")

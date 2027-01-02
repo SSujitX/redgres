@@ -15,7 +15,7 @@ done
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # ARGS: NAME SETTINGS EXPECTED. SETTINGS are assignments, and ANSWERS in it are what the
-# owner chooses, one after the other; "-" takes what is marked.
+# owner chooses, one after the other; "-" takes what is marked, and "<" goes back.
 check() {
   local name="$1" got
   got="$(
@@ -24,11 +24,16 @@ check() {
     pgbouncer_mode='' terminal_choice='' system_update='' dry_run=0 non_interactive=0 assume_yes=0
     REDGRES_INSTALL_RESUME=0 REDGRES_UPDATES=12 REDGRES_UPDATES_SECURITY=5 ANSWERS='' ASKED=''
     redgres_need_terminal() { :; }
+    exec {UI_OUT}>/dev/null
     ui_select() {
       local variable="$1" label="$2" default="$3" answer="${ANSWERS%% *}" row known=''
       shift 3
       ASKED+="${ASKED:+,}${label}"
       ANSWERS="${ANSWERS#* }"
+      if [[ "${answer}" == '<' ]]; then
+        [[ "${UI_BACK}" -eq 1 ]] || { echo "nothing is before ${label}"; exit 1; }
+        return 2
+      fi
       [[ "${answer:--}" != - ]] || answer="${default}"
       for row in "$@"; do [[ "${row%%|*}" != "${answer}" ]] || known=1; done
       [[ -n "${known}" ]] || { echo "${answer} is no choice for ${label}"; exit 1; }
@@ -53,6 +58,13 @@ check 'what is marked is what is recommended' '' "fresh-postgres 19 fresh 8.12 f
 check 'the other choices' 'ANSWERS="17 8.2 disabled yes no"' "fresh-postgres 17 fresh 8.2 disabled terminal=yes update=no asked=${all}"
 check 'the one before the newest PostgreSQL' 'ANSWERS="18 - - - -"' "fresh-postgres 18 fresh 8.12 fresh terminal=no update=yes asked=${all}"
 check 'Redis 8.8 is in no question' 'ANSWERS="- 8.8"' '8.8 is no choice for Redis'
+check 'going back keeps what was answered, and the mark is on it' 'ANSWERS="17 8.2 < < - - disabled - -"' \
+  'fresh-postgres 17 fresh 8.2 disabled terminal=no update=yes asked=PostgreSQL,Redis,PgBouncer,Redis,PostgreSQL,Redis,PgBouncer,Terminal,System updates'
+check 'another answer after going back' 'ANSWERS="17 < 18 - - - -"' \
+  'fresh-postgres 18 fresh 8.12 fresh terminal=no update=yes asked=PostgreSQL,Redis,PostgreSQL,Redis,PgBouncer,Terminal,System updates'
+check 'nothing is before the first question' 'ANSWERS="<"' 'nothing is before PostgreSQL'
+check 'going back leaves out what an option answered' 'redis_version=8.2 ANSWERS="17 < 19 - - -"' \
+  'fresh-postgres 19 fresh 8.2 fresh terminal=no update=yes asked=PostgreSQL,PgBouncer,PostgreSQL,PgBouncer,Terminal,System updates'
 check 'an option answers its question' 'postgres_version=17 pgbouncer_mode=disabled system_update=no' \
   'fresh-postgres 17 fresh 8.12 disabled terminal=no update=no asked=Redis,Terminal'
 check 'no question about updates when none wait' 'REDGRES_UPDATES=0' \

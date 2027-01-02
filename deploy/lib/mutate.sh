@@ -2354,13 +2354,10 @@ redgres_live_install() {
   fi
   redgres_recommended_answers
   redgres_check_selection 1
-  redgres_refuse_unknown_versions
   redgres_remember_bootstrap_source
-  if redgres_may_ask; then
-    redgres_ask_to_start
-  elif [[ "${REDGRES_ASKED:-0}" -eq 1 ]]; then
-    printf '\n' >&"${UI_OUT}"
-  fi
+  ! redgres_may_ask || redgres_ask_to_start
+  # After the last question, because every answer can change until then.
+  redgres_refuse_unknown_versions
 
   REDGRES_LOG_PREFIX='    '
   redgres_live_steps

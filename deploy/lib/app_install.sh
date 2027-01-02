@@ -460,8 +460,8 @@ redgres_remember_bootstrap_source() {
     :
   elif [[ "${assume_yes:-0}" -eq 1 || "${non_interactive:-0}" -eq 1 || "${REDGRES_INSTALL_RESUME:-0}" -eq 1 ]]; then
     from=''
-  elif [[ "${UI_OPEN:-0}" -eq 1 ]] && from="$(redgres_ask_address)"; then
-    REDGRES_ASKED=1
+  elif [[ "${UI_OPEN:-0}" -eq 1 ]] && redgres_take_address; then
+    from="${REDGRES_BOOTSTRAP_ALLOW_FROM}"
   else
     from="$(redgres_resolve_bootstrap_allow_from || true)"
   fi

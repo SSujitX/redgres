@@ -1705,7 +1705,9 @@ redgres_print_install_summary() {
 #   ui_box_edge top|bottom               a box of ui_box_row between two of these
 #   ui_box_row TEXT COLOUR NOTE [MARK COLOUR]
 #   ui_headline TEXT NOTE [MARK COLOUR]  a box of one row; fails when it does not fit
-#   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows or a number, and Enter
+#   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows or a number, and Enter.
+#                                        UI_HINT is a line below the rows. With UI_BACK=1, Escape and
+#                                        the left arrow leave it: nothing stays, and it returns 2
 #   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
 #   ui_answer LABEL TEXT                 the line that stays when a question is answered
 #   ui_line TEXT                         a line of plain text
@@ -1728,6 +1730,8 @@ UI_LABEL_WIDTH=18
 UI_WIDE=65
 UI_WIDTH=65
 UI_SETTINGS=''
+UI_HINT=''
+UI_BACK=0
 
 # The size comes from bash itself, which asks again after each program that ran.
 ui_size() {
@@ -1919,7 +1923,7 @@ ui_escape() {
   done
 }
 
-# Sets UI_KEY to up, down, enter, back, escape, a digit, a point or a small letter, or nothing
+# Sets UI_KEY to up, down, left, enter, back, escape, a digit, a point or a small letter, or nothing
 # for every other key.
 ui_key() {
   local key=''
@@ -1932,6 +1936,7 @@ ui_key() {
       case "${UI_REST}" in
         '[A' | 'OA') UI_KEY=up ;;
         '[B' | 'OB') UI_KEY=down ;;
+        '[D' | 'OD') UI_KEY=left ;;
         '') UI_KEY=escape ;;
       esac
       ;;
@@ -1973,15 +1978,22 @@ ui_select_label() {
   printf '  %s%s%s   %s%s%s\033[K\n' "${UI_BOLD}" "$1" "${UI_OFF}" "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
 }
 
+ui_select_hint() {
+  [[ -n "${UI_HINT}" ]] || return 0
+  ui_cut "${UI_HINT}" "$((UI_COLS - 3))"
+  printf '  %s%s%s\033[K\n' "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
+}
+
 # Only Enter answers. Where the rows are numbers themselves, such as versions, the mark goes
 # to the one that is typed; elsewhere a digit counts the rows, and a letter is the first one of
 # a row, such as n of No.
 ui_select() {
-  local ui_name="$1" label="$2" default="$3" at=0 i count text note typed='' found numbers=0
+  local ui_name="$1" label="$2" default="$3" at=0 i count text note typed='' found numbers=0 height
   shift 3
   # shellcheck disable=SC2034
   local -a ui_choices=("$@")
   count="$#"
+  height=$((count + 1 + (${#UI_HINT} > 0)))
   for i in "${!ui_choices[@]}"; do
     [[ "${ui_choices[i]%%|*}" != "${default}" ]] || at="${i}"
     [[ "${ui_choices[i]#*|}" != [0-9]* ]] || numbers=1
@@ -1990,6 +2002,7 @@ ui_select() {
   printf '\033[?25l' >&"${UI_OUT}"
   ui_select_label "${label}" ''
   ui_select_rows ui_choices "${at}"
+  ui_select_hint
   while :; do
     ui_key || { ui_close && return 1; }
     case "${UI_KEY}" in
@@ -1999,7 +2012,13 @@ ui_select() {
         [[ -n "${typed}" && "${found}" -lt 0 ]] || break
         continue
         ;;
-      escape) typed='' ;;
+      escape | left)
+        if [[ "${UI_BACK}" -eq 1 && -z "${typed}" ]]; then
+          printf '\033[%dA\033[J\033[?25h' "${height}" >&"${UI_OUT}"
+          return 2
+        fi
+        [[ "${UI_KEY}" == left ]] || typed=''
+        ;;
       back) typed="${typed%?}" ;;
       [0-9.])
         if [[ "${numbers}" -eq 1 ]]; then
@@ -2030,11 +2049,12 @@ ui_select() {
       done
       if ((found >= 0)); then at="${found}"; else note="${typed} is not one of these"; fi
     fi
-    printf '\033[%dA' "$((count + 1))" >&"${UI_OUT}"
+    printf '\033[%dA' "${height}" >&"${UI_OUT}"
     ui_select_label "${label}" "${note}"
     ui_select_rows ui_choices "${at}"
+    ui_select_hint
   done
-  printf '\033[%dA\033[J\033[?25h' "$((count + 1))" >&"${UI_OUT}"
+  printf '\033[%dA\033[J\033[?25h' "${height}" >&"${UI_OUT}"
   text="${ui_choices[at]#*|}"
   ui_answer "${label}" "${text%%|*}"
   printf -v "${ui_name}" '%s' "${ui_choices[at]%%|*}"

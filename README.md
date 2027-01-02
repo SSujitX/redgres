@@ -84,7 +84,7 @@ curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh |
 | Disk | 40 GB or more, because the backups of a week lie on it, too |
 | Domain | Not needed to begin. One at Cloudflare is the short way to an address of your own |
 
-It asks a few questions, with the recommended answers chosen already: PostgreSQL **19**, 18 or 17, Redis **8.12** or 8.2, and whether you want PgBouncer, the terminal and the updates of the system that wait. If a step fails, you see the reason. Correct it and run the same command again: it goes on where it stopped.
+It asks a few questions, with the recommended answers chosen already: PostgreSQL **19**, 18 or 17, Redis **8.12** or 8.2, and whether you want PgBouncer, the terminal and the updates of the system that wait. At the end it lists your answers, and you can change each of them before anything is installed. If a step fails, you see the reason. Correct it and run the same command again: it goes on where it stopped.
 
 [Other ways to install](docs/INSTALLER_SPEC.md#the-one-command): without questions, an older release, or the console alone for a PostgreSQL and a Redis that you have already.
 

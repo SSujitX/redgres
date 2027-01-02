@@ -142,55 +142,153 @@ redgres_need_terminal() {
   redgres_terminal_open || redgres_die 'There is no terminal to ask the questions in. Add --yes for the recommended answers, or --non-interactive and every option'
 }
 
-# ARGS: VARIABLE LABEL DEFAULT ROW... Asks only for what is still open.
+# ARGS: VARIABLE. Sets REDGRES_QUESTION to its label, what is recommended, and the rows.
+redgres_question() {
+  local note
+  case "$1" in
+    postgres_version)
+      REDGRES_QUESTION=(PostgreSQL 19 '19|19|recommended, the newest' '18|18|the one before it' '17|17|with fixes until 2029')
+      ;;
+    redis_version)
+      REDGRES_QUESTION=(Redis 8.12 '8.12|8.12|recommended, the newest, end of support not set yet'
+        '8.2|8.2|with long support, until September 2030')
+      ;;
+    pgbouncer_mode)
+      REDGRES_QUESTION=(PgBouncer fresh 'fresh|Yes|recommended, shares connections among many clients'
+        'disabled|No|clients connect to PostgreSQL directly')
+      ;;
+    terminal_choice)
+      REDGRES_QUESTION=(Terminal no 'no|No|recommended, can be turned on later'
+        'yes|Yes|a root shell in the console, behind your password')
+      ;;
+    system_update)
+      note="${REDGRES_UPDATES:-0} waiting"
+      [[ "${REDGRES_UPDATES_SECURITY:-0}" -eq 0 ]] || note+=", ${REDGRES_UPDATES_SECURITY} for security"
+      REDGRES_QUESTION=('System updates' yes "yes|Install first|recommended, ${note}" 'no|Not now|later, in the console')
+      ;;
+  esac
+}
+
+# Sets REDGRES_QUESTIONS to the variables of the questions that this run has.
+redgres_list_questions() {
+  REDGRES_QUESTIONS=()
+  [[ "${mode}" != fresh-postgres ]] || REDGRES_QUESTIONS+=(postgres_version)
+  [[ "${redis_mode}" != fresh ]] || REDGRES_QUESTIONS+=(redis_version)
+  REDGRES_QUESTIONS+=(pgbouncer_mode)
+  [[ "${dry_run:-0}" -ne 1 ]] || return 0
+  REDGRES_QUESTIONS+=(terminal_choice)
+  [[ "${REDGRES_UPDATES:-0}" -eq 0 && "${system_update:-}" != yes ]] || REDGRES_QUESTIONS+=(system_update)
+}
+
+# ARGS: VARIABLE HINT BACK. The mark is on the answer it has already. Returns 2 when the owner
+# goes back, and then the variable stays as it was.
 redgres_choose() {
-  [[ -z "${!1:-}" ]] || return 0
+  local rc=0
   redgres_need_terminal
   REDGRES_ASKED=1
-  redgres_ui ui_select "$@" || redgres_die 'The terminal is gone, so the questions were not answered. Nothing was changed'
+  redgres_question "$1"
+  [[ -z "${!1:-}" ]] || REDGRES_QUESTION[1]="${!1}"
+  UI_HINT="$2" UI_BACK="$3" redgres_ui ui_select "$1" "${REDGRES_QUESTION[@]}" || rc=$?
+  [[ "${rc}" -eq 0 || "${rc}" -eq 2 ]] ||
+    redgres_die 'The terminal is gone, so the questions were not answered. Nothing was changed'
+  return "${rc}"
 }
 
+# ARGS: NUMBER. Takes that many lines away again.
+redgres_lines_away() {
+  (($1 == 0)) || printf '\033[%dA\033[J' "$1" >&"${UI_OUT}"
+}
+
+# Asks only for what is still open.
 redgres_ask_selection() {
-  local waiting note
+  local name at=0 hint back rc
+  local -a open=()
   REDGRES_ASKED=0
-  if [[ "${mode}" == fresh-postgres ]]; then
-    redgres_choose postgres_version PostgreSQL 19 '19|19|recommended, the newest' '18|18|the one before it' \
-      '17|17|with fixes until 2029'
-  fi
-  if [[ "${redis_mode}" == fresh ]]; then
-    redgres_choose redis_version Redis 8.12 '8.12|8.12|recommended, the newest, end of support not set yet' \
-      '8.2|8.2|with long support, until September 2030'
-  fi
-  redgres_choose pgbouncer_mode PgBouncer fresh 'fresh|Yes|recommended, shares connections among many clients' \
-    'disabled|No|clients connect to PostgreSQL directly'
-  if [[ "${dry_run:-0}" -ne 1 ]]; then
-    redgres_choose terminal_choice Terminal no 'no|No|recommended, can be turned on later' \
-      'yes|Yes|a root shell in the console, behind your password'
-    waiting="${REDGRES_UPDATES:-0}"
-    if [[ -z "${system_update:-}" && "${waiting}" -eq 0 ]]; then
-      system_update=no
+  redgres_list_questions
+  for name in "${REDGRES_QUESTIONS[@]}"; do
+    [[ -n "${!name:-}" ]] || open+=("${name}")
+  done
+  while ((at < ${#open[@]})); do
+    hint='Arrows and Enter choose.' back=0
+    ((at == 0)) || hint+=' Esc goes back.' back=1
+    rc=0
+    redgres_choose "${open[at]}" "${hint}" "${back}" || rc=$?
+    if [[ "${rc}" -eq 2 ]]; then
+      at=$((at - 1))
+      redgres_lines_away 1
+    else
+      at=$((at + 1))
     fi
-    note="${waiting} waiting"
-    [[ "${REDGRES_UPDATES_SECURITY:-0}" -eq 0 ]] || note+=", ${REDGRES_UPDATES_SECURITY} for security"
-    redgres_choose system_update 'System updates' yes "yes|Install first|recommended, ${note}" 'no|Not now|later, in the console'
+  done
+  # A preview ends here. Otherwise all of them come again, in redgres_ask_to_start.
+  if [[ "${dry_run:-0}" -ne 1 ]]; then
+    redgres_lines_away "${#open[@]}"
+    [[ -n "${system_update:-}" || "${REDGRES_UPDATES:-0}" -ne 0 ]] || system_update=no
   fi
 }
 
-# One line before anything is changed, for whoever answered a question.
-redgres_ask_to_start() {
-  local start=''
-  [[ "${REDGRES_ASKED:-0}" -eq 1 ]] || return 0
-  printf '\n' >&"${UI_OUT}"
-  redgres_ui ui_select start 'Ready' install 'install|Install now|' 'cancel|Cancel|nothing is changed' ||
-    redgres_die 'The terminal is gone. Nothing was changed'
-  # The answer says nothing that has to stay.
-  printf '\033[1A\033[J' >&"${UI_OUT}"
-  if [[ "${start}" != install ]]; then
-    redgres_ui ui_line 'Nothing was installed.'
-    printf '\n' >&"${UI_OUT}"
-    REDGRES_CANCELLED=1
-    exit 1
+# ARGS: VARIABLE. Sets REDGRES_ANSWER_LABEL and REDGRES_ANSWER to what the owner reads.
+redgres_answer() {
+  local row
+  if [[ "$1" == address ]]; then
+    REDGRES_ANSWER_LABEL='Your address' REDGRES_ANSWER="${REDGRES_BOOTSTRAP_ALLOW_FROM:-none, through SSH only}"
+    return 0
   fi
+  redgres_question "$1"
+  # A version that no question offers can come from an option.
+  REDGRES_ANSWER_LABEL="${REDGRES_QUESTION[0]}" REDGRES_ANSWER="${!1}"
+  for row in "${REDGRES_QUESTION[@]:2}"; do
+    [[ "${row%%|*}" == "${!1}" ]] || continue
+    row="${row#*|}"
+    REDGRES_ANSWER="${row%%|*}"
+  done
+}
+
+# Before anything is changed, for whoever answered a question: every answer once more, and each
+# can be changed.
+redgres_ask_to_start() {
+  local start name row rc
+  local -a names rows
+  [[ "${REDGRES_ASKED:-0}" -eq 1 ]] || return 0
+  redgres_list_questions
+  names=("${REDGRES_QUESTIONS[@]}")
+  [[ "${REDGRES_ADDRESS_ASKED:-0}" -ne 1 ]] || names+=(address)
+  while :; do
+    rows=('install|Install now|')
+    for name in "${names[@]}"; do
+      redgres_answer "${name}"
+      printf -v row '%-*s%s' "${UI_LABEL_WIDTH}" "${REDGRES_ANSWER_LABEL}" "${REDGRES_ANSWER}"
+      rows+=("${name}|${row}|")
+    done
+    printf -v row '%-*s%s' "${UI_LABEL_WIDTH}" Cancel 'nothing is changed'
+    rows+=("cancel|${row}|")
+    start='' rc=0
+    UI_HINT='To change an answer, go to its line and press Enter.' UI_BACK=1 \
+      redgres_ui ui_select start 'Ready' install "${rows[@]}" || rc=$?
+    case "${rc}" in
+      # The answer says nothing that has to stay.
+      0) redgres_lines_away 1 ;;
+      2) start="${names[-1]}" ;;
+      *) redgres_die 'The terminal is gone. Nothing was changed' ;;
+    esac
+    case "${start}" in
+      install) break ;;
+      cancel)
+        redgres_ui ui_line 'Nothing was installed.'
+        printf '\n' >&"${UI_OUT}"
+        REDGRES_CANCELLED=1
+        exit 1
+        ;;
+      address) redgres_take_address || redgres_die 'The terminal is gone. Nothing was changed' ;;
+      *) ! redgres_choose "${start}" 'Arrows and Enter choose. Esc leaves it as it is.' 1 || redgres_lines_away 1 ;;
+    esac
+  done
+  for name in "${names[@]}"; do
+    [[ "${name}" != address ]] || continue
+    redgres_answer "${name}"
+    redgres_ui ui_answer "${REDGRES_ANSWER_LABEL}" "${REDGRES_ANSWER}"
+  done
+  printf '\n' >&"${UI_OUT}"
 }
 
 # For ui_ask. An empty line is an answer, too.
@@ -204,5 +302,16 @@ redgres_ask_address() {
   local address=''
   redgres_paragraph 'The first page of the console opens for one address only, and this connection does not show yours. Type the public address of the computer you browse with, or leave it empty: then the page opens through SSH only.' >&2
   redgres_ui ui_ask address 'Your address' '' redgres_address_will_do >&2 || return 1
+  printf '\n' >&"${UI_OUT}"
   printf '%s' "${address}"
+}
+
+# The same, and keeps it.
+redgres_take_address() {
+  local address
+  address="$(redgres_ask_address)" || return 1
+  REDGRES_ASKED=1 REDGRES_ADDRESS_ASKED=1
+  REDGRES_BOOTSTRAP_ALLOW_FROM="${address}" REDGRES_BOOTSTRAP_NOBODY=''
+  # Nobody is known who may reach port 8989, so nobody may: SSH is the way in.
+  [[ -n "${address}" ]] || REDGRES_BOOTSTRAP_NOBODY=127.0.0.1
 }

@@ -6,6 +6,13 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+A wrong answer in the installation can be corrected.
+
+### Added
+
+- **The installation shows all your answers in one list before it begins, and each can be changed there**: go to its line and press Enter. It begins only with "Install now".
+- **Esc or the left arrow goes back to the question before.** A line below the answers says so.
+
 ## 1.6.5 (2026-12-31)
 
 A restart of the console closes hardly any request without an answer any more.
