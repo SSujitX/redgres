@@ -13,7 +13,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=for-the-badge&logo=apache&logoColor=white" alt="Licence: Apache 2.0" height="28"></a>
 </p>
 <p>
-  <a href="#what-is-tested"><img src="https://img.shields.io/badge/Status-Production-16a34a?style=for-the-badge" alt="Status: production" height="28"></a>
+  <a href="#what-is-tested"><img src="https://img.shields.io/badge/Status-Alpha-d97706?style=for-the-badge" alt="Status: alpha" height="28"></a>
   <img src="https://img.shields.io/badge/Deploy-Self--hosted-2563eb?style=for-the-badge" alt="Self-hosted" height="28">
   <a href="https://redgres.com/sponsor/"><img src="https://img.shields.io/badge/Sponsor-looking-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Looking for sponsors" height="28"></a>
 </p>
@@ -34,6 +34,14 @@
 </p>
 <p><strong>Looking for sponsors.</strong> Redgres is free. Money pays for test servers, releases and time.<br>
 <a href="https://redgres.com/sponsor/"><strong>Sponsor Redgres</strong></a></p>
+
+</div>
+
+> [!WARNING]
+> This is an early alpha release. Use with caution. I'm sorry in advance for all the issues 🙃
+
+<div align="center">
+
 <a href="docs/images/overview-light.webp"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp"><img src="docs/images/overview-light.webp" alt="Overview of the console: Redgres in the middle with a line to PostgreSQL, PgBouncer, Redis and the tools, each reachable and with its version and figures, and below them the last sign-in and the last events of the audit log" width="1440"></picture></a>
 
 </div>
