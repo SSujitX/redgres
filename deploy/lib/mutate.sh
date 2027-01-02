@@ -2355,8 +2355,13 @@ redgres_live_install() {
   redgres_recommended_answers
   redgres_check_selection 1
   redgres_remember_bootstrap_source
-  ! redgres_may_ask || redgres_ask_to_start
-  # After the last question, because every answer can change until then.
+  if redgres_may_ask; then
+    redgres_ask_to_start
+    # The server was looked at for what the options said, and that can be another answer now.
+    redgres_refuse_foreign_postgres
+    redgres_refuse_foreign_pgbouncer
+    redgres_live_preflight_ports
+  fi
   redgres_refuse_unknown_versions
 
   REDGRES_LOG_PREFIX='    '

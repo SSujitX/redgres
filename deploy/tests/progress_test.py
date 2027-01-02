@@ -186,7 +186,7 @@ def questions_progress_and_end(server):
     screen.wait("later, in the console")
     lines_with(screen, "recommended, 6 waiting, 6 for security")
     screen.type(ENTER)
-    screen.wait("  Ready\n")
+    screen.wait("  To change an answer")
     screen.type(ENTER)
     screen.wait("System updated")
     screen.wait("Redis 8.12      downloading 38 of 53 MB")
@@ -448,7 +448,7 @@ def typed_letters(server):
     for question in ("Terminal", "System updates"):
         screen.wait(f"  {question}\n")
         screen.type(ENTER)
-    screen.wait("  Ready\n")
+    screen.wait("  To change an answer")
     lines_with(screen, "  PgBouncer         No\n")
     # Ctrl and an arrow: the C at its end is no letter that somebody typed.
     screen.type("\x1b[1;5C" + "\x1bOC" + "\x1bc" + "\x1b[3~")
@@ -484,7 +484,7 @@ def typed_versions(server):
     for question in ("Terminal", "System updates"):
         screen.wait(f"  {question}\n")
         screen.type(ENTER)
-    screen.wait("  Ready\n")
+    screen.wait("  To change an answer")
     lines_with(screen, "  PostgreSQL        18\n", "  Redis             8.12\n", "  PgBouncer         Yes\n")
     screen.type(UP + ENTER)
     assert screen.finish() == 1
@@ -495,14 +495,13 @@ def typed_versions(server):
 def going_back(server):
     """Escape and the left arrow lead to the question before, which has its answer marked."""
     screen = server.start()
-    screen.wait("with fixes until 2029")
-    lines_with(screen, "\n  Arrows and Enter choose.")
+    screen.wait("\n  Arrows and Enter choose.")
     assert "goes back" not in screen.text(), "nothing is before the first question"
     screen.type(ESCAPE)
     time.sleep(0.3)
     screen.type("17" + ENTER)
-    screen.wait("  Redis\n")
-    lines_with(screen, "  PostgreSQL        17\n", "\n  Arrows and Enter choose. Esc goes back.")
+    screen.wait("\n  Arrows and Enter choose. Esc goes back.")
+    lines_with(screen, "  PostgreSQL        17\n", "  Redis\n")
     server.save(screen, "goes-back")
     # What is typed goes first, and then the question.
     screen.type("8.2")
@@ -510,7 +509,7 @@ def going_back(server):
     screen.type(ESCAPE)
     screen.wait("  Redis\n")
     screen.type(ESCAPE)
-    screen.wait("› 17   with fixes")
+    screen.wait("› 17   with fixes until 2029\n  Arrows and Enter choose.")
     assert "  Redis" not in screen.text() and "  PostgreSQL        17" not in screen.text(), screen.text()
     screen.type(UP + ENTER)
     screen.wait("  Redis\n")
@@ -523,7 +522,7 @@ def going_back(server):
     for question in ("PgBouncer", "Terminal", "System updates"):
         screen.wait(f"  {question}\n")
         screen.type(ENTER)
-    screen.wait("  Ready\n")
+    screen.wait("  To change an answer")
     lines_with(screen, "    PostgreSQL        18\n", "    Redis             8.2\n")
     # From the list it goes back to the last one.
     screen.type(ESCAPE)
@@ -542,15 +541,15 @@ def changed_at_the_end(server):
     for question in ("PostgreSQL", "Redis", "PgBouncer", "Terminal", "System updates"):
         screen.wait(f"  {question}\n")
         screen.type(ENTER)
-    screen.wait("  Ready\n")
+    screen.wait("  To change an answer, go to its line and press Enter.")
     server.save(screen, "ready")
     lines_with(screen, "  Ready\n  › Install now\n    PostgreSQL        19\n    Redis             8.12\n    PgBouncer         Yes\n"
                        "    Terminal          No\n    System updates    Install first\n    Cancel            nothing is changed\n"
                        "  To change an answer, go to its line and press Enter.")
     assert screen.text().count("PostgreSQL") == 1, screen.text()
     screen.type(DOWN + ENTER)
-    screen.wait("› 19   recommended")
-    lines_with(screen, "Esc leaves it as it is.")
+    screen.wait("  Arrows and Enter choose. Esc leaves it as it is.")
+    lines_with(screen, "› 19   recommended")
     assert "  Ready" not in screen.text(), screen.text()
     screen.type("17" + ENTER)
     screen.wait("    PostgreSQL        17\n")
@@ -810,17 +809,64 @@ def the_address_is_asked_for(server):
     screen.type("10.0.0.0/8\r")
     screen.wait("One address, like 198.51.100.24")
     screen.type("198.51.100.7\r")
-    screen.wait("  Ready\n")
+    screen.wait("  To change an answer")
     lines_with(screen, "    PostgreSQL        18\n", "    Your address      198.51.100.7\n")
     server.save(screen, "address-ready")
     # One digit is missing, and nobody else could open the first page.
     screen.type("y" + ENTER)
-    screen.wait("  Your address  ")
+    screen.wait("Esc leaves it as it is.")
+    screen.type("10" + ESCAPE)
+    time.sleep(0.3)
+    screen.type(ESCAPE)
+    screen.wait("  To change an answer")
+    lines_with(screen, "    Your address      198.51.100.7\n")
+    screen.type("y" + ENTER)
+    time.sleep(0.5)
     screen.type("198.51.100.77\r")
     screen.wait("    Your address      198.51.100.77\n")
     screen.type(ENTER)
     assert screen.finish() == 0, screen.text()
     lines_with(screen, "198.51.100.77.", "Open or copy this link. It works once, for ")
+    server.check(screen)
+
+
+@case
+def the_address_in_a_narrow_window(server):
+    """Who confirms an address sees all of it, and an empty line takes it away again."""
+    screen = server.start("--terminal", "no", "--system-update", "no", cols=44, SSH_CONNECTION=None)
+    for question in ("PostgreSQL", "Redis", "PgBouncer"):
+        screen.wait(f"  {question}\n")
+        screen.type(ENTER)
+    screen.wait("Your address")
+    screen.type("2001:db8:1111:2222:3333:4444:5:6\r")
+    screen.wait("  To change an answer")
+    lines_with(screen, "\n    2001:db8:1111:2222:3333:4444:5:6\n")
+    screen.type(UP * 2 + ENTER)
+    screen.wait("Esc leaves it as it is.")
+    screen.type(ENTER)
+    screen.wait("none, through SSH only")
+    screen.type(ENTER)
+    assert screen.finish() == 0, screen.text()
+    assert server.journal()["bootstrap_from"] == "127.0.0.1", server.journal()
+    server.check(screen)
+
+
+@case
+def another_pgbouncer_is_here(server):
+    """An option said that it stays, so the first look passed it over. The list can change that."""
+    screen = server.start("--pgbouncer-mode", "disabled", PRETEND_INSTALLED="pgbouncer")
+    for question in ("PostgreSQL", "Redis", "Terminal", "System updates"):
+        screen.wait(f"  {question}\n")
+        screen.type(ENTER)
+    screen.wait("  To change an answer")
+    screen.type(DOWN * 3 + ENTER)
+    screen.wait("› No")
+    screen.type("y" + ENTER)
+    screen.wait("    PgBouncer         Yes\n")
+    screen.type(ENTER)
+    assert screen.finish() == 1
+    assert "pgbouncer is already installed" in " ".join(screen.text().split()), screen.text()
+    assert not server.journal()
     server.check(screen)
 
 

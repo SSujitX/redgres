@@ -258,6 +258,8 @@ redgres_ask_to_start() {
     for name in "${names[@]}"; do
       redgres_answer "${name}"
       printf -v row '%-*s%s' "${UI_LABEL_WIDTH}" "${REDGRES_ANSWER_LABEL}" "${REDGRES_ANSWER}"
+      # Who confirms an address has to see all of it, so in a narrow window it stands alone.
+      ((${#row} <= UI_COLS - 8)) || row="${REDGRES_ANSWER}"
       rows+=("${name}|${row}|")
     done
     printf -v row '%-*s%s' "${UI_LABEL_WIDTH}" Cancel 'nothing is changed'
@@ -279,12 +281,15 @@ redgres_ask_to_start() {
         REDGRES_CANCELLED=1
         exit 1
         ;;
-      address) redgres_take_address || redgres_die 'The terminal is gone. Nothing was changed' ;;
+      address)
+        rc=0
+        redgres_take_address 1 || rc=$?
+        [[ "${rc}" -eq 0 || "${rc}" -eq 2 ]] || redgres_die 'The terminal is gone. Nothing was changed'
+        ;;
       *) ! redgres_choose "${start}" 'Arrows and Enter choose. Esc leaves it as it is.' 1 || redgres_lines_away 1 ;;
     esac
   done
   for name in "${names[@]}"; do
-    [[ "${name}" != address ]] || continue
     redgres_answer "${name}"
     redgres_ui ui_answer "${REDGRES_ANSWER_LABEL}" "${REDGRES_ANSWER}"
   done
@@ -297,19 +302,22 @@ redgres_address_will_do() {
   [[ -z "$1" ]] || redgres_assert_bootstrap_allow_ip "$1"
 }
 
-# Only when no address was found. Prints it, or nothing.
+# Only when no address was found. Prints it, or nothing. ARGS: 1 to correct it, and then it
+# returns 2 when the owner leaves it as it is.
 redgres_ask_address() {
-  local address=''
-  redgres_paragraph 'The first page of the console opens for one address only, and this connection does not show yours. Type the public address of the computer you browse with, or leave it empty: then the page opens through SSH only.' >&2
-  redgres_ui ui_ask address 'Your address' '' redgres_address_will_do >&2 || return 1
+  local address='' text='The first page of the console opens for one address only, and this connection does not show yours. Type the public address of the computer you browse with, or leave it empty: then the page opens through SSH only.'
+  [[ "$1" -ne 1 ]] ||
+    text='Type the public address of the computer you browse with. With an empty line the first page opens through SSH only. Esc leaves it as it is.'
+  redgres_paragraph "${text}" >&2
+  UI_BACK="$1" redgres_ui ui_ask address 'Your address' '' redgres_address_will_do >&2 || return $?
   printf '\n' >&"${UI_OUT}"
   printf '%s' "${address}"
 }
 
-# The same, and keeps it.
+# The same, and keeps it. ARGS: [1]
 redgres_take_address() {
   local address
-  address="$(redgres_ask_address)" || return 1
+  address="$(redgres_ask_address "${1:-0}")" || return $?
   REDGRES_ASKED=1 REDGRES_ADDRESS_ASKED=1
   REDGRES_BOOTSTRAP_ALLOW_FROM="${address}" REDGRES_BOOTSTRAP_NOBODY=''
   # Nobody is known who may reach port 8989, so nobody may: SSH is the way in.

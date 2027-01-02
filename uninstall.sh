@@ -33,7 +33,8 @@ _uninstall_flags="$-"
 #   ui_select VAR LABEL DEFAULT ROW...   ROW is VALUE|TEXT|NOTE; arrows or a number, and Enter.
 #                                        UI_HINT is a line below the rows. With UI_BACK=1, Escape and
 #                                        the left arrow leave it: nothing stays, and it returns 2
-#   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do
+#   ui_ask VAR LABEL DEFAULT [CHECK]     a line to type; CHECK VALUE says whether it will do. With
+#                                        UI_BACK=1, Escape takes away what was typed, then leaves it
 #   ui_answer LABEL TEXT                 the line that stays when a question is answered
 #   ui_line TEXT                         a line of plain text
 #   ui_forget                            before the first question after some work
@@ -400,7 +401,13 @@ ui_ask() {
       case "${key}" in
         '') break ;;
         $'\177' | $'\b') typed="${typed%?}" ;;
-        $'\033') ui_escape ;;
+        $'\033')
+          ui_escape
+          [[ -z "${UI_REST}" && "${UI_BACK}" -eq 1 ]] || continue
+          [[ -z "${typed}" ]] || { typed='' && continue; }
+          printf '\r\033[J' >&"${UI_OUT}"
+          return 2
+          ;;
         [[:graph:]]) typed+="${key}" ;;
       esac
     done

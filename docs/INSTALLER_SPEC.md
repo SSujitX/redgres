@@ -135,7 +135,7 @@ The installer does not guess zones, delete records, generate publicly trusted cr
 
 **Questions.** Arrow keys and Enter, one line for each answer afterwards. A version can also be typed: the mark goes to it, and Enter does nothing while the typed one is not in the list. In other lists a digit moves the mark to that row, and a letter to the one answer that begins with it, such as n for No. Only Enter answers, and what was typed before the first question showed is no answer to it. Escape or the left arrow goes back to the question before, where the mark is on the answer given; a typed version goes away first.
 
-**Ready.** After the last question one list shows every answer, also those that came from options, with **Install now** above and **Cancel** below. Enter on an answer opens its question again, and then the list comes back; Escape in such a question leaves the answer as it is. The address for the first page is in the list when the installer had to ask for it. Nothing on the server is changed before **Install now**. Without any question, as with `--yes`, there is no list. The version of Redgres is not in it: the root `install.sh` asks for that one before it loads the installer.
+**Ready.** After the last question one list shows every answer, also those that came from options, with **Install now** above and **Cancel** below. Enter on an answer opens its question again, and then the list comes back; Escape in such a question leaves the answer as it is. The address for the first page is in the list when the installer had to ask for it. What an option said can be changed here, too, so after **Install now** the installer looks once more whether a PostgreSQL or a PgBouncer of somebody else, or a port in use, is in the way of the answers. Without any question, as with `--yes`, there is no list. The version of Redgres is not in it: the root `install.sh` asks for that one before it loads the installer.
 
 | Question | Recommended | Other answers | Option |
 |---|---|---|---|
@@ -149,7 +149,7 @@ The installer does not guess zones, delete records, generate publicly trusted cr
 
 A release that does not know the chosen PostgreSQL or Redis is refused before the first change, for example 1.4.0 with PostgreSQL 19. That happens in a clone that is ahead of the newest release, and with `--version`.
 
-A last line starts or cancels. Until then nothing was changed except the package lists. PostgreSQL and Redis are always fresh here; `--mode` and `--redis-mode` stay for `--non-interactive`.
+Until **Install now** nothing is changed except the package lists. PostgreSQL and Redis are always fresh here; `--mode` and `--redis-mode` stay for `--non-interactive`.
 
 **Progress.** One line for each step (updates of the system, packages, Redis, PostgreSQL, PgBouncer, tools, network, console), then one bar with the percentage and the time since the start. It fits 24 rows, follows the width of the window from 44 columns on, and is redrawn in place. The percentage is the sum of the weights of the finished steps and of the part of the running one. Those parts are counted, not guessed: `apt-get` reports through `APT::Status-Fd`, `dnf` by the bytes in its folder and its own counters, images by the bytes that the Docker API reports, downloads by their size. The weights come from measured installations. The number never goes back and reaches 100 only at the end. No time is forecast.
 
