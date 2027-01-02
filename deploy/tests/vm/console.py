@@ -1160,6 +1160,14 @@ def updates():
     if not wanted and saved().get("updated"):
         note("an extension needed these updates before")
         return
+    if not state["packages"]:
+        # An image from today has everything already. Then the system has to say so, too.
+        if os.path.exists("/usr/bin/apt-get"):
+            waits = re.findall("^Inst .*", run(["apt-get", "-s", "--with-new-pkgs", "upgrade"], LC_ALL="C"), re.M)
+        else:
+            waits = run(["dnf", "-q", "check-update"], LC_ALL="C").splitlines()
+        ok("nothing waits, and the system says so, too", not waits, waits[:10])
+        return
     if not ok("there is something to update", wanted, "nothing"):
         return
     before = started()
