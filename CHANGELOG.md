@@ -6,6 +6,8 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
+## 1.7.0 (2027-01-02)
+
 Redgres is an early alpha: use it with caution. A wrong answer in the installation can now be corrected.
 
 ### Upgrade notes
