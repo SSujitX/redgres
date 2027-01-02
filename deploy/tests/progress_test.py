@@ -846,7 +846,10 @@ def the_address_in_a_narrow_window(server):
     screen.type("2001:db8:1111:2222:3333:4444:5:6\r")
     screen.wait("  To change an answer")
     lines_with(screen, "\n    2001:db8:1111:2222:3333:4444:5:6\n")
-    screen.type(UP * 2 + ENTER)
+    # The address begins with a digit, and a letter still finds its row.
+    screen.type("c")
+    screen.wait("› Cancel")
+    screen.type(UP + ENTER)
     screen.wait("browse with. With an")
     screen.type(ENTER)
     screen.wait("none, through SSH only")

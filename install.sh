@@ -1985,7 +1985,7 @@ ui_select_hint() {
   printf '  %s%s%s\033[K\n' "${UI_DIM}" "${UI_CUT}" "${UI_OFF}" >&"${UI_OUT}"
 }
 
-# Only Enter answers. Where the rows are numbers themselves, such as versions, the mark goes
+# Only Enter answers. Where the rows are numbers themselves, which the first one shows, such as versions, the mark goes
 # to the one that is typed; elsewhere a digit counts the rows, and a letter is the first one of
 # a row, such as n of No.
 ui_select() {
@@ -1997,8 +1997,8 @@ ui_select() {
   height=$((count + 1 + (${#UI_HINT} > 0)))
   for i in "${!ui_choices[@]}"; do
     [[ "${ui_choices[i]%%|*}" != "${default}" ]] || at="${i}"
-    [[ "${ui_choices[i]#*|}" != [0-9]* ]] || numbers=1
   done
+  [[ "${ui_choices[0]#*|}" != [0-9]* ]] || numbers=1
   ui_size
   printf '\033[?25l' >&"${UI_OUT}"
   ui_select_label "${label}" ''
