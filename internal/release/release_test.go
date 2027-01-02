@@ -226,20 +226,18 @@ func TestPinsAreTheSameEverywhere(t *testing.T) {
 		}
 	}
 	image := regexp.MustCompile(`(?m)_image: "([^"]+)"$`)
-	for _, name := range []string{"ci.yml", "release.yml"} {
-		found := map[string]bool{}
-		for _, m := range image.FindAllStringSubmatch(read(".github", "workflows", name), -1) {
-			found[m[1]] = true
+	found := map[string]bool{}
+	for _, m := range image.FindAllStringSubmatch(read(".github", "workflows", "ci.yml"), -1) {
+		found[m[1]] = true
+	}
+	for _, pin := range pins() {
+		if !found[pin] {
+			t.Errorf("ci.yml does not test %s", pin)
 		}
-		for _, pin := range pins() {
-			if !found[pin] {
-				t.Errorf("%s does not test %s", name, pin)
-			}
-			delete(found, pin)
-		}
-		if len(found) > 0 {
-			t.Errorf("%s tests what is not supported: %v", name, found)
-		}
+		delete(found, pin)
+	}
+	if len(found) > 0 {
+		t.Errorf("ci.yml tests what is not supported: %v", found)
 	}
 	policy := read("docs", "COMPATIBILITY.md")
 	for _, pin := range pins() {

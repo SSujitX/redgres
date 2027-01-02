@@ -95,7 +95,7 @@ Precedence: security invariants, accepted ADRs, PRD, architecture/deployment doc
 
 ## Local preferences and facts
 
-- Installer commits contain only installer, deploy, and related auth work; exclude unrelated UI/theme changes. Keep `.github/workflows/ci.yml`, leave full CI off push until ready, and use a separate installer workflow gate (`install.yml`). `release.yml` runs its own gate before it publishes.
+- Installer commits contain only installer, deploy, and related auth work; exclude unrelated UI/theme changes. Keep `.github/workflows/ci.yml`, leave full CI off push until ready, and use a separate installer workflow gate (`install.yml`). `release.yml` runs its gate and all of `ci.yml` before it publishes.
 - Finish application code before host verification. GitHub Actions service containers are development evidence, not production acceptance.
 - Atlanta VPS `45.76.250.202` (`root`) is the authorized Redgres test host. SSH, installer uninstall/reinstall, and Cloudflare test-token use there need no further approval. Keep its password/API token only in the operator home env file; never commit them.
 - Root `install.sh` installs everything (`curl | sudo bash`): it fetches a release and runs the installer inside it (ADR-022). `--app-only` installs the application alone. A clone with `./deploy/install.sh` still works.

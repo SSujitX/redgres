@@ -293,7 +293,9 @@ class CheckVersions(unittest.TestCase):
 
     def test_the_workflows(self):
         release, weekly = ((REPO / ".github" / "workflows" / name).read_text(encoding="utf-8") for name in ("release.yml", "versions.yml"))
-        self.assertLess(release.index("run: python3 scripts/check-versions.py --release\n"), release.index("actions/setup-go"))
+        # Before the tests, which take many machines.
+        self.assertLess(release.index("run: python3 scripts/check-versions.py --release\n"), release.index("uses: ./.github/workflows/ci.yml\n"))
+        self.assertIn("  tests:\n    needs: gate\n", release)
         self.assertIn("run: python3 scripts/check-versions.py\n", weekly)
         self.assertIn("permissions:\n  contents: read\n", weekly)
         self.assertNotIn("write", weekly)

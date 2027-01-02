@@ -4,22 +4,21 @@
 #   Actions → release → Run workflow → bump = current | patch | minor | major
 #
 # Starts from root VERSION (1.0.0). No free-typed semver.
-# It runs from the default branch only. The gate, root, web, installer, copies, integration and servers jobs (read-only
-# token) must pass first: Go, web, and installer tests, and the live tests against
-# PostgreSQL 17 to 19 and Redis 8.2, 8.8 and 8.12, on the exact commit being released. The publish
-# job, where no package of npm runs anything, then:
+# It runs from the default branch only. The job gate must pass first, then tests: all of ci.yml with a
+# read-only token, on the exact commit being released. So a new test belongs into ci.yml or
+# servers.yml, never here. The publish job, where no package of npm runs anything, then:
 #   1. Computes next X.Y.Z from VERSION + bump
 #   2. Writes VERSION, syncs web/package.json, and turns "Unreleased" in CHANGELOG.md
 #      into this version with today's date (scripts/changelog.py)
 #   3. Commits those files and creates annotated tag vX.Y.Z locally
 #   4. Builds linux/amd64 tarball, the list of its parts + SHA256SUMS from that commit
 #   5. Pushes the commit and tag, so a failed build leaves neither behind. The push
-#      is rejected if the branch moved since the gate ran; run the workflow again.
+#      is rejected if the branch moved since the tests ran; run the workflow again.
 #   6. Creates the GitHub Release: the notes of this version, every commit folded away, and
 #      the assets (install.sh / upgrade.sh download those; the console shows the notes)
 #   7. Publishes the website again, so that redgres.com/changelog/ has the release
 #
-# The gate stops at once when "Unreleased" has no notes. Before a release, write them:
+# The gate stops when "Unreleased" has no notes. Before a release, write them:
 # .cursor/commands/release-redgres.md
 # It stops, too, when PostgreSQL or Redis has a newer patch than the one here, or when their
 # makers do not answer (scripts/check-versions.py).
@@ -56,8 +55,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # What can stop a release within a minute, before any machine starts for the tests.
   gate:
-    timeout-minutes: 40
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - name: only the default branch can be released
@@ -80,203 +80,30 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/check-versions.py --release
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          check-latest: false
-          cache: true
-      - name: Go vet and tests
-        run: |
-          go mod verify
-          go vet ./...
-          python3 scripts/go-tests.py user ./...
-      - name: messages through a real mail server
-        env:
-          REDGRES_REAL_MAIL: /srv/redgres-mail
-        run: |
-          sudo bash deploy/tests/mail_server.sh "$REDGRES_REAL_MAIL"
-          python3 scripts/go-tests.py server -count=1 -v -run TestRealPostfix ./internal/notify
       - name: embedded installer code is in sync
         run: |
           bash scripts/sync-install-summary-embed.sh
           git diff --exit-code install.sh upgrade.sh install-dev.sh uninstall.sh scripts/install-summary.sh deploy/systemd
 
-  # What a helper does as root, as in ci.yml.
-  root:
-    timeout-minutes: 20
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          check-latest: false
-          cache: true
-      - run: python3 scripts/go-tests.py root -exec "bash $PWD/scripts/test-as-root.sh" ./...
-      - name: the marker of the closed setup address belongs to root
-        run: |
-          sudo REDGRES_TEST_ONLY='marker of the closed setup address' bash deploy/tests/install_state_test.sh | tee marker.out
-          grep -q '^ok - ' marker.out
-          sudo bash deploy/tests/ufw_helper_test.sh
-
-  web:
-    timeout-minutes: 15
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: bash scripts/get-bun.sh
-      - name: web unit tests and build
-        working-directory: web
-        run: |
-          bun ci
-          bun run lint
-          bun run fmt:check
-          bun run build
-          bun run test
-
-  installer:
-    name: installer (${{ matrix.part }}/4)
-    timeout-minutes: 20
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4
-      - if: matrix.part == 1
-        run: bash deploy/tests/interactive_logic_test.sh
-
-  # Copies of backups to a real storage with S3 and a real server with SFTP, as in ci.yml.
-  copies:
-    timeout-minutes: 15
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          check-latest: false
-          cache: true
-      - run: bash scripts/copies-check.sh
-
-  # Same matrix, images, and REDGRES_TEST_* wiring as the integration job in
-  # ci.yml; deploy/tests/run.sh compares the image digests.
-  integration:
-    name: integration (${{ matrix.pg_major }}-${{ matrix.redis_series }})
-    timeout-minutes: 20
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - pg_major: "19"
-            redis_series: "8.12"
-            postgres_image: "postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8"
-            redis_image: "redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71"
-          - pg_major: "19"
-            redis_series: "8.2"
-            postgres_image: "postgres:19.0@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8"
-            redis_image: "redis:8.2.13@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8"
-          - pg_major: "18"
-            redis_series: "8.12"
-            postgres_image: "postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
-            redis_image: "redis:8.12.2@sha256:1a83f8503a70bf0197c8a1dbf96a12ade5954714e9170955cc6e9159431b7a71"
-          - pg_major: "18"
-            redis_series: "8.8"
-            postgres_image: "postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
-            redis_image: "redis:8.8.6@sha256:ef1f11f58200523aa62f1838b1e8021d13f3a451dfaafc18623e9ba21008bbf4"
-          - pg_major: "17"
-            redis_series: "8.8"
-            postgres_image: "postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
-            redis_image: "redis:8.8.6@sha256:ef1f11f58200523aa62f1838b1e8021d13f3a451dfaafc18623e9ba21008bbf4"
-          - pg_major: "17"
-            redis_series: "8.2"
-            postgres_image: "postgres:17.12@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
-            redis_image: "redis:8.2.13@sha256:af882a19a8c1a631440473ac3442aa399d0c3440a8f2634e74f3e8926d8038a8"
-    services:
-      postgres:
-        image: ${{ matrix.postgres_image }}
-        env:
-          POSTGRES_PASSWORD: redgres-ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-      redis:
-        image: ${{ matrix.redis_image }}
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          check-latest: false
-          cache: true
-      # As on a server: the settings of the installer, and certificates that the tests can check.
-      - name: certificates, PgBouncer and a Redis that encrypts
-        shell: bash # with pipefail
-        env:
-          POSTGRES: ${{ job.services.postgres.id }}
-          REDIS_IMAGE: ${{ matrix.redis_image }}
-        run: |
-          sudo bash scripts/live-services.sh pair "$POSTGRES" "$REDIS_IMAGE" "$RUNNER_TEMP/live"
-          cat "$RUNNER_TEMP/live/env" >>"$GITHUB_ENV"
-          sudo bash scripts/live-services.sh versions "$POSTGRES" "$REDIS_IMAGE" | tee -a "$GITHUB_STEP_SUMMARY"
-      # What Redgres writes into the vault has to be readable for the older console, too.
-      - name: the Fernet of Python
-        timeout-minutes: 5
-        run: |
-          python3 -m venv "$RUNNER_TEMP/python"
-          "$RUNNER_TEMP/python/bin/pip" install --quiet --retries 5 --only-binary :all: --require-hashes -r integration/testdata/old-vault/requirements.txt
-          echo "REDGRES_TEST_PYTHON=$RUNNER_TEMP/python/bin/python" >>"$GITHUB_ENV"
-      - name: live tests
-        env:
-          REDGRES_TEST_POSTGRES_EXPECTED_MAJOR: ${{ matrix.pg_major }}
-          REDGRES_TEST_REDIS_EXPECTED_SERIES: ${{ matrix.redis_series }}
-        run: python3 scripts/go-tests.py pair -count=1 ./integration
-
-  # Extensions with their real packages, a backup and the way back, as in ci.yml, and more kills.
-  servers:
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-    uses: ./.github/workflows/servers.yml
+  # Every test there is, with the move to another server killed after each of its steps.
+  tests:
+    needs: gate
+    uses: ./.github/workflows/ci.yml
     with:
       every-step: true
 
   linux-amd64:
-    needs: [gate, root, web, installer, copies, integration, servers]
+    needs: [gate, tests]
     timeout-minutes: 30
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # Skipped or cancelled is not passed.
+    if: >-
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      && needs.gate.result == 'success' && needs.tests.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      # github.sha, not the branch: release the commit the gate tested.
+      # github.sha, not the branch: release the commit that was tested.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
