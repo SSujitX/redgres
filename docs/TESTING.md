@@ -225,7 +225,7 @@ The unit tests of the page run with `bun run test` in jsdom, each file in a page
 | `servers` | `servers.yml` |
 | `playwright`, `browsers` | every page in Chromium, and what browsers do differently in Firefox, in WebKit and as an iPhone |
 
-These are 29 jobs. GitHub gives 20 machines at once, so all of it takes about 20 minutes, and about 25 with every step of `new-cuts`, as in a release. To try the tests of a release on a branch: `gh workflow run ci.yml --ref BRANCH -f every-step=true`. In a job that does several things a step that fails does not stop the others, and its name says what failed.
+These are 29 jobs. GitHub gives 20 machines at once, so all of it takes about 20 minutes, and about 25 in all with every step of `new-cuts`, as in a release. To try the tests of a release on a branch: `gh workflow run ci.yml --ref BRANCH -f every-step=true`. In a job that does several things a step that fails does not stop the others, and its name says what failed.
 
 A test has one place: whatever `ci.yml` runs, a release runs as well. No job there may have an `if`, because a job that is skipped counts as passed. `deploy/tests/run.sh` checks that, and that the publish job waits for the gate and for all tests.
 
@@ -302,7 +302,7 @@ These are the tests of `test:e2e` too, so the job `playwright` runs them. A prog
 
 #### Other browsers
 
-About 50 of these tests carry the tag `@browsers`: copying over HTTPS and on the setup address, dialogs and the keyboard of a phone, the terminal, downloads and uploads, sign-in, changed rows, a restore. The job `browsers` of `ci.yml` runs them in Firefox, in WebKit, which is the engine of Safari, and as an iPhone, in about a minute and a half each. On your own computer:
+About 50 of these tests carry the tag `@browsers`: copying over HTTPS and on the setup address, dialogs and the keyboard of a phone, the terminal, downloads and uploads, sign-in, changed rows, a restore. The job `browsers` of `ci.yml` runs them in Firefox, in WebKit, which is the engine of Safari, and as an iPhone, in about a minute each. On your own computer:
 
 ```bash
 cd web && bunx playwright install firefox webkit
