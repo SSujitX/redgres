@@ -6,7 +6,7 @@ Reviewed on 2026-12-30. The audit of that day found 39 points; 1.6.3 repaired th
 
 Steps that only the owner of a server can take on the day you go live are in [On your own server](#on-your-own-server); that is a list for whoever runs Redgres, not a gate of this release. The points that are only about the two older consoles are in [MIGRATION.md](MIGRATION.md). Taking over a PostgreSQL that already exists is in [Not part of this version](#not-part-of-this-version).
 
-Two runs on the last commit with code, `ca8e44c3`, carry this record, and every job of both passed on 2026-12-31: **the ci run** (`ci.yml`, [52871626055](https://github.com/SSujitX/redgres/actions/runs/52871626055), 50 jobs) and **the systems run** (`systems.yml`, [52871633031](https://github.com/SSujitX/redgres/actions/runs/52871633031), 18 jobs). Only documents came after it. A ticked point names the job or test in those runs, or a record you can open now. What each run contains is under [The runs](#the-runs).
+Two runs on the last commit with code, `ca8e44c3`, carry this record, and every job of both passed on 2026-12-31: **the ci run** (`ci.yml`, 52871626055, 50 jobs) and **the systems run** (`systems.yml`, 52871633031, 18 jobs). Only documents came after it. A ticked point names the job or test in those runs, or a record you can open now. What each run contains is under [The runs](#the-runs).
 
 ## Product
 
@@ -119,8 +119,8 @@ Adopting a PostgreSQL that already exists (OPS-002, OPS-003 and the existing/pre
 
 ## The runs
 
-- **The ci run** is `ci.yml`, [52871626055](https://github.com/SSujitX/redgres/actions/runs/52871626055), on `ca8e44c3`: the Go, root, race and arm64 jobs; the six PostgreSQL × Redis pairs (`integration`) with PgBouncer and TLS; `servers` (extensions, backup, restore, capacity, libraries, move to a new server); the Playwright and browser jobs; `secret-scan`, `vulnerability`, the parts list (`embedded-build`), `installer` and `copies`.
-- **The systems run** is `systems.yml`, [52871633031](https://github.com/SSujitX/redgres/actions/runs/52871633031), on `ca8e44c3`: the rehearsal on the seven operating systems, with SELinux enforcing on AlmaLinux, and the `data`, `deletions`, `doors` and `life` cycles, and a backup file opened on Windows and macOS.
+- **The ci run** is `ci.yml`, 52871626055, on `ca8e44c3`: the Go, root, race and arm64 jobs; the six PostgreSQL × Redis pairs (`integration`) with PgBouncer and TLS; `servers` (extensions, backup, restore, capacity, libraries, move to a new server); the Playwright and browser jobs; `secret-scan`, `vulnerability`, the parts list (`embedded-build`), `installer` and `copies`.
+- **The systems run** is `systems.yml`, 52871633031, on `ca8e44c3`: the rehearsal on the seven operating systems, with SELinux enforcing on AlmaLinux, and the `data`, `deletions`, `doors` and `life` cycles, and a backup file opened on Windows and macOS.
 - The run before it, on `993223cd`, failed in three jobs because of the tests: one asked Redis Insight at the port that 1.6.3 closes, one took an account made after midnight for another one, and one missed its limit for free space by 20 KB. `ca8e44c3` repairs these tests and changes nothing in Redgres.
 
 ## Approvals

@@ -6,12 +6,21 @@ What is not released yet stands under "Unreleased": one to three sentences about
 
 ## Unreleased
 
-A wrong answer in the installation can be corrected.
+Redgres is an early alpha: use it with caution. A wrong answer in the installation can now be corrected.
+
+### Upgrade notes
+
+- **Redgres calls itself an alpha until 2.0.0.** Few servers run it so far. Nothing was taken away, and the upgrade works as before.
+- The releases before this one are no longer on GitHub, so `--version` cannot name them any more.
 
 ### Added
 
 - **The installation shows all your answers in one list before it begins, and each can be changed there**: go to its line and press Enter. It begins only with "Install now".
 - **Esc or the left arrow goes back to the question before.** A line below the answers says so.
+
+### Fixed
+
+- A restore of everything that was cut off right after it brought the account, and then goes on by itself, no longer takes over the sign-in addresses of the old server too early.
 
 ## 1.6.5 (2026-12-31)
 
