@@ -562,6 +562,11 @@ def changed_at_the_end(server):
     screen.wait("› No")
     screen.type("y" + ENTER)
     screen.wait("    Terminal          Yes\n")
+    # An answer can change more than once. With a Yes the end would wait for the account.
+    screen.type("t" + ENTER)
+    screen.wait("› Yes")
+    screen.type("n" + ENTER)
+    screen.wait("    Terminal          No\n")
     screen.type("s" + ENTER)
     screen.wait("› Install first")
     screen.type(DOWN + ENTER)
@@ -569,7 +574,7 @@ def changed_at_the_end(server):
     assert not server.journal(), "something began before the yes"
     screen.type(ENTER)
     screen.wait("Redis 8.12      downloading")
-    lines_with(screen, "  PostgreSQL        17\n  Redis             8.12\n  PgBouncer         Yes\n  Terminal          Yes\n  System updates    Not now\n\n")
+    lines_with(screen, "  PostgreSQL        17\n  Redis             8.12\n  PgBouncer         Yes\n  Terminal          No\n  System updates    Not now\n\n")
     assert "Ready" not in screen.text() and "Esc" not in screen.text(), screen.text()
     assert screen.finish() == 0, screen.text()
     journal = server.journal()
@@ -814,7 +819,7 @@ def the_address_is_asked_for(server):
     server.save(screen, "address-ready")
     # One digit is missing, and nobody else could open the first page.
     screen.type("y" + ENTER)
-    screen.wait("Esc leaves it as it is.")
+    screen.wait("browse with. With an")
     screen.type("10" + ESCAPE)
     time.sleep(0.3)
     screen.type(ESCAPE)
@@ -842,7 +847,7 @@ def the_address_in_a_narrow_window(server):
     screen.wait("  To change an answer")
     lines_with(screen, "\n    2001:db8:1111:2222:3333:4444:5:6\n")
     screen.type(UP * 2 + ENTER)
-    screen.wait("Esc leaves it as it is.")
+    screen.wait("browse with. With an")
     screen.type(ENTER)
     screen.wait("none, through SSH only")
     screen.type(ENTER)
