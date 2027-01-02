@@ -2631,20 +2631,32 @@ release_gate_err="$(
   workflows="${deploy_dir%/*}/.github/workflows"
   images() { /usr/bin/grep -oE '(postgres|redis):[0-9.]+@sha256:[0-9a-f]{64}' "$1" | LC_ALL=C sort; }
   # Three of PostgreSQL, and the three of Redis that a server gets.
-  [[ "$(images "${workflows}/release.yml" | /usr/bin/uniq | /usr/bin/wc -l)" -eq 6 ]] || exit 1
+  [[ "$(images "${workflows}/ci.yml" | /usr/bin/uniq | /usr/bin/wc -l)" -eq 6 ]] || exit 1
   s2_lib_src
   for series in 8.2 8.8 8.12; do
-    /usr/bin/grep -Fxq "$(redgres_redis_image_pin "${series}")" <<<"$(images "${workflows}/release.yml")" || exit 1
+    /usr/bin/grep -Fxq "$(redgres_redis_image_pin "${series}")" <<<"$(images "${workflows}/ci.yml")" || exit 1
   done
-  [[ "$(images "${workflows}/release.yml")" == "$(images "${workflows}/ci.yml")" ]] || exit 1
-  # Every part of this file runs, on GitHub and before a release.
-  for name in ci release; do
-    /usr/bin/grep -Fxq '        part: [1, 2, 3, 4]' "${workflows}/${name}.yml" || exit 1
-    /usr/bin/grep -Fxq '      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4' "${workflows}/${name}.yml" || exit 1
+  # Every part of this file runs.
+  for part in 1 2 3 4; do
+    /usr/bin/grep -Fxq "        run: bash deploy/tests/run.sh ${part}/4" "${workflows}/ci.yml" || exit 1
   done
+  # A job of a workflow with the lines that say when it runs and what it may do, without comments.
+  job() { /usr/bin/awk -v name="  $2:" '/^  [a-z0-9-]+:$/ { on = $0 == name } on && !/^ *#/' "${workflows}/$1.yml"; }
+  # A release runs the tests of ci.yml, all steps of servers.yml among them, and has none of its own.
+  [[ "$(job release tests)" == $'  tests:\n    needs: gate\n    uses: ./.github/workflows/ci.yml\n    with:\n      every-step: true' ]] || exit 1
+  [[ "$(job ci servers)" == $'  servers:\n    uses: ./.github/workflows/servers.yml\n    with:\n      every-step: ${{ inputs.every-step }}' ]] || exit 1
+  # One of them that is skipped, or that may fail, would count as passed. And none of them may write.
+  if /usr/bin/grep -nE '^    if:|continue-on-error|: write' "${workflows}/ci.yml" "${workflows}/servers.yml"; then exit 1; fi
+  # Runs by hand and a release are in different groups, and none of a release cancels or waits for its own tests.
+  /usr/bin/grep -Fxq '  group: ${{ github.workflow }}-tests-${{ github.ref }}' "${workflows}/ci.yml" || exit 1
+  /usr/bin/grep -Fxq '  group: release-${{ github.ref }}' "${workflows}/release.yml" || exit 1
   publish="$(/usr/bin/awk '/^  linux-amd64:/ { on = 1 } on' "${workflows}/release.yml")"
-  /usr/bin/grep -Fq 'needs: [gate, root, web, installer, copies, integration, servers]' <<<"${publish}" || exit 1
-  /usr/bin/grep -Fq "if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" <<<"${publish}" || exit 1
+  /usr/bin/grep -Fxq '    needs: [gate, tests]' <<<"${publish}" || exit 1
+  /usr/bin/grep -Fq "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" <<<"${publish}" || exit 1
+  /usr/bin/grep -Fxq "      && needs.gate.result == 'success' && needs.tests.result == 'success'" <<<"${publish}" || exit 1
+  # It alone may write to the repository.
+  [[ "$(/usr/bin/grep -c 'contents: write' "${workflows}/release.yml")" -eq 1 ]] || exit 1
+  /usr/bin/grep -Fxq '      contents: write' <<<"$(job release linux-amd64)" || exit 1
   # What Bun does in the job with the write token: it comes with a checked sum, installs what the
   # lock file names, and runs neither an install script of a package nor another program of one.
   /usr/bin/grep -Fxq '        run: bash scripts/get-bun.sh' <<<"${publish}" || exit 1
@@ -2655,7 +2667,7 @@ release_gate_err="$(
     /^  [a-z0-9-]+:$/ { job = FILENAME " " $1; limit = 0 }
     /^    timeout-minutes: [0-9]+$/ { limit = 1 }
     /scripts\/get-bun\.sh$/ { print job, limit }' "${workflows}"/*.yml)"
-  [[ "$(/usr/bin/wc -l <<<"${jobs}")" -ge 7 ]] || exit 1
+  [[ "$(/usr/bin/wc -l <<<"${jobs}")" -ge 6 ]] || exit 1
   if /usr/bin/grep ' 0$' <<<"${jobs}"; then exit 1; fi
   programs='\b(bunx?|npm|npx|node) [^&)]*[^&) ]'
   commands="$(/usr/bin/grep -hv '^ *#' "${deploy_dir}/build-release.sh" "${deploy_dir%/*}/scripts/"{set,sync}-version.sh | /usr/bin/grep -oE "${programs}")" || exit 1

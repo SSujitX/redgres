@@ -1,6 +1,9 @@
 # The live tests that need a server of their own. Each job is a machine of GitHub that
 # scripts/server-tests.sh makes into one and that nobody needs afterwards (docs/TESTING.md).
-# ci.yml and release.yml call this file, and it starts by hand.
+# ci.yml calls this file, also for a release, and it starts by hand.
+#
+# Two parts share a machine only where the second begins from what the first one leaves. Those with
+# "then" do, and docs/TESTING.md ("A whole server") says why, and why the others do not.
 name: servers
 
 on:
@@ -21,20 +24,19 @@ permissions:
 
 jobs:
   server:
-    name: ${{ matrix.part }}${{ matrix.major && format(' ({0})', matrix.major) }}
+    name: ${{ matrix.part }}${{ matrix.then && format(', {0}', matrix.then) }} (${{ matrix.major }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        part: [extensions, backup, restore]
+        part: [extensions, restore]
         major: [19, 18, 17]
         include:
-          - part: packages
-          - { part: redis, major: 19 }
+          - { part: extensions, then: backup }
+          - { part: redis, then: job, major: 19 }
           - { part: cuts, major: 19 }
           - { part: patch-cuts, major: 19 }
-          - { part: job, major: 19 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,9 +46,13 @@ jobs:
           go-version-file: go.mod
           check-latest: false
           cache: true
-      - run: bash scripts/server-tests.sh ${{ matrix.part }} ${{ matrix.major }}
+      - name: ${{ matrix.part }}
+        run: bash scripts/server-tests.sh ${{ matrix.part }} ${{ matrix.major }}
+      - name: ${{ matrix.then || 'no second part' }}
+        if: ${{ !cancelled() && matrix.then }}
+        run: bash scripts/server-tests.sh ${{ matrix.then }} ${{ matrix.major }}
       - name: exact versions
-        if: always() && matrix.major
+        if: always()
         shell: bash # with pipefail
         run: sudo bash scripts/live-services.sh versions | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -84,22 +90,21 @@ jobs:
           retention-days: 1
 
   new-server:
-    name: ${{ matrix.part }} (${{ matrix.old }} to 19${{ matrix.cuts && format(', {0}', matrix.cuts) }})
+    name: ${{ matrix.part }}${{ matrix.then && format(', {0}', matrix.then) }} (${{ matrix.old }} to 19${{ matrix.cuts && format(', {0}', matrix.cuts) }})
     needs: old-server
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # About 220 steps, which take more than an hour of one machine. A release does them all.
-        cuts: ${{ fromJSON(inputs.every-step && '["1-35", "36-65", "66-90", "91-115", "116-140", "141-165", "166-190", "191-1000"]' || '["1-1000/15"]') }}
+        # About 220 steps, which take more than an hour of one machine. A release does them all, in
+        # parts that take the same time, and the last one goes on to the end.
+        cuts: ${{ fromJSON(inputs.every-step && '["1-52", "53-92", "93-137", "138-181", "182-1000"]' || '["1-1000/15"]') }}
         old: [19]
         part: [new-cuts]
         include:
-          - { old: 19, part: new, cuts: '' }
-          - { old: 17, part: new, cuts: '' }
-          - { old: 19, part: new-trouble, cuts: '' }
-          - { old: 17, part: new-trouble, cuts: '' }
+          - { old: 19, part: new, then: new-trouble, cuts: '' }
+          - { old: 17, part: new, then: new-trouble, cuts: '' }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,20 +118,26 @@ jobs:
         with:
           name: everything-${{ matrix.old }}
       - run: sudo tar -C /srv -xzpf everything.tar.gz
-      - run: bash scripts/server-tests.sh ${{ matrix.part }} 19
+      - name: ${{ matrix.part }}
+        run: bash scripts/server-tests.sh ${{ matrix.part }} 19
         env:
           REDGRES_TEST_EVERYTHING: /srv/everything
           REDGRES_TEST_CUTS: ${{ matrix.cuts }}
+      - name: ${{ matrix.then || 'no second part' }}
+        if: ${{ !cancelled() && matrix.then }}
+        run: bash scripts/server-tests.sh ${{ matrix.then }} 19
+        env:
+          REDGRES_TEST_EVERYTHING: /srv/everything
       - name: exact versions
         if: always()
         shell: bash # with pipefail
         run: sudo bash scripts/live-services.sh versions | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # 500 databases and 5,000 Redis users, and how long the answers of the console then take
-  # (docs/TESTING.md, "Capacity and speed").
-  capacity:
+  # What brings its own containers and takes them away again. The first one measures times, so nothing
+  # runs before it.
+  containers:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,19 +147,15 @@ jobs:
           go-version-file: go.mod
           check-latest: false
           cache: true
-      - run: bash scripts/capacity-check.sh
-
-  # BullMQ, Celery, Django, Laravel, Rails, Sidekiq and WordPress as Redis users of Redgres (ADR-029).
-  libraries:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          check-latest: false
-          cache: true
-      - run: bash scripts/redis-libraries-check.sh
+      # How long the answers of the console then take (docs/TESTING.md, "Capacity and speed").
+      - name: 500 databases and 5,000 Redis users
+        run: bash scripts/capacity-check.sh
+      - name: copies of the backups at a real storage with S3 and a real server with SFTP (ADR-030)
+        if: ${{ !cancelled() }}
+        run: bash scripts/copies-check.sh
+      - name: BullMQ, Celery, Django, Laravel, Rails, Sidekiq and WordPress as Redis users of Redgres (ADR-029)
+        if: ${{ !cancelled() }}
+        run: bash scripts/redis-libraries-check.sh
+      - name: updates and clean-up with the apt of five systems
+        if: ${{ !cancelled() }}
+        run: bash scripts/server-tests.sh packages

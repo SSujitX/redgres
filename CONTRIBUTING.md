@@ -12,7 +12,7 @@ Redgres is currently specification-first. Contributions must preserve the migrat
 
 ## Local checks
 
-GitHub Actions on push/PR runs [`.github/workflows/install.yml`](.github/workflows/install.yml) only (`bash deploy/tests/run.sh`). The full Wave 0 workflow ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) is kept as a backup and runs only via **workflow_dispatch** until restored to push/PR.
+GitHub Actions on push/PR runs [`.github/workflows/install.yml`](.github/workflows/install.yml) only: a dry run of the installer and the short tests around it. All tests are in [`.github/workflows/ci.yml`](.github/workflows/ci.yml), which starts by hand (`gh workflow run ci.yml --ref BRANCH`) and before every release. [docs/TESTING.md](docs/TESTING.md) says what each job does.
 
 The `Makefile` still mirrors the full local check set for Unix contributors; this workstation does not have `make`. From the repository root:
 
@@ -35,7 +35,7 @@ bun run test:e2e
 
 `bun run build` checks the types first. The version of [Bun](https://bun.com) is in `web/package.json` (`packageManager`), and Node is not needed. `bun run fmt` formats. After an update from a version that npm built, `bun install` and `bun prune` once put `web/node_modules` in order.
 
-`go test -race`, linux/amd64 and linux/arm64 cross-compiles, `govulncheck`, and gitleaks remain in `ci.yml` for manual runs / future restore.
+`go test -race`, the programs for linux/amd64 and linux/arm64, `govulncheck`, gitleaks, and the tests that need a server run in `ci.yml` only.
 
 ## Definition of done
 

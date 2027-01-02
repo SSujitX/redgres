@@ -4,27 +4,27 @@
 #   where     the kinds of machine where it skips, with commas between them
 #   package   its folder
 #   test      its name, with /part for a part of it and * for any end
-#   reason    why, and the job where it runs
+#   reason    why, and where it runs: a kind of machine or a job
 #
 # The kinds of machine, and the jobs of ci.yml that are one:
-#   user      an ordinary account on Linux, without services: backend, race, arm64, gate of release.yml
-#   root      the same as root: root
+#   user      an ordinary account on Linux, without services: backend, race, arm64
+#   root      the same as root: a step of backend and of arm64
 #   pair      beside PostgreSQL, PgBouncer and Redis: integration
 #   server    root on a server or in a container made for the test: servers.yml, where nothing may skip
 
 # These need a service, a storage or packages, and a job has it.
 user,root  integration         TestLive*                needs PostgreSQL and Redis: integration
-pair       integration         TestLiveCapacity         fills a PostgreSQL and a Redis of its own: capacity in servers.yml
-pair       integration         TestLiveRedisLibraries   needs Docker networks and the real libraries: libraries in servers.yml
+pair       integration         TestLiveCapacity         fills a PostgreSQL and a Redis of its own: containers in servers.yml
+pair       integration         TestLiveRedisLibraries   needs Docker networks and the real libraries: containers in servers.yml
 user,root  internal/backupops  TestLive*                needs a server with PostgreSQL, PgBouncer and Redis: servers
 user,root  internal/carejob    TestRealExtensions       needs a server with PostgreSQL: servers
 user,root  internal/carejob    TestRealApt*             changes the packages of the system: servers
 user,root  internal/carejob    TestRealPgdgExtension    changes the packages of the system: servers
 user,root  internal/carejob    TestDropFileCache        empties the memory of the whole computer: servers
-user,root  cmd/redgres         TestFetchFromRealPlaces  needs an S3 and an SSH server: copies
-user,root  internal/copies     TestCopiesToAReal*       needs an S3 and an SSH server: copies
-user,root  internal/copystore  TestAReal*               needs an S3 and an SSH server: copies
-user,root  internal/notify     TestRealPostfix          needs a mail server: a step of backend and gate
+user,root  cmd/redgres         TestFetchFromRealPlaces  needs an S3 and an SSH server: containers in servers.yml
+user,root  internal/copies     TestCopiesToAReal*       needs an S3 and an SSH server: containers in servers.yml
+user,root  internal/copystore  TestAReal*               needs an S3 and an SSH server: containers in servers.yml
+user,root  internal/notify     TestRealPostfix          needs a mail server: a step of backend
 
 # These are not for this machine.
 user,root  internal/accessjob  TestLaterRunFinishesAClosing/*#0*       the table has a step that only the other kind of system does

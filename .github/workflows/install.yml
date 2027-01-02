@@ -1,5 +1,5 @@
 # Active push/PR CI: installer dry-run only.
-# Full Wave 0 gates live in ci.yml (workflow_dispatch backup until restored).
+# All tests are in ci.yml, which starts by hand and before a release.
 name: install
 
 on:

@@ -1,65 +1,176 @@
-# Full Wave 0 check list. Manual only (workflow_dispatch).
-# Push/PR uses install.yml (installer dry-run). Restore push/PR here when Wave 0 is green.
+# All tests of this repository, in one place. By hand, and release.yml calls it before it publishes.
+# Push and pull request run install.yml only.
+#   gh workflow run ci.yml --ref BRANCH                       the usual run
+#   gh workflow run ci.yml --ref BRANCH -f every-step=true    the tests of a release
+# One job does several things where each is short and leaves the next one what it needs. A step that
+# fails does not stop the others there: "!cancelled()".
 name: ci
 
 on:
   workflow_dispatch:
+    inputs:
+      every-step:
+        description: kill the move to another server after each of its steps, as for a release, not after every 15th
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      every-step:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+# In a release github.workflow is "Release", so a run by hand and a release never cancel each other. The
+# word "tests" keeps this group apart from the one of release.yml, which waits for these jobs.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ${{ github.workflow }}-tests-${{ github.ref }}
   cancel-in-progress: true
 
+# No job has an "if": one that is skipped would count as passed in a release (deploy/tests/run.sh).
 jobs:
-  # "go test" keeps to itself which tests it skipped, so scripts/go-tests.py runs it: it lists them,
-  # and a skip that is not in scripts/skipped-tests.txt with its reason fails the job.
-  backend:
+  # Everything short about the source, the web pages and the program with the pages in it.
+  checks:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # gitleaks reads the whole history
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           check-latest: false
           cache: true
-      - run: go mod verify
+      - name: Bun
+        run: bash scripts/get-bun.sh
+      - name: no secret in the history (gitleaks)
+        if: ${{ !cancelled() }}
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: no known hole in the Go code (govulncheck)
+        if: ${{ !cancelled() }}
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
+      - name: the program for linux/amd64
+        if: ${{ !cancelled() }}
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/redgres-linux-amd64 ./cmd/redgres
+      - name: the program for linux/arm64
+        if: ${{ !cancelled() }}
+        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /tmp/redgres-linux-arm64 ./cmd/redgres
+      - name: the packages of the web pages
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: bun ci
+      - name: lint of the web pages
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: bun run lint
+      - name: format of the web pages
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: bun run fmt:check
+      - name: types and build of the web pages
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: bun run build
+      - name: no inline script or style
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("../internal/web/dist/app/index.html").read_text(encoding="utf-8")
+          if re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html, re.I):
+              raise SystemExit("inline script without src")
+          if re.search(r"<style[\s>]", html, re.I):
+              raise SystemExit("inline style block")
+          PY
+      - name: no known hole in the packages of the web pages
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: bun audit --prod --audit-level=high
+      - name: unit tests of the web pages
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: bun run test
+      - name: the program with the web pages in it
+        if: ${{ !cancelled() }}
+        run: go build -o redgres ./cmd/redgres
+      # A release brings this list and the texts (NFR-007). Here is early enough to decide.
+      - name: the licences of all its parts
+        if: ${{ !cancelled() }}
+        run: go run ./cmd/parts -program redgres
+      - name: it starts and answers
+        if: ${{ !cancelled() }}
+        run: |
+          export REDGRES_ENVIRONMENT=development
+          export REDGRES_SQLITE_PATH="$RUNNER_TEMP/redgres.db"
+          ./redgres serve &
+          pid=$!
+          trap 'kill $pid' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8790/api/v1/healthz | grep -q '"status":"ok"'; then
+              exit 0
+            fi
+            sleep 0.2
+          done
+          exit 1
+
+  # "go test" keeps to itself which tests it skipped, so scripts/go-tests.py runs it: it lists them,
+  # and a skip that is not in scripts/skipped-tests.txt with its reason fails the job.
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+          cache: true
+      - name: go mod verify
+        run: go mod verify
       - name: gofmt
+        if: ${{ !cancelled() }}
         run: |
           out="$(gofmt -l cmd internal migrations integration)"
           if [ -n "$out" ]; then
             echo "$out"
             exit 1
           fi
-      - run: go vet ./...
-      - run: python3 scripts/go-tests.py user ./...
+      - name: go vet
+        if: ${{ !cancelled() }}
+        run: go vet ./...
+      - name: Go tests
+        if: ${{ !cancelled() }}
+        run: python3 scripts/go-tests.py user ./...
+      # What a helper does as root is tested as root only.
+      - name: Go tests as root
+        if: ${{ !cancelled() }}
+        run: python3 scripts/go-tests.py root -exec "bash $PWD/scripts/test-as-root.sh" ./...
+      - name: the marker of the closed setup address belongs to root
+        if: ${{ !cancelled() }}
+        run: |
+          sudo REDGRES_TEST_ONLY='marker of the closed setup address' bash deploy/tests/install_state_test.sh | tee marker.out
+          grep -q '^ok - ' marker.out
+          sudo bash deploy/tests/ufw_helper_test.sh
+      # After the others: it puts Postfix on this machine.
       - name: messages through a real mail server
+        if: ${{ !cancelled() }}
         env:
           REDGRES_REAL_MAIL: /srv/redgres-mail
         run: |
           sudo bash deploy/tests/mail_server.sh "$REDGRES_REAL_MAIL"
           python3 scripts/go-tests.py server -count=1 -v -run TestRealPostfix ./internal/notify
-      - run: go build ./cmd/redgres
-
-  # The same tests once more: what a helper does as root is tested as root only.
-  root:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          check-latest: false
-          cache: true
-      - run: python3 scripts/go-tests.py root -exec "bash $PWD/scripts/test-as-root.sh" ./...
-      - name: the marker of the closed setup address belongs to root
-        run: |
-          sudo REDGRES_TEST_ONLY='marker of the closed setup address' bash deploy/tests/install_state_test.sh | tee marker.out
-          grep -q '^ok - ' marker.out
-          sudo bash deploy/tests/ufw_helper_test.sh
+      - name: go build
+        if: ${{ !cancelled() }}
+        run: go build ./cmd/redgres
 
   race:
     # The tests of the routes take as long as all the others together.
@@ -72,6 +183,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -89,137 +202,43 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
           check-latest: false
           cache: true
-      - run: python3 scripts/go-tests.py user ./...
-      - run: python3 scripts/go-tests.py root -exec "bash $PWD/scripts/test-as-root.sh" ./cmd/... ./internal/hostterm ./internal/hostlogs ./internal/logtidy
-
-  cross-compile:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          check-latest: false
-          cache: true
-      - name: linux/amd64
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /tmp/redgres-linux-amd64 ./cmd/redgres
-      - name: linux/arm64
-        run: CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o /tmp/redgres-linux-arm64 ./cmd/redgres
-
-  frontend:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: bash ../scripts/get-bun.sh
-      - run: bun ci
-      - run: bun run lint
-      - run: bun run fmt:check
-      - run: bun run build
-      - name: reject inline script and style
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          html = Path("../internal/web/dist/app/index.html").read_text(encoding="utf-8")
-          if re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html, re.I):
-              raise SystemExit("inline script without src")
-          if re.search(r"<style[\s>]", html, re.I):
-              raise SystemExit("inline style block")
-          PY
-      - run: bun audit --prod --audit-level=high
-      - run: bun run test
-
-  embedded-build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: bash scripts/get-bun.sh
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          check-latest: false
-          cache: true
-      - run: bun ci && bun run build
-        working-directory: web
-      - run: go build -o redgres ./cmd/redgres
-      # A release brings this list and the texts (NFR-007). Here is early enough to decide.
-      - run: go run ./cmd/parts -program redgres
-      - name: healthz smoke
-        run: |
-          export REDGRES_ENVIRONMENT=development
-          export REDGRES_SQLITE_PATH="$RUNNER_TEMP/redgres.db"
-          ./redgres serve &
-          pid=$!
-          trap 'kill $pid' EXIT
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8790/api/v1/healthz | grep -q '"status":"ok"'; then
-              exit 0
-            fi
-            sleep 0.2
-          done
-          exit 1
-
-  secret-scan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  vulnerability:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          check-latest: false
-          cache: true
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.7.0 ./...
+      - name: Go tests
+        run: python3 scripts/go-tests.py user ./...
+      - name: Go tests as root
+        if: ${{ !cancelled() }}
+        run: python3 scripts/go-tests.py root -exec "bash $PWD/scripts/test-as-root.sh" ./cmd/... ./internal/hostterm ./internal/hostlogs ./internal/logtidy
 
   # Disposable CI only. Not production, not COMPATIBILITY.md §6.
+  # One part after the other: all suites at once are too much for the ones that watch a terminal.
   installer:
-    name: installer (${{ matrix.part }}/4)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3, 4]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: bash deploy/tests/run.sh ${{ matrix.part }}/4
-      - if: matrix.part == 1
-        run: bash deploy/tests/interactive_logic_test.sh
-
-  # Copies of the backups at a real storage with S3 and a real server with SFTP (ADR-030).
-  copies:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
-          go-version-file: go.mod
-          check-latest: false
-          cache: true
-      - run: bash scripts/copies-check.sh
+          persist-credentials: false
+      - name: installer tests, part 1 of 4
+        if: ${{ !cancelled() }}
+        run: bash deploy/tests/run.sh 1/4
+      - name: installer tests, part 2 of 4
+        if: ${{ !cancelled() }}
+        run: bash deploy/tests/run.sh 2/4
+      - name: installer tests, part 3 of 4
+        if: ${{ !cancelled() }}
+        run: bash deploy/tests/run.sh 3/4
+      - name: installer tests, part 4 of 4
+        if: ${{ !cancelled() }}
+        run: bash deploy/tests/run.sh 4/4
+      - name: the questions of the installer
+        if: ${{ !cancelled() }}
+        run: bash deploy/tests/interactive_logic_test.sh
 
   # Disposable CI only. Not production, not COMPATIBILITY.md §6.
   integration:
@@ -277,6 +296,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -305,61 +326,65 @@ jobs:
           REDGRES_TEST_REDIS_EXPECTED_SERIES: ${{ matrix.redis_series }}
         run: python3 scripts/go-tests.py pair -count=1 ./integration
 
-  # Extensions with their real packages, a backup and the way back: servers.yml has the parts.
+  # What needs a whole server, Docker or the packages of a system: servers.yml has the parts.
   servers:
     uses: ./.github/workflows/servers.yml
+    with:
+      every-step: ${{ inputs.every-step }}
 
   playwright:
-    name: playwright (${{ matrix.part }}/3)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [1, 2, 3]
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: web
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: bash ../scripts/get-bun.sh
       - run: bun ci
       # As below: now and then the download hangs.
-      - run: |
+      - name: Chromium
+        run: |
           for try in 1 2 3; do
             timeout 180 bun run playwright install --with-deps --only-shell chromium && exit
             sudo pkill -x apt-get || true
           done
           exit 1
-      - run: bun run test:e2e --shard=${{ matrix.part }}/3
+      - name: every page in Chromium
+        run: bun run test:e2e
 
   # What browsers do differently: the tests with the tag @browsers (docs/TESTING.md, "Other browsers").
   browsers:
-    name: browsers (${{ matrix.project }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { project: firefox, engine: firefox }
-          - { project: webkit, engine: webkit }
-          - { project: iphone, engine: webkit }
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: web
+    env:
+      E2E_BROWSERS: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: bash ../scripts/get-bun.sh
       - run: bun ci
-      # It takes less than a minute, but now and then the download hangs. Then apt-get has to end as well: it runs
+      # It takes about a minute, but now and then the download hangs. Then apt-get has to end as well: it runs
       # as root, so the time limit does not reach it, and it would keep its lock from the next try.
-      - run: |
+      - name: Firefox and WebKit
+        run: |
           for try in 1 2 3; do
-            timeout 180 bun run playwright install --with-deps ${{ matrix.engine }} && exit
+            timeout 300 bun run playwright install --with-deps firefox webkit && exit
             sudo pkill -x apt-get || true
           done
           exit 1
-      - env:
-          E2E_BROWSERS: "1"
-        run: bun run test:e2e --project=${{ matrix.project }}
+      - name: the tests for Firefox
+        if: ${{ !cancelled() }}
+        run: bun run test:e2e --project=firefox
+      - name: the tests for WebKit
+        if: ${{ !cancelled() }}
+        run: bun run test:e2e --project=webkit
+      - name: the tests for an iPhone
+        if: ${{ !cancelled() }}
+        run: bun run test:e2e --project=iphone

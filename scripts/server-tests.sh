@@ -18,6 +18,8 @@
 #   new-cuts     the same while the job is killed after each step; $REDGRES_TEST_CUTS is a part of them
 #   packages     updates and clean-up with the apt of every system that has one, in containers.
 #                It needs no MAJOR
+# Another part on the same machine finds the server that the first one made. docs/TESTING.md says which
+# ones may follow each other.
 # A test that no other part takes is in "restore". It skips there for want of what it needs, and
 # go-tests.py lets nothing skip.
 set -euo pipefail
@@ -31,7 +33,13 @@ tests() {
   python3 scripts/go-tests.py server -v -count=1 -timeout 25m -exec "bash ${PWD}/scripts/test-as-root.sh" -run "${pattern}" "$@" "${package}"
 }
 
-server() { sudo bash scripts/live-services.sh "$@"; }
+# ARGS: those of live-services.sh. Nothing when this machine is that server already.
+made=/run/redgres-live-server
+server() {
+  [[ "$(cat "${made}" 2>/dev/null)" != "$*" ]] || return 0
+  sudo bash scripts/live-services.sh "$@"
+  sudo tee "${made}" <<<"$*" >/dev/null
+}
 
 backup='^TestLive(Backup|Inventory|Flood|Small)'
 job='^TestLiveRestoreJobOfRedis'
@@ -54,7 +62,7 @@ case "${part}" in
     server postgres "${major}"
     # The console brings the package of one extension, so none of them may be here yet.
     REDGRES_REAL_APT=disposable tests ./internal/carejob '^TestRealPgdg'
-    server extensions "${major}"
+    sudo bash scripts/live-services.sh extensions "${major}"
     REDGRES_REAL_EXTENSIONS=disposable tests ./internal/carejob '^TestRealExtensions$'
     ;;
   packages)
