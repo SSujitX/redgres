@@ -232,7 +232,9 @@ jobs:
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          name: Redgres ${{ steps.ver.outputs.tag }}
+          # An alpha until 2.0.0. Only the name says so: install.sh and upgrade.sh take X.Y.Z alone, and
+          # pass over what GitHub calls a prerelease.
+          name: Redgres ${{ startsWith(steps.ver.outputs.version, '1.') && 'Alpha ' || '' }}${{ steps.ver.outputs.tag }}
           prerelease: ${{ github.event.inputs.prerelease }}
           body_path: ${{ steps.notes.outputs.path }}
           files: |
