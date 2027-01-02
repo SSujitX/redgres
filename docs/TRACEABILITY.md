@@ -46,6 +46,21 @@ The evidence was gone through on 2026-12-30, each row by an agent that opened th
 
 ## Current slice
 
+### 1.7.0: answers that can be changed, an alpha by name, and one definition of the tests (2027-01-02)
+
+The installer lets the owner go back and shows every answer in one list before it begins (`deploy/lib/questions.sh`, `ui.sh`; [INSTALLER_SPEC](INSTALLER_SPEC.md), "The screen of an installation"). The owner made Redgres an alpha until 2.0.0: the README, the website and the name of the release say so. `release.yml` runs `ci.yml` instead of a copy of it.
+
+- **The questions**, in a pretend terminal: going back with Escape and the left arrow, each answer changed in the list, the address corrected or left, a narrow window, a letter for its row (`progress_test.py`: `going_back`, `changed_at_the_end`, `the_address_is_asked_for`, `the_address_in_a_narrow_window`, `another_pgbouncer_is_here`; `interactive_logic_test.sh`).
+- **Two independent reviews.** The first found that the list allowed an answer for which the server was never looked at: a PgBouncer of somebody else would have been overwritten. The installer now looks again after **Install now**. The second found that a letter no longer found its row when an address stood alone in the list; repaired, with a test.
+- **The workflows**: 29 jobs instead of 50 for `ci.yml`, 34 instead of 45 for the gate and tests of a release, and every command of before has its place (`docs/TESTING.md`). The job that publishes needs the gate and the tests to say `success`; `deploy/tests/run.sh` refuses a job with an `if`, `continue-on-error` or the right to write in the test workflows.
+- **The release** (`v1.7.0`, `release.yml` run [53231474827](https://github.com/SSujitX/redgres/actions/runs/53231474827), 35 of 35 jobs at the first try): every test of `ci.yml` on `3b994401`, with the move to another server killed after each of its 224 steps.
+- **The rehearsal** on the released commit `64d0e585` (`systems.yml` run [53233976483](https://github.com/SSujitX/redgres/actions/runs/53233976483), 18 of 18 jobs, 203 to 551 checks each, all seven systems).
+- **The published release with the public commands** (run [53237229740](https://github.com/SSujitX/redgres/actions/runs/53237229740), 7 of 7 jobs, 182 to 197 checks each): new installations on Ubuntu 24.04 and 26.04, Debian 13 and AlmaLinux 10; on Ubuntu 26.04 and AlmaLinux 10 by somebody who answers the questions, goes back once and changes two answers in the list, and what the list said was installed, nothing before **Install now**; the public upgrade from 1.6.3 on Ubuntu 22.04 and Debian 12 and from 1.6.5 on AlmaLinux 9, where the console refused no request and the longest wait was 2.6 to 3.4 s; the public uninstall on all seven.
+- **The two chance failures of the release of 1.6.5** are repaired: the restore of everything brings the owner of the old server only once (`owner_restored_test.go`), and the test of the page Extensions no longer expects an order.
+- **Removed from GitHub on 2027-01-02**, as the owner ordered: the 36 releases before this one (their tags stay, and so does `CHANGELOG.md`) and the runs before it.
+
+Known and left: without `--version`, a terminal installation asks GitHub for the list of releases, which GitHub allows one address 60 times an hour; the installer then says so, changes nothing and names the command. In a window below 47 columns the longest IPv6 addresses lose their end in the list. Not tested: the release as a whole under a cancelled test run, and the screens in PuTTY, Windows Terminal and on a Mac.
+
 ### 1.6.5: a restart of the console answers what it has already taken (2026-12-31)
 
 The fault that 1.6.3 and 1.6.4 name under "Known and left" (ADR-038, point 11; `internal/lastanswer`, `endServers` in `cmd/redgres/main.go`). It holds for the console, the setup address and the doors of pgAdmin and Redis Insight.

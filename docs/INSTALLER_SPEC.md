@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/SSujitX/redgres/master/install.sh |
 
 | Option | |
 |---|---|
-| `--version 1.4.0` | This release instead of the newest, from 1.3.0 on, with the PostgreSQL and Redis that it knows |
+| `--version 1.7.0` | This release instead of the newest, with the PostgreSQL and Redis that it knows. The releases before 1.7.0 are no longer on GitHub |
 | `--postgres 18` | PostgreSQL 19, 18 or 17 |
 | `--redis 8.2` | Redis 8.12 or 8.2 |
 | `--pgbouncer no` | Without PgBouncer |
@@ -139,7 +139,7 @@ The installer does not guess zones, delete records, generate publicly trusted cr
 
 | Question | Recommended | Other answers | Option |
 |---|---|---|---|
-| Version of Redgres, asked by the root `install.sh` | the newest release | one of up to five before it, from 1.3.0 on | `--version` (root `install.sh`) |
+| Version of Redgres, asked by the root `install.sh` | the newest release | one of up to five before it, as far as they are still on GitHub (1.7.0 is the oldest) | `--version` (root `install.sh`) |
 | PostgreSQL | 19 | 18, 17 | `--postgres-version` |
 | Redis, each with the end of its support | 8.12 | 8.2 | `--redis-version` |
 | PgBouncer | yes | no | `--pgbouncer-mode fresh\|disabled` |
